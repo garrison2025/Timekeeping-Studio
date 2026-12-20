@@ -186,7 +186,7 @@ function foldWeek(area,card,openDays){
       button.type='button';button.className='fold-day';
       fields.className='fold-inputs';fields.id='entry-'+(start+j);
       button.setAttribute('aria-controls',fields.id);
-      button.innerHTML='<span>'+weekday.format(date)+'<small>'+monthDay.format(date)+'</small></span><b></b>';
+      button.innerHTML='<span>'+weekday.format(date)+'<small>'+monthDay.format(date)+'</small></span><em aria-hidden="true"></em><b></b>';
       row.firstElementChild.replaceWith(button);
       fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
       row.append(fields);deck.append(row);
@@ -218,6 +218,20 @@ export function startWorkbench(bi){
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
   const exportMsg=s=>id('export-msg').textContent=s;
   const formArea=id('shifts'), rescue=id('rescue-card');
+  const editor=formArea.closest('.workbench');
+  const menu=id('deliver');
+  document.addEventListener('click',e=>{
+    if(menu.open&&!menu.contains(e.target))menu.open=false;
+  });
+  menu.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus();}
+  });
+  menu.addEventListener('click',e=>{
+    if(e.target.closest('button')){
+      menu.open=false;
+      if(!document.querySelector('dialog[open]'))menu.querySelector('summary').focus();
+    }
+  });
   let leaveGuard=false,saveFailed=false;
   function beforeUnsavedLeave(event){
     // Native wording and availability are controlled by the browser.
@@ -242,9 +256,13 @@ export function startWorkbench(bi){
     id('federal').disabled=state.mode==='daily';id('federal-label').hidden=state.mode==='daily';if(id('mode')) id('mode').value=state.mode;
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
     busyFields.forEach(k=>{id(k).value=state[k];});
-    formArea.innerHTML=state.rows.map(shortRow).join('')+'<details class="sub" id="advanced-shifts"><summary>Shift details: extra dates, pay rates, paid rest, meal placement and day rollover</summary>'+state.rows.map((r,i)=>optionRow(r,i,state)).join('')+'</details>';
+    formArea.innerHTML=state.rows.map(shortRow).join('');
+    id('extra-rows').innerHTML=state.rows.map((r,i)=>optionRow(r,i,state)).join('');
     foldWeek(formArea,state,openDays);
-    if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)formArea.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
+    const range=id('period-label');
+    range.textContent=monthDay.format(new Date(dayNumber(state.start)*86400000))+
+      (state.mode==='daily'?'':' – '+monthDay.format(new Date((dayNumber(state.start)+count[state.mode]-1)*86400000)));
+    if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
   function calculate(){
@@ -269,6 +287,8 @@ export function startWorkbench(bi){
       const badge=group.querySelector('.fold-day b');
       if(badge){
         const n=entry?.leave?entry.leaveMinutes:entry?.worked;
+        const times=badge.previousElementSibling;
+        times.textContent=err?'Review':entry?.leave?'Paid leave':entry?r.in+' – '+r.out:'';
         badge.textContent=err?'Check':n==null?'+':(entry.leave?'PTO ':'')+(n%60?hhmm(n):n/60+'h');
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
@@ -307,6 +327,7 @@ export function startWorkbench(bi){
       simulation;
     }
     const ok=result.valid&&result.lines.length>0;
+    menu.classList.toggle('ready',!!ok);
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
   async function save(){
@@ -343,23 +364,23 @@ export function startWorkbench(bi){
     if(dirty||busy){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
     state=blankCard(mode);address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
   });
-  formArea.addEventListener('input',e=>{
+  editor.addEventListener('input',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!k||k==='date'||k==='kind')return;
     state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
   });
-  formArea.addEventListener('change',e=>{
+  editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
     if(k==='date'&&!el.validity.valid){el.value=state.rows[ix].date;return;}
     if(k==='date'&&!el.value){el.value=state.rows[ix].date;return;}
     state.rows[ix][k]=el.value;update(true);
   });
-  formArea.addEventListener('click',e=>{
+  editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
     const i=+del.dataset.remove;state.rows.splice(i,1);
     if(!state.rows.length)state.rows.push(rowBlank(state.start));
     update(true);id('advanced-shifts').querySelector('summary').focus();
   });
-  formArea.addEventListener('keydown',e=>{
+  editor.addEventListener('keydown',e=>{
     if(!e.target.matches('input'))return;
     const k=e.target.dataset.key, index=+e.target.dataset.row;
     if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey||!e.target.closest('.quick'))return;
@@ -465,7 +486,7 @@ export function startWorkbench(bi){
   review.addEventListener('close',()=>{
     reviewedSummary=null;
     preview.value='';
-    if(document.activeElement===review||document.activeElement===document.body)id('copy-summary').focus();
+    if(document.activeElement===review||document.activeElement===document.body)menu.querySelector('summary').focus();
   });
   id('mail').addEventListener('click',()=>{
     // Never interpolate a card or even its period into a URL handled by a mail app.

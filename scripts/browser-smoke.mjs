@@ -229,11 +229,15 @@ try{
  await main.until('document.querySelector("#save-state").textContent.includes("revision 2")','hide-rate save');
  const reopen=await main.js('location.search');assert.match(reopen,/^\?id=/);
  await main.go('/'+reopen,'#shift-0 input');assert.equal(await main.js('document.querySelector("#employee").value'),'=4+4 中文');
+ await main.click('#deliver > summary');
+ assert.equal(await main.js('document.querySelector("#deliver").open && document.querySelector("#csv").getBoundingClientRect().width>0'),true);
  await main.click('#csv');
+ assert.equal(await main.js('document.querySelector("#deliver").open'),false);
  const capturedDownload=async match=>{
   for(let i=0;i<35;i++){const paths=(await readdir(temp)).filter(n=>!n.endsWith('.crdownload')&&match.test(n));if(paths.length)return join(temp,paths[0]);await hold(70);}
   throw new Error('Download missing: '+match);
  };
+ await main.click('#deliver > summary');
  await main.click('#xlsx');
  const book=unpackXlsx(await readFile(await capturedDownload(/^timesheet-.*-filled-time-only\.xlsx$/)));
  assert.doesNotMatch(book.text,/Hourly rate USD|Pre-tax estimate|Estimate USD/);
