@@ -282,7 +282,6 @@ export function startWorkbench(bi){
     calculate();
   }
   function calculate(){
-    const failedShift=(i)=>result?.errors.filter(x=>x.index===i).map(x=>x.message).filter((x,j,arr)=>arr.indexOf(x)===j).join(' ');
     let anchorMessage='';
     try {
       result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode]});
@@ -294,19 +293,33 @@ export function startWorkbench(bi){
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
-    const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[];
+    const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[],advancedRows=id('extra-rows').children;
     state.rows.forEach((r,i)=>{
-      const entry=mm.get(i),err=failedShift(i),group=id('shift-'+i);
+      const issues=result.errors.filter(x=>x.index===i);
+      const mealError=issues.some(x=>x.field==='mealStart'),rowError=issues.some(x=>x.field!=='mealStart');
+      const mealOnly=mealError&&!rowError,problem='problem-'+i;
+      const entry=mm.get(i),err=[...new Set(issues.map(x=>x.message))].join(' '),group=id('shift-'+i);
       const span=longShiftReviewMinutes(entry,result.valid), reviewId='shift-review-'+i;
       const day=group.querySelector('.fold-day');
       if(span!==null)shiftReviews.push('<li id="'+reviewId+'">'+esc('Review shift '+(i+1)+' ('+r.date+'): '+hhmm(span)+' before unpaid meals.')+'</li>');
       group.classList.toggle('invalid',!!err);
       group.querySelectorAll('input').forEach(el=>{
-        if(err)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');
-        el.setAttribute('aria-describedby','problem-'+i+(span!==null?' '+reviewId:''));
+        if(rowError)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');
+        if(mealOnly)el.removeAttribute('aria-describedby');
+        else el.setAttribute('aria-describedby',problem+(span!==null?' '+reviewId:''));
       });
+      // A DST gap in the placed meal belongs to the advanced start field,
+      // not to the meal duration or the otherwise valid In and Out punches.
+      const advanced=advancedRows[i],mealField=advanced?.querySelector('[data-key="mealStart"]');
+      if(mealField&&(mealError||mealField.hasAttribute('aria-invalid'))){
+        if(mealError)mealField.setAttribute('aria-invalid','true');else mealField.removeAttribute('aria-invalid');
+        advanced.querySelectorAll('[data-key]:not([data-key="overnight"])').forEach(el=>{
+          if(mealOnly&&el!==mealField)el.removeAttribute('aria-describedby');
+          else el.setAttribute('aria-describedby',problem);
+        });
+      }
       if(day){if(span!==null)day.setAttribute('aria-describedby',reviewId);else day.removeAttribute('aria-describedby');}
-      id('problem-'+i).textContent=err||'';
+      id(problem).textContent=err;
       const badge=group.querySelector('.fold-day b');
       if(badge){
         const n=entry?.leave?entry.leaveMinutes:entry?.worked;

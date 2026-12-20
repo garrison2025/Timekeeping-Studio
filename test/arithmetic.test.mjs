@@ -343,3 +343,17 @@ t('long shift cue uses a strict 16-hour In-to-Out threshold in the selected time
  assert.equal(longShiftReviewMinutes(measure({out:'16:01'}).lines[0],invalid.valid),null);
  assert.equal(longShiftReviewMinutes(undefined,true),null);
 });
+
+t('only a nonexistent elapsed meal start is classified as the advanced meal field',()=>{
+ const day='2026-03-08',opts={weekStart:day,periodDays:7,mode:'elapsed',zone:'America/New_York'};
+ const sample=shift(day,'01:30','03:30',{meal:'15',mealStart:'02:10',rate:'24'});
+ const invalid=run([sample],opts);
+ assert.deepEqual(invalid.errors.map(({index,field})=>({index,field})),[{index:0,field:'mealStart'}]);
+ assert.match(invalid.errors[0].message,/clock time does not exist/);
+ assert.deepEqual([invalid.valid,invalid.totalMinutes,invalid.grossCents],[false,null,null]);
+ for(const row of [{...sample,out:''},{...sample,out:'02:10'},{...sample,mealStart:'04:00'},{...sample,meal:'0'}]){
+  const r=run([row],opts);assert.equal(r.valid,false);assert.equal(r.errors[0].field,undefined);
+ }
+ const recovered=run([{...sample,mealStart:'03:00'}],opts);
+ assert.deepEqual([recovered.valid,recovered.totalMinutes,recovered.grossCents,recovered.errors],[true,45,1800,[]]);
+});

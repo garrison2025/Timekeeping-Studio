@@ -47,9 +47,11 @@ function instantCandidates(civil,zone){
   const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
   return [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
 }
+const nonexistentClockMessage='This clock time does not exist in the selected time zone (daylight-saving change).';
+class NonexistentMealStartError extends RangeError {}
 function instant(civil, zone, fold, gapError) {
   const candidates=instantCandidates(civil,zone);
-  if (!candidates.length) throw gapError ? gapError() : new RangeError('This clock time does not exist in the selected time zone (daylight-saving change).');
+  if (!candidates.length) throw gapError ? gapError() : new RangeError(nonexistentClockMessage);
   if (candidates.length > 1 && !explicitFold(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
   return fold === 'later' ? candidates.at(-1) : candidates[0];
 }
@@ -165,7 +167,7 @@ function normalization(row, config) {
   if (stop > begin && row.overnight) fail('Overnight end must be no later than its start on the clock (maximum one day).');
   const {startCivil,endCivil,isOvernight,repeatedPair}=punchDates(row,workDate,begin,stop,config.mode,config.zone);
   if (begin === stop && !isOvernight && !repeatedPair) fail('Equal times have no duration. Check Overnight only for a real 24-hour shift.');
-  const conv = (v, fold) => config.mode === 'elapsed' ? instant(v,config.zone,fold) : v;
+  const conv = (v, fold, gapError) => config.mode === 'elapsed' ? instant(v,config.zone,fold,gapError) : v;
   const start=conv(startCivil,row.startFold), end=conv(endCivil,row.endFold);
   if(repeatedPair)checkFoldOrder(start,end);
   if (start >= end || end-start>DAY+120) fail('Check the overnight or daylight-saving time selection.');
@@ -176,7 +178,7 @@ function normalization(row, config) {
   if (row.mealStart && !meal) fail('Add unpaid meal minutes or clear its start time.');
   if (meal && row.mealStart) {
     const civil=mealCivilTime(workDate,clock(row.mealStart),begin,isOvernight);
-    mealStart=conv(civil,row.mealFold); mealEnd=mealStart+meal;
+    mealStart=conv(civil,row.mealFold,()=>new NonexistentMealStartError(nonexistentClockMessage)); mealEnd=mealStart+meal;
     if (mealStart<start || mealEnd>end) fail('The unpaid meal must lie within this shift.');
   }
   return {index:row.index,start,end,meal,mealStart,mealEnd,paidBreak,rate:rateCents(row.rate),isOvernight,worked:end-start-meal};
@@ -225,7 +227,9 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
       const rowDate=dayNumber(row.date);
       if(periodDays!==null&&(rowDate<firstDate||rowDate>=firstDate+periodDays))fail('Shift start date must be inside this card’s pay period.');
       lines.push(normalization({...row,index},cfg));
-    } catch(e) {errors.push({index,message:e.message});}
+    } catch(e) {
+      errors.push({index,message:e.message,...(e instanceof NonexistentMealStartError?{field:'mealStart'}:{})});
+    }
   });
   const list = lines.filter(x=>!x.leave).sort((a,b)=>a.start-b.start || a.end-b.end);
   let prior;

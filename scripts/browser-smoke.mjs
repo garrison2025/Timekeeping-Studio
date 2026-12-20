@@ -441,6 +441,24 @@ try{
  await dstSave.until('('+savedDst+')?.rows[0]?.in==="03:15" && ('+savedDst+')?.rows[0]?.out==="04:30"','corrected actual shift saves again');
  assert.equal((await dstSave.js(savedDst)).id,JSON.parse(validDstBytes).records[0].id);
  assert.equal(await dstSave.js('document.querySelector("#rescue-card").hidden && !document.querySelector("#csv").disabled'),true);
+ await dstSave.click('#advanced-shifts > summary');
+ const mealField='#advanced-shifts [data-row="0"][data-key=mealStart]';
+ await dstSave.fill('#shift-0 [data-key=in]','01:15');
+ await dstSave.fill('#shift-0 [data-key=meal]','15');
+ await dstSave.fill(mealField,'03:00');
+ await dstSave.until('('+savedDst+')?.rows[0]?.mealStart==="03:00"','valid placed meal saved before checking the error association');
+ const mealGoodBytes=await dstSave.js('localStorage.getItem("timekeeping-studio:v1")');
+ await dstSave.fill(mealField,'02:10');
+ await dstSave.until('document.querySelector("#save-state").textContent.includes("the Meal start clock time does not exist")','placed nonexistent meal is refused');
+ assert.equal(await dstSave.js('localStorage.getItem("timekeeping-studio:v1")'),mealGoodBytes);
+ const mealCheck='(()=>{const meal=document.querySelector('+JSON.stringify(mealField)+');const other=[...document.querySelectorAll("#shift-0 input, #advanced-shifts [data-row=\'0\'][data-key]:not([data-key=mealStart])")];return meal.getAttribute("aria-invalid")==="true"&&meal.getAttribute("aria-describedby")==="problem-0"&&/clock time does not exist/.test(document.getElementById("problem-0").textContent)&&other.every(f=>!f.hasAttribute("aria-invalid")&&!f.hasAttribute("aria-describedby"));})()';
+ assert.equal(await dstSave.js(mealCheck),true);
+ await dstSave.fill('#shift-0 [data-key=out]','');
+ assert.equal(await dstSave.js('(()=>{const f=document.querySelector('+JSON.stringify(mealField)+');return !f.hasAttribute("aria-invalid")&&document.querySelector("#shift-0 [data-key=out]").getAttribute("aria-invalid")==="true"&&/both In and Out/.test(document.getElementById("problem-0").textContent);})()'),true);
+ await dstSave.fill('#shift-0 [data-key=out]','04:30');
+ await dstSave.fill(mealField,'03:15');
+ await dstSave.until('('+savedDst+')?.rows[0]?.mealStart==="03:15" && ('+savedDst+')?.rows[0]?.out==="04:30"','corrected meal permits the original card to save');
+ assert.equal(await dstSave.js('(()=>{const f=document.querySelector('+JSON.stringify(mealField)+');return !f.hasAttribute("aria-invalid")&&document.getElementById("problem-0").textContent===""&&!document.querySelector("#shift-0 [data-key=out]").hasAttribute("aria-invalid")&&!document.querySelector("#csv").disabled;})()'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:dstSaveCtx});
  // The workweek control names the invalid setting; a failed fresh editor save keeps the last valid bytes.
  const {browserContextId:anchorCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
