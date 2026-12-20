@@ -179,7 +179,7 @@ function partialWorkweekCoverage(weeks,firstDate,periodDays,mode,zone){
   });
 }
 export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null}={}) {
-  if (!Array.isArray(rows) || rows.length>70) fail('Use at most 70 shifts in one card.');
+  if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');

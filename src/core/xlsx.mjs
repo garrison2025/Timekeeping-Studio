@@ -49,7 +49,7 @@ function packageFor(spec){
   const workbook=xmlHead+'<workbook xmlns="'+nspace+'" xmlns:r="'+officeRel+'"><workbookPr date1904="0"/><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="'+tab+'" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'+tab+'!$1:$'+spec.head+'</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">'+tab+'!$B$2:$'+column(spec.widths.length)+'$'+spec.rows.length+'</definedName></definedNames><calcPr calcId="191029" calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1" iterate="0"/></workbook>';
   return storedZip({'[Content_Types].xml':content,'_rels/.rels':relDoc(rel('rId1','officeDocument','xl/workbook.xml')),'xl/workbook.xml':workbook,'xl/_rels/workbook.xml.rels':relDoc(rel('rId1','worksheet','worksheets/sheet1.xml')+rel('rId2','styles','styles.xml')),'xl/styles.xml':styles(spec.withPay===true),'xl/worksheets/sheet1.xml':sheet(spec)});
 }
-// Minimal standard STORE-mode ZIP, bounded by six static package parts and 70 rows.
+// Minimal standard STORE-mode ZIP, bounded by six static package parts and 100 rows.
 const cTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n;});
 function crc32(bytes){let c=0xffffffff;for(const x of bytes)c=cTable[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
 function storedZip(parts){

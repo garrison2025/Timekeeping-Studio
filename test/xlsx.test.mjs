@@ -82,3 +82,21 @@ test('daily snapshots disclose partial coverage in either pay mode',()=>{
   numeric(sheet,'Worked',540);
  }
 });
+
+test('100 shifts and 100 manual lines export without leaking hidden rates',()=>{
+ const clock=i=>'0'+Math.floor(i/60)+':'+String(i%60).padStart(2,'0');
+ const start='2026-12-14';
+ const rows=Array.from({length:100},(_,i)=>({date:start,in:clock(i),out:clock(i+1),rate:'87.65'}));
+ const result=timecard(rows,{weekStart:start,periodDays:7});
+ assert.equal(result.totalMinutes,100);
+ const card={start,mode:'weekly',weekAt:'00:00',rows,employee:'=4+4 中文',signature:'Witness',hideRate:true};
+ const {text}=unpackXlsx(filledTimesheetXlsx(card,result));
+ assert.match(text,/Witness/);
+ assert.doesNotMatch(text,/87\.65|USD|gross|<f>|hidden|externalLink/i);
+ assert.throws(()=>timecard([...rows,rows[0]],{weekStart:start}),/100/);
+ const lines=rows.map(r=>({...r,hours:'1',multiplier:'15',description:'=1+2'}));
+ const work=overtimeWorksheet(lines);
+ assert.equal(work.minutes,6000);
+ assert.doesNotMatch(unpackXlsx(overtimeXlsx(manualReport(lines,work,false))).text,/87\.65|USD|<f>/);
+ assert.throws(()=>overtimeWorksheet([...lines,lines[0]]),/100/);
+});
