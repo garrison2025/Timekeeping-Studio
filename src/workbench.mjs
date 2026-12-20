@@ -655,6 +655,8 @@ export function startWorkbench(bi){
     void putSummaryOnClipboard(verified);
   });
   review.addEventListener('close',()=>{
+    // A queued close event from the last preview must not clear a reopened dialog.
+    if(review.open)return;
     reviewedSummary=null;
     preview.value='';
     if(document.activeElement===review||document.activeElement===document.body)menu.querySelector('summary').focus();

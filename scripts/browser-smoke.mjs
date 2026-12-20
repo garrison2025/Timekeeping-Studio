@@ -228,6 +228,7 @@ try{
  assert.deepEqual(await sharing.js('window.shareProof.copy'),[preview]);
  await sharing.js('window.shareProof.fail=true');
  await sharing.click('#copy-summary');await sharing.click('#confirm-pay-copy');
+ assert.equal(await sharing.js('document.querySelector("#pay-copy-review").open'),false);
  await sharing.until('document.querySelector("#export-msg textarea")?.value.includes("NEVER-IN-MAIL")','paid fallback visible');
  await sharing.js('window.shareProof.fail=false');
  await sharing.click('.options > summary');await sharing.click('#privacy-switch');
