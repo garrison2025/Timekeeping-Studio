@@ -290,6 +290,22 @@ t('hourly accrual keeps fractional credits, observes waiting days and refuses du
  assert.throws(()=>ptoProjection({...x,workLog:x.workLog+'\n2026-04-02 7'}),/unique/);
  assert.throws(()=>ptoProjection({...x,used:1,negative:'block'}),/exceeds/);
 });
+t('hourly PTO accepts a same-day end-of-day balance without inventing worked hours',()=>{
+ const day='2026-12-20',next='2026-12-21';
+ const input={hireDate:'2025-01-01',balanceDate:day,projectDate:day,balance:'12.50',frequency:'hourly',
+  hourlyRate:'5.00',negative:'block',workLog:'',dayHours:'8'};
+ const snapshot=ptoProjection(input);
+ assert.deepEqual([snapshot.hundredths,snapshot.accrued,snapshot.credits,snapshot.ledger],[1250,0,0,[]]);
+ assert.deepEqual(ptoProjection({...input,workLog:'  '+String.fromCharCode(10)+' '}),snapshot);
+ const withLeave=ptoProjection({...input,used:'2.25'});
+ assert.deepEqual([withLeave.hundredths,withLeave.accrued,withLeave.ledger[0].used],[1025,0,225]);
+ assert.throws(()=>ptoProjection({...input,used:'2.25',usedDate:day}),/end of that date/);
+ for(const workLog of [day+' 8',next+' 8'])assert.throws(()=>ptoProjection({...input,workLog}),/one unique date after the opening date/);
+ assert.throws(()=>ptoProjection({...input,projectDate:next}),/Use one date and actual hours per line/);
+ const actual=ptoProjection({...input,projectDate:next,workLog:next+' 8'});
+ assert.deepEqual([actual.hundredths,actual.accrued,actual.credits],[1290,40,1]);
+});
+
 t('extra biweekly payday requires a choice even when the balance is from December',()=>{
  const x={...policy,frequency:'biweekly',balanceDate:'2026-12-25',projectDate:'2026-12-31',nextPayDate:'2026-12-31',usedDate:'',used:0,balance:0,annual:104,resetMonth:1};
  assert.throws(()=>ptoProjection(x),/extra pay date/);

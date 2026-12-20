@@ -67,7 +67,11 @@ export function ptoProjection(input) {
   const dayHours=asHundred(input.dayHours||8,'Hours per day');
   if(!dayHours||dayHours>2400)throw new RangeError('Enter more than 0 and at most 24 hours per day.');
   if(frequency==='hourly'){
-    for(const line of String(input.workLog||'').trim().split(/\r?\n/)){
+    const log=String(input.workLog||'').trim();
+    // No work dates can follow an end-of-day opening in a zero-day projection.
+    // Still validate supplied entries, and require actual entries for a forward projection.
+    const lines=(log!==''||project>asOf)?log.split(/\r?\n/):[];
+    for(const line of lines){
       const [date,hours,extra]=line.trim().split(/\s+/);
       if(!date||!hours||extra)throw new RangeError('Use one date and actual hours per line, for example 2026-12-14 8.');
       const day=dayNumber(date),amount=asHundred(hours,'Hours worked');
