@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assertPrintedShiftTable} from './print-witness.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -170,18 +171,21 @@ try{
  // 35 appended contiguous 10-minute shifts on the second Sunday to force repeated table headings through a page break.
  await bi.js('(()=>{for(let n=0;n<35;n++){document.querySelector("#add-shift").click();const last=[...document.querySelectorAll(".shift.quick")].at(-1);for(const [key,min] of [["in",n*10],["out",(n+1)*10]]){const f=last.querySelector("[data-key="+key+"]");f.value=String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0");f.dispatchEvent(new Event("input",{bubbles:true}));}}return true;})()');
  assert.equal(await bi.js('document.querySelectorAll(".shift.quick").length'),49);
+ const expectedPrintedRows=[7,8,9,10,11,14,15,16,17,18].map(day=>'2026-12-'+String(day).padStart(2,'0')+'|08:00|'+(day<14?'17:30':'15:30'));
+ const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ for(let i=0;i<35;i++)expectedPrintedRows.push('2026-12-20|'+hhmm(i*10)+'|'+hhmm((i+1)*10));
+ console.log('Real Chrome print engine: '+version.product);
  for(const [tag,width,height] of [['letter',8.5,11],['a4',8.2677,11.6929]]){
   const result=await bi.cmd('Page.printToPDF',{paperWidth:width,paperHeight:height,printBackground:true,preferCSSPageSize:false});
   const where=join(artifacts,'timesheet-multipage-'+tag+'.pdf');await writeFile(where,Buffer.from(result.data,'base64'));
   const pdfText=spawnSync('pdftotext',['-layout',where,'-'],{encoding:'utf8'});assert.equal(pdfText.status,0,'pdftotext required');
-  const pages=pdfText.stdout.split('\f').filter(x=>x.trim());
-  assert.ok(pages.length>=2);assert.ok(pages.filter(x=>/Paid leave.*Hourly rate/.test(x)).length>=2,'repeated hours table heading');
+  const pages=assertPrintedShiftTable(pdfText.stdout,expectedPrintedRows,tag);
   const totalsPage=pages.filter(x=>x.includes('Period totals'));assert.equal(totalsPage.length,1);
   assert.ok(totalsPage[0].includes('2026-12-07 00:00')&&totalsPage[0].includes('2026-12-14 00:00'),'both week totals on the same page');
   assert.match(pages.at(-1),/FICTIONAL-SUPERVISOR-END/);
   assert.ok(pages.some(p=>p.includes('END-OF-FICTIONAL-NOTES')));
   assert.ok(!pages.join('').includes('Timekeeping Studio'),'no promotional host mark in export');
-  console.log(tag+' actual Chromium print '+pages.length+' pages, repeated table heading, complete notes, intact signature');
+  console.log(tag+' actual Chromium print '+pages.length+' pages, 45 exact ordered rows, each data-page heading, complete notes, intact signature');
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
