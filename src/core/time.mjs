@@ -47,6 +47,17 @@ function instantCandidates(civil,zone){
   const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
   return [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
 }
+
+// Report the occurrence of an already-resolved elapsed endpoint; do not infer
+// it from a stored selector alone (ordinary clock times may retain a choice).
+export function elapsedPunchOccurrence(civil,actual,zone){
+  const choices=instantCandidates(civil,zone);
+  if(choices.length<2)return null;
+  const name=actual===choices[0]?'first':actual===choices.at(-1)?'second':null;
+  if(!name)return null;
+  const offset=civil-actual,n=Math.abs(offset);
+  return {name,offset:'UTC'+(offset<0?'-':'+')+pad(Math.floor(n/60))+':'+pad(n%60)};
+}
 function instant(civil, zone, fold, gapError) {
   const candidates=instantCandidates(civil,zone);
   if (!candidates.length) throw gapError ? gapError() : new RangeError('This clock time does not exist in the selected time zone (daylight-saving change).');
