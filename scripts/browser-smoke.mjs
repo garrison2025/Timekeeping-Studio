@@ -111,7 +111,7 @@ try{
  assert.equal(await rateCopy.js('!document.querySelector("#cycle-copy-rate").checked'),true);
  await rateCopy.click('#cycle-copy-rate');
  await rateCopy.click('#cycle-copy-dialog button[value=confirm]');
- await rateCopy.until('location.pathname==="/" && Boolean(document.querySelector("#totals"))','explicit recurring-rate copy opens');
+ await rateCopy.until('location.pathname==="/" && document.querySelector("#shift-0 [data-key=in]")?.value==="09:00" && Boolean(document.querySelector("#totals > div")?.textContent.trim())','explicit recurring-rate copy hydrates the shift and totals');
  assert.match(await rateCopy.text('#totals'),/\$150\.00/);
  assert.equal(await rateCopy.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.find(x=>x.id!=="copy-fixture-source").rows[0].rate'),'20.00');
  const {browserContextId:sharingContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
