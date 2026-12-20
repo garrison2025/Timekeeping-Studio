@@ -2,7 +2,7 @@ import {startWorkbench,startSaved} from './workbench.mjs?v=week23';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
-import {canExportOvertime, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
+import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -45,7 +45,7 @@ function startOvertime(){
       const row=id('ot-err-'+i).closest('.overtime-row');
       row.classList.toggle('invalid',!!error);for(const el of row.querySelectorAll('input,select')){if(error)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');}
     });
-    id('ot-result').textContent=work.valid&&work.lines.length?'Estimated before deductions: '+money(work.cents)+' · '+hhmm(work.minutes)+' total time':(!work.valid?'Complete the flagged lines before totaling.':'');
+    id('ot-result').textContent=overtimeScreenStatus(work,hide.checked);
   }
   csv.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;

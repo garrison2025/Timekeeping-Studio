@@ -4,6 +4,14 @@ import {hhmm,money,rateCents} from './time.mjs';
 export const canExportOvertime=work=>Boolean(work?.valid&&work.lines.length);
 const estimateNote='This manual estimate uses only the multipliers entered. It does not determine eligibility, add another premium, or calculate taxes.';
 const roundingNote='The total is rounded once from unrounded amounts, so it can differ from the sum of displayed line estimates.';
+// Explain a visible difference without changing the estimate or export data.
+export function overtimeScreenStatus(work,hidePay=false){
+  if(!work.valid)return 'Complete the flagged lines before totaling.';
+  if(!work.lines.length)return '';
+  const shownTotal='Estimated before deductions: '+money(work.cents)+' · '+hhmm(work.minutes)+' total time';
+  const differs=!hidePay&&work.lines.reduce((sum,line)=>sum+line.cents,0)!==work.cents;
+  return shownTotal+(differs?' · '+roundingNote:'');
+}
 const moneyCell=cents=>(cents/100).toFixed(2);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const description=value=>String(value??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'');

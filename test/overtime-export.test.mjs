@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {overtimeWorksheet} from '../src/core/forms.mjs';
-import {canExportOvertime,overtimeCsv,overtimePrint} from '../src/core/overtime-export.mjs';
+import {canExportOvertime,overtimeCsv,overtimePrint,overtimeScreenStatus} from '../src/core/overtime-export.mjs';
 
 const make=(hours,minutes,rate,multiplier,description='')=>({date:'2026-12-19',hours,minutes,rate,multiplier,description});
 test('manual export shares exact tier and round-once totals even when displayed lines differ',()=>{
@@ -41,4 +41,23 @@ test('empty or invalid worksheet fails closed without any partial or previous am
   assert.match(html,/Worksheet not ready to print/);
   assert.doesNotMatch(html,/PRIVATE-SYNTHETIC|\$20\.00|<tbody>/);
  }
+});
+
+test('manual results explain differing line and total rounding only in the paid view',()=>{
+ const note='The total is rounded once from unrounded amounts, so it can differ from the sum of displayed line estimates.';
+ const tiny=[make('0','1','0.29','10'),make('0','1','0.20','15'),make('0','1','0.15','20')];
+ const result=overtimeWorksheet(tiny);
+ assert.deepEqual(result.lines.map(line=>line.cents),[0,1,1]);
+ assert.equal(overtimeScreenStatus(result), 'Estimated before deductions: $0.01 · 0:03 total time · '+note);
+ assert.equal(overtimeScreenStatus(result,true), 'Estimated before deductions: $0.01 · 0:03 total time');
+ assert.ok(overtimeCsv(tiny,result).includes(note));
+ assert.ok(overtimePrint(tiny,result).includes(note));
+ const thirds=Array.from({length:3},()=>make('0','20','10','10'));
+ assert.equal(overtimeScreenStatus(overtimeWorksheet(thirds)), 'Estimated before deductions: $10.00 · 1:00 total time · '+note);
+ const exact=[make('1','0','20','15')];
+ assert.equal(overtimeScreenStatus(overtimeWorksheet(exact)), 'Estimated before deductions: $30.00 · 1:00 total time');
+ const invalid=[...tiny,make('0','-1','10','10')];
+ assert.equal(overtimeScreenStatus(overtimeWorksheet(invalid)), 'Complete the flagged lines before totaling.');
+ assert.equal(overtimeScreenStatus(overtimeWorksheet(invalid),true), 'Complete the flagged lines before totaling.');
+ assert.equal(overtimeScreenStatus(overtimeWorksheet([])), '');
 });
