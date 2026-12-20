@@ -11,6 +11,8 @@
  #print-report h2{font-size:13pt;break-after:avoid-page;margin-top:7mm}
  #print-report thead{display:table-header-group}
  #print-report th,#print-report td{border:1px solid #a4afa7;padding:2.2mm;text-align:left;white-space:normal;overflow-wrap:anywhere}
+ /* An ISO date or clock punch is one value, even in narrow A4 columns. */
+ #print-report th:nth-child(-n+3),#print-report td:nth-child(-n+3){white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
  #print-report tr{break-inside:avoid}
  #print-report .sign{break-inside:avoid;break-before:auto;border-top:1px solid #666;margin-top:9mm;padding-top:3mm}
  #print-report .note-lines{orphans:2;widows:2}
