@@ -247,6 +247,82 @@ try{
  assert.match(await roundingTab.text('#totals'),/Correct the marked inputs/);
  assert.equal(await roundingTab.js('document.querySelector("#rounding-simulation")===null'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:roundCtx});
+ const {browserContextId:coverageCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const coverageTab=await tab(coverageCtx);await coverageTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ await coverageTab.go('/','#shift-0 input');
+ await coverageTab.fill('#period-start','2026-12-14');
+ await coverageTab.click('.options > summary');await coverageTab.click('#federal');
+ await coverageTab.fill('#shift-6 [data-key=in]','22:00');await coverageTab.fill('#shift-6 [data-key=out]','06:00');
+ await coverageTab.fill('#shift-6 [data-key=meal]','30');
+ assert.match(await coverageTab.text('#problem-6'),/Enter the unpaid meal start/);
+ assert.equal(await coverageTab.js('document.querySelector("#csv").disabled && !document.querySelector("#workweek-coverage")'),true);
+ await coverageTab.click('#advanced-shifts > summary');
+ await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','23:45');
+ await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=rate]','20.00');
+ assert.match(await coverageTab.text('#totals'),/7:30.*1:45.*35\.00.*5:45.*115\.00.*partial estimate.*150\.00/);
+ assert.match(await coverageTab.text('#workweek-coverage'),/2026-12-21 00:00.*Other hours are unknown/);
+ assert.doesNotMatch(await coverageTab.text('#workweek-coverage'),/2026-12-14/);
+ assert.equal(await coverageTab.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ await coverageTab.js('window.coverageCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.coverageCopies.push(s);return Promise.resolve();}}})');
+ await coverageTab.click('#copy-summary');
+ const payPreviewWithCoverage=await coverageTab.js('document.querySelector("#pay-copy-preview").value');
+ assert.match(payPreviewWithCoverage,/2026-12-21 00:00/);
+ assert.match(payPreviewWithCoverage,/Estimated gross: \$150\.00[\s\S]*Partial workweek coverage/);
+ assert.equal(await coverageTab.js('window.coverageCopies.length'),0);
+ await coverageTab.click('#confirm-pay-copy');
+ await coverageTab.until('window.coverageCopies.length===1','confirmed paid summary written to synthetic clipboard sink');
+ assert.equal(await coverageTab.js('window.coverageCopies[0]'),payPreviewWithCoverage);
+ const printCoverage=async tag=>{
+  const real=await coverageTab.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11,printBackground:true});
+  const path=join(artifacts,'partial-workweek-'+tag+'.pdf');
+  await writeFile(path,Buffer.from(real.data,'base64'));
+  const result=spawnSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
+  assert.equal(result.status,0);
+  return result.stdout;
+ };
+ const paidCoverageText=await printCoverage('paid');
+ assert.match(paidCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
+ assert.match(paidCoverageText,/Estimated gross, before deductions:\s*\$150\.00/);
+ const saveCoverageCsv=async()=>{
+  const destination=await mkdtemp(join(temp,'workweek-coverage-csv-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:destination,eventsEnabled:true});
+  await coverageTab.click('#csv');
+  for(let i=0;i<40;i++){
+   const f=(await readdir(destination)).find(x=>x.endsWith('.csv'));
+   if(f)return readFile(join(destination,f),'utf8');
+   await hold(60);
+  }
+  throw Error('Coverage CSV was not downloaded.');
+ };
+ const coveragePaidCsv=await saveCoverageCsv();
+ await writeFile(join(artifacts,'partial-workweek-paid.csv'),coveragePaidCsv);
+ assert.ok(coveragePaidCsv.startsWith('\uFEFF'));
+ assert.match(coveragePaidCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0","Estimated gross USD","\$115\.00"/);
+ assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n$/);
+ await coverageTab.click('#hide-rate');
+ const coverageNoPayCsv=await saveCoverageCsv();
+ await writeFile(join(artifacts,'partial-workweek-no-pay.csv'),coverageNoPayCsv);
+ assert.match(coverageNoPayCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage/);
+ assert.match(coverageNoPayCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0"\r\n/);
+ assert.doesNotMatch(coverageNoPayCsv,/USD|Hourly rate|Estimated gross|\$/i);
+ await coverageTab.click('#copy-summary');
+ await coverageTab.until('window.coverageCopies.length===2','time-only summary written without pay confirmation');
+ const noPaySummary=await coverageTab.js('window.coverageCopies[1]');
+ assert.match(noPaySummary,/Partial workweek coverage.*Other hours are unknown/);
+ assert.doesNotMatch(noPaySummary,/USD|Hourly rate|Estimated gross|\$/i);
+ assert.equal(await coverageTab.js('document.querySelector("#pay-copy-review").open'),false);
+ const noPayCoverageText=await printCoverage('no-pay');
+ assert.match(noPayCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
+ assert.doesNotMatch(noPayCoverageText,/USD|Hourly rate|Estimated gross|\$/i);
+ await coverageTab.fill('#shift-6 [data-key=in]','09:00');
+ await coverageTab.fill('#shift-6 [data-key=out]','17:00');
+ await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','12:00');
+ assert.match(await coverageTab.text('#totals'),/7:30/);
+ assert.equal(await coverageTab.js('document.querySelector("#workweek-coverage")===null'),true);
+ const containedCsv=await saveCoverageCsv();
+ assert.doesNotMatch(containedCsv,/Workweek estimate coverage/);
+ await writeFile(join(artifacts,'contained-workweek-no-pay.csv'),containedCsv);
+ await cdp('Target.disposeBrowserContext',{browserContextId:coverageCtx});
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
@@ -474,7 +550,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

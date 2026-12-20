@@ -166,6 +166,36 @@ t('PTO dated use validates the end-of-day snapshot window and surfaces transient
  const recovered=ptoProjection({...datedPtoBase,balance:2,usedDate:'2026-12-15'});
  assert.deepEqual([recovered.hundredths,recovered.shortfall,recovered.datedUse.after,recovered.datedUse.belowZero],[200,false,-600,true]);
 });
+t('a valid right-hand workweek spill stays exact while only the following workweek is marked partial',()=>{
+ const shift={date:'2026-12-20',in:'22:00',out:'06:00',meal:'30',mealStart:'23:45',rate:'20'};
+ const plan={weekStart:'2026-12-14',periodDays:7,federalOvertime:true};
+ const r=timecard([shift],plan);
+ assert.deepEqual([r.valid,r.totalMinutes,r.grossCents],[true,450,15000]);
+ assert.deepEqual(r.weeks.map(w=>[w.index,w.worked,w.overtime,w.gross]),[[0,105,0,3500],[1,345,0,11500]]);
+ assert.deepEqual(r.partialWorkweeks,[{index:1,startDate:'2026-12-21',startClock:'00:00',beforeCard:false,afterCard:true}]);
+ assert.deepEqual(timecard([shift],{...plan,federalOvertime:false}).partialWorkweeks,[]);
+ const invalid=timecard([{...shift,mealStart:''}],plan);
+ assert.equal(invalid.valid,false);assert.equal(invalid.grossCents,null);assert.match(invalid.errors[0].message,/Enter the unpaid meal start/);
+});
+t('a 06:00 anchor identifies boundary coverage at both ends without changing pay',()=>{
+ const plan={weekStart:'2026-12-14',weekAt:'06:00',periodDays:7,federalOvertime:true};
+ const r=timecard([{date:'2026-12-14',in:'04:00',out:'08:00',rate:'20'}],plan);
+ assert.deepEqual([r.totalMinutes,r.grossCents],[240,8000]);
+ assert.deepEqual(r.partialWorkweeks,[{index:-1,startDate:'2026-12-07',startClock:'06:00',beforeCard:true,afterCard:false},
+  {index:0,startDate:'2026-12-14',startClock:'06:00',beforeCard:false,afterCard:true}]);
+ const biweeklyInside=timecard([{date:'2026-12-20',in:'22:00',out:'06:00',meal:'30',mealStart:'23:45',rate:'20'}],{...plan,weekAt:'00:00',periodDays:14});
+ assert.equal(biweeklyInside.grossCents,15000);
+ assert.deepEqual(biweeklyInside.partialWorkweeks,[],'the same split is fully contained in a biweekly card');
+});
+t('a contained midnight workweek produces no boundary warning; exact elapsed DST math remains intact',()=>{
+ const sameWeek=timecard([{date:'2026-12-20',in:'09:00',out:'17:00',meal:'30',rate:'20'}],
+  {weekStart:'2026-12-14',periodDays:7,federalOvertime:true});
+ assert.deepEqual([sameWeek.totalMinutes,sameWeek.grossCents,sameWeek.partialWorkweeks],[450,15000,[]]);
+ const dst=timecard([{date:'2026-03-08',in:'01:30',out:'03:30',rate:'20'}],
+  {weekStart:'2026-03-08',periodDays:7,federalOvertime:true,mode:'elapsed',zone:'America/New_York'});
+ assert.deepEqual([dst.totalMinutes,dst.grossCents],[60,2000]);
+ assert.equal(dst.partialWorkweeks[0].afterCard,true);
+});
 t('CSV BOM, quoted punctuation/Chinese and formula starters',()=>{
  const csv=csvFromRows([['Bill, Inc.','中文\n姓名','  =SUM(1,1)','+2','-3','@cmd','safe "q"','42']]);
  assert.equal(csv,'\uFEFF"Bill, Inc.","中文\n姓名","\'  =SUM(1,1)","\'+2","\'-3","\'@cmd","safe ""q""","42"\r\n');

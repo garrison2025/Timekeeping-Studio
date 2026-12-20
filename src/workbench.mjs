@@ -98,14 +98,25 @@ function sourceRows(c,result){
   const out=[];
   c.rows.forEach((r,i)=>{const m=model.get(i);if(m)out.push({r,m});});return out;
 }
+const weekHasPartialCoverage=(result,index)=>result.partialWorkweeks?.some(w=>w.index===index)??false;
+function coverageWarning(result){
+  const list=result.partialWorkweeks;
+  if(!list?.length)return '';
+  const dates=list.map(w=>w.startDate+' '+w.startClock).join(', ');
+  const context=list.some(w=>w.unverified)?'Full coverage could not be verified for workweeks beginning ':
+    'This card does not cover the full workweeks beginning ';
+  return 'Partial workweek coverage. '+context+dates+'. Only recorded shifts are included. Other hours are unknown; review the full workweek records before relying on the overtime estimate.';
+}
 function wordReport(c,result){
-  const from=c.start,to=addDays(c.start,count[c.mode]-1);
+  const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
   sourceRows(c,result).map(({r,m})=>r.date+' '+(m.leave?'Paid leave '+hhmm(m.leaveMinutes):r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked))+(c.showProject&&r.project?' · '+r.project:'')).join('\n')+
   '\nWorked: '+totalsFor(result.totalMinutes)+'\nPaid leave: '+totalsFor(result.leaveMinutes)+'\n'+
-  result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')).join('\n')+
+  result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')+
+    (weekHasPartialCoverage(result,w.index)?' · partial estimate':'')).join('\n')+
   (c.hideRate||result.grossCents==null?'':'\nEstimated gross: '+money(result.grossCents))+
+  (coverage?'\n'+coverage:'')+
   (c.notes?'\nNotes: '+c.notes:'');
 }
 function createCsv(c,result){
@@ -120,15 +131,19 @@ function createCsv(c,result){
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
   if(!c.hideRate&&result.grossCents!=null)rows.push(['Estimated gross USD',money(result.grossCents)]);
   rows.push(['Notes',c.notes],['Supervisor signature',c.signature]);
+  // An optional final metadata pair, never a new field in the shift or week rows.
+  const coverage=coverageWarning(result);
+  if(coverage)rows.push(['Workweek estimate coverage',coverage]);
   return csvFromRows(rows);
 }
 function createPrint(c,result){
   if(!result?.valid||!result.lines.length)return '<h1>Timesheet not available</h1><p>Complete a valid shift before printing or saving this report.</p>';
-  const e=esc;
+  const e=esc,coverage=coverageWarning(result);
   const headers=['Date','In','Out','Unpaid meal','Paid rest','Worked','Paid leave',...(c.showProject?['Project / job / client']:[]),...(c.hideRate?[]:['Hourly rate'])];
   const rows=sourceRows(c,result).map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
   return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p></div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
-    '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross)))+'</li>').join('')+'</ul>'+
+    '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross))+(weekHasPartialCoverage(result,w.index)?', partial estimate':''))+'</li>').join('')+'</ul>'+
+    (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
     '</section>'+(c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
@@ -187,7 +202,9 @@ export function startWorkbench(bi){
     if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>Correct the marked inputs</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
     else{
       const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+esc(body)+'</div>';
-      const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'');
+      const coverage=coverageWarning(result);
+      const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'')+
+        (w&&weekHasPartialCoverage(result,w.index)?' · partial estimate':'');
       const required=state.mode==='biweekly'?[0,1]:[];
       let simulation='';
       if(state.interval>1){
@@ -210,7 +227,8 @@ export function startWorkbench(bi){
       required.map(index=>tile('Week '+(index+1)+' · '+addDays(state.start,index*7),descr(result.weeks.find(x=>x.index===index)))).join('')+
       result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
-      (!state.hideRate&&result.lines.length?tile('Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
+      (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
+      (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
       simulation;
     }
     const ok=result.valid&&result.lines.length>0;

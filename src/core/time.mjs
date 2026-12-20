@@ -127,6 +127,23 @@ function calcWage(week, enabled) {
 function isBlank(row) {
   return row.kind !== 'leave' && ![row.in,row.out,row.mealStart,row.rate,row.project].some(Boolean) && ![row.meal,row.paidBreak].some(x=>Number(x)!==0 && x != null && x!=='');
 }
+// Qualification only: compare the existing anchored, fixed 168-hour groups with
+// the selected card's first through last calendar dates. Never adjust amounts.
+function partialWorkweekCoverage(weeks,firstDate,periodDays,mode,zone){
+  if(periodDays==null||!weeks.length)return [];
+  let from,to;
+  try{
+    from=boundaryTime(firstDate*DAY,mode,zone);
+    to=boundaryTime((firstDate+periodDays)*DAY,mode,zone);
+  }catch{
+    // If the calendar limit itself cannot be converted, don't guess coverage.
+    return weeks.map(({index,startDate,startClock})=>({index,startDate,startClock,unverified:true}));
+  }
+  return weeks.flatMap(({index,starts,startDate,startClock})=>{
+    const beforeCard=starts<from,afterCard=starts+WEEK>to;
+    return beforeCard||afterCard?[{index,startDate,startClock,beforeCard,afterCard}]:[];
+  });
+}
 export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null}={}) {
   if (!Array.isArray(rows) || rows.length>70) fail('Use at most 70 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
@@ -184,7 +201,8 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   }
   const weeks=[...weekGroups.values()].sort((a,b)=>a.index-b.index).map(({straightNumerator,leaveNumerator,...week})=>({...week,...calcWage({...week,straightNumerator,leaveNumerator},federalOvertime)}));
   if(errors.length) return {valid:false,errors,lines,weeks:[],totalMinutes:null,leaveMinutes:null,grossCents:null};
-  return {valid:true,errors,lines,weeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
+  const partialWorkweeks=federalOvertime?partialWorkweekCoverage(weeks,firstDate,periodDays,mode,zone):[];
+  return {valid:true,errors,lines,weeks,partialWorkweeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
 }
 export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,completedMinutes=0}) {
   const target=integer(targetHours,'Target hours',24)*60+integer(targetMinutes,'Target minutes',59);
