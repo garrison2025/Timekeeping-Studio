@@ -1,6 +1,6 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
-import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel} from '../src/core/time.mjs';
+import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel, NonexistentWeekAnchorError} from '../src/core/time.mjs';
 import {overtimeWorksheet, ptoProjection} from '../src/core/forms.mjs';
 import {csvFromRows} from '../src/core/export.mjs';
 const weekStart='2026-12-13';
@@ -86,6 +86,17 @@ t('New York DST transitions, impossible times and duplicate hour explicitly hand
  assert.equal(run([{...fold,startFold:'later'}],fall).totalMinutes,120);
  const season=run([shift('2026-03-15','00:30','02:00')],{...opts,weekStart:'2026-03-08'});
  assert.equal(season.weeks[0].index,0);assert.equal(season.weeks[1].startClock,'01:00');
+});
+t('a nonexistent elapsed weekly boundary is classified separately without changing valid or ambiguous anchor choice',()=>{
+ const opts={mode:'elapsed',zone:'America/New_York',weekStart:'2026-03-08',periodDays:7};
+ const shiftOnGapDate=shift('2026-03-08','08:00','10:00');
+ assert.throws(()=>run([shiftOnGapDate],{...opts,weekAt:'02:15'}),NonexistentWeekAnchorError);
+ assert.equal(run([shiftOnGapDate],{...opts,mode:'wall',weekAt:'02:15'}).totalMinutes,120);
+ assert.equal(run([shiftOnGapDate],{...opts,weekAt:'03:15'}).totalMinutes,120);
+ const fall={...opts,weekStart:'2026-11-01',weekAt:'01:30'};
+ const resolved=run([shift('2026-11-01','08:00','10:00')],fall);
+ assert.equal(resolved.totalMinutes,120);
+ assert.equal(new Date(resolved.weeks[0].starts*60000).toISOString(),'2026-11-01T05:30:00.000Z','the existing earlier fold is unchanged');
 });
 t('Clock out wall calculation, day rollover, exact minutes remain original',()=>{
  assert.deepEqual(clockOut({start:'22:00',targetHours:'8',targetMinutes:'0',mealMinutes:'30'}),

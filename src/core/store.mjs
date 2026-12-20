@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -95,6 +95,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         if((prior?.rev??0)!==expectedRevision)throw new Error('This timesheet changed in another tab. This tab has not overwritten it. Keep a copy, then reload the saved card.');
         const candidate=safeCard({...card,rev:expectedRevision+1,updated:now()});
         assertDatedElapsedPunchesExist(candidate);
+        assertElapsedWeekAnchorExists(candidate);
         atomicSave(storage,[...r.filter(x=>x.id!==candidate.id),candidate]);
         return candidate;
       });

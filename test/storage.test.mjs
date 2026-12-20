@@ -92,6 +92,34 @@ t('direct saves reject dated spring-gap In/Out including overnight, before touch
  const repaired=await s.save({...original,rows:[{...original.rows[0],in:'03:15'}]},1);
  assert.equal(repaired.id,original.id);assert.equal(repaired.rev,2);assert.equal(repaired.rows[0].in,'03:15');
 });
+t('saving a nonexistent elapsed week anchor leaves old bytes and editable rescue available',async()=>{
+ const f=fake(),store=createStore(f.io,f.locks,safeClock);
+ const first=await store.save({...dstFixture,mode:'biweekly',rows:[{date:'2026-03-08',in:'08:00',out:'10:00'}]},0);
+ const before=f.bytes, changed={...first,weekAt:'02:15'};
+ await assert.rejects(store.save(changed,1),/fixed workweek start time does not exist/);
+ assert.equal(f.bytes,before);assert.equal(f.writes,1);
+ const rescue=JSON.parse(editableBackupCopy(changed,'rescue-anchor-gap',safeClock()));
+ assert.equal(rescue.version,1);assert.equal(rescue.records[0].weekAt,'02:15');assert.notEqual(rescue.records[0].id,first.id);
+ const corrected=await store.save({...changed,weekAt:'03:15'},1);
+ assert.equal(corrected.id,first.id);assert.equal(corrected.rev,2);assert.equal(corrected.rows[0].in,'08:00');
+});
+t('legacy nonexistent anchors remain structurally readable while recoverable, wall and repeated anchors can still save',async()=>{
+ const f=fake(),store=createStore(f.io,f.locks,safeClock);
+ const old={...dstFixture,id:'legacy-week-gap',rev:1,updated:safeClock(),weekAt:'02:15',
+  rows:[{date:'2026-03-08',in:'08:00',out:'10:00'}]};
+ const archive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[old]});
+ assert.deepEqual(await store.restore(store.previewRestore(archive)),{added:1,duplicates:0,conflicts:0});
+ const before=f.bytes, snap=store.read()[0];
+ assert.equal(snap.weekAt,'02:15');assert.equal(JSON.parse(store.backup()).records[0].weekAt,'02:15');assert.equal(f.bytes,before);
+ const corrected=await store.save({...snap,weekAt:'03:15'},1);
+ assert.equal(corrected.id,old.id);
+ const wall=await store.save({...old,id:'wall-clock-anchor-gap',timeMode:'wall',rows:[{date:'2026-03-08',in:'08:00'}]},0);
+ assert.equal(wall.weekAt,'02:15');assert.equal(wall.rows[0].out,'');
+ const incomplete=await store.save({...old,id:'pending-elapsed-anchor',weekAt:'03:15',rows:[{date:'2026-03-08',in:'08:00'}]},0);
+ assert.equal(incomplete.rows[0].out,'');
+ const fallback=await store.save({...old,id:'earlier-fall-anchor',start:'2026-11-01',weekAt:'01:30',rows:[{date:'2026-11-01',in:'08:00',out:'10:00'}]},0);
+ assert.equal(fallback.weekAt,'01:30');
+});
 t('legacy read/import stays structural, and incomplete, wall-clock and both repeated-hour folds stay usable',async()=>{
  const f=fake(),s=createStore(f.io,f.locks,safeClock), old={...dstFixture,rev:1,updated:safeClock(),
   rows:[{date:'2026-03-08',in:'02:15',out:'04:30'}]};

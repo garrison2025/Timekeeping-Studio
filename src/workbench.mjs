@@ -1,4 +1,4 @@
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 const id = s=>document.getElementById(s);
@@ -187,9 +187,17 @@ export function startWorkbench(bi){
   }
   function calculate(){
     const failedShift=(i)=>result?.errors.filter(x=>x.index===i).map(x=>x.message).filter((x,j,arr)=>arr.indexOf(x)===j).join(' ');
+    let anchorMessage='';
     try {
       result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode]});
-    } catch(e){result={valid:false,errors:[],lines:[],message:e.message};}
+    } catch(e){
+      if(e instanceof NonexistentWeekAnchorError)anchorMessage=e.message;
+      result={valid:false,errors:[],lines:[],message:e.message};
+    }
+    const anchorField=id('week-time'),anchorError=id('week-anchor-error');
+    anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
+    if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
+    else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
     const mm=new Map(result.lines.map(x=>[x.index,x]));
     state.rows.forEach((r,i)=>{
       const entry=mm.get(i),err=failedShift(i),group=id('shift-'+i);
@@ -199,7 +207,7 @@ export function startWorkbench(bi){
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
     const resultBox=id('totals');
-    if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>Correct the marked inputs</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
+    if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>'+(anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs')+'</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
     else{
       const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+esc(body)+'</div>';
       const coverage=coverageWarning(result);

@@ -379,6 +379,54 @@ try{
  assert.equal((await dstSave.js(savedDst)).id,JSON.parse(validDstBytes).records[0].id);
  assert.equal(await dstSave.js('document.querySelector("#rescue-card").hidden && !document.querySelector("#csv").disabled'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:dstSaveCtx});
+ // The workweek control names the invalid setting; a failed fresh editor save keeps the last valid bytes.
+ const {browserContextId:anchorCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ await cdp('Browser.setDownloadBehavior',{browserContextId:anchorCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
+ const anchorPage=await tab(anchorCtx);
+ await anchorPage.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await anchorPage.go('/biweekly-time-card-calculator/','#shift-0 input');
+ await anchorPage.fill('#period-start','2026-03-08');await anchorPage.click('.settings > summary');await anchorPage.fill('#time-mode','elapsed');
+ await anchorPage.fill('#shift-0 [data-key=in]','08:00');await anchorPage.fill('#shift-0 [data-key=out]','10:00');
+ await anchorPage.until('('+savedDst+')?.rows[0]?.out==="10:00"','valid anchor with fictional punches saved');
+ const validAnchorBytes=await anchorPage.js('localStorage.getItem("timekeeping-studio:v1")');
+ const anchorBefore=JSON.parse(validAnchorBytes).records[0];
+ await anchorPage.fill('#week-time','02:15');
+ await anchorPage.until('document.querySelector("#save-state").textContent.includes("fixed workweek start time does not exist")','fresh nonexistent elapsed anchor save refused');
+ assert.equal(await anchorPage.js('localStorage.getItem("timekeeping-studio:v1")'),validAnchorBytes);
+ assert.match(await anchorPage.text('#week-anchor-error'),/fixed workweek start time does not exist/);
+ assert.match(await anchorPage.text('#totals'),/Correct the fixed workweek start time/);
+ assert.equal(await anchorPage.js('(()=>{const f=document.querySelector("#week-time");return f.value==="02:15" && f.getAttribute("aria-invalid")==="true" && f.getAttribute("aria-describedby")==="week-anchor-error" && !document.querySelector("#week-anchor-error").hidden && !document.querySelector("#shift-0 input").hasAttribute("aria-invalid") && document.querySelector("#csv").disabled && document.querySelector("#print").disabled && !document.querySelector("#rescue-card").hidden;})()'),true);
+ await anchorPage.click('#rescue-download');
+ const anchorRescuePath=await capturedDownload(/^timekeeping-editable-copy\.json$/);
+ const anchorRescue=JSON.parse(await readFile(anchorRescuePath,'utf8'));
+ await unlink(anchorRescuePath);
+ assert.equal(anchorRescue.version,1);
+ assert.notEqual(anchorRescue.records[0].id,anchorBefore.id);
+ assert.deepEqual([anchorRescue.records[0].weekAt,anchorRescue.records[0].rows[0].in,anchorRescue.records[0].rows[0].out],['02:15','08:00','10:00']);
+ assert.equal(await anchorPage.js('localStorage.getItem("timekeeping-studio:v1")'),validAnchorBytes);
+ await anchorPage.fill('#week-time','03:15');
+ await anchorPage.until('('+savedDst+')?.weekAt==="03:15"','corrected anchor saved');
+ const correctedAnchor=await anchorPage.js(savedDst);
+ assert.deepEqual([correctedAnchor.id,correctedAnchor.rev,correctedAnchor.rows[0].in,correctedAnchor.rows[0].out],[anchorBefore.id,anchorBefore.rev+1,'08:00','10:00']);
+ assert.equal(await anchorPage.js('document.querySelector("#week-anchor-error").hidden && !document.querySelector("#week-time").hasAttribute("aria-invalid") && !document.querySelector("#week-time").hasAttribute("aria-describedby") && !document.querySelector("#csv").disabled && !document.querySelector("#print").disabled && document.querySelector("#rescue-card").hidden'),true);
+ assert.match(await anchorPage.text('#totals'),/Worked total2:00.*2\.00/);
+ await cdp('Target.disposeBrowserContext',{browserContextId:anchorCtx});
+ const {browserContextId:legacyAnchorCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const legacyAnchor=await tab(legacyAnchorCtx);await legacyAnchor.go('/biweekly-time-card-calculator/','#shift-0 input');
+ const legacyAnchorCard={...anchorBefore,id:'fictional-legacy-anchor',weekAt:'02:15'};
+ const oldAnchorBytes=JSON.stringify({format:'Timekeeping Studio',version:1,records:[legacyAnchorCard]});
+ await legacyAnchor.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(oldAnchorBytes)+')');
+ await legacyAnchor.go('/biweekly-time-card-calculator/?id=fictional-legacy-anchor','#shift-0 input');
+ assert.equal(await legacyAnchor.js('localStorage.getItem("timekeeping-studio:v1")'),oldAnchorBytes);
+ assert.equal(await legacyAnchor.js('document.querySelector("#week-time").value'), '02:15');
+ assert.match(await legacyAnchor.text('#week-anchor-error'),/fixed workweek start time does not exist/);
+ assert.equal(await legacyAnchor.js('document.querySelector("#csv").disabled && document.querySelector("#shift-0 [data-key=out]").value==="10:00"'),true);
+ await legacyAnchor.click('.settings > summary');
+ await legacyAnchor.fill('#time-mode','wall');
+ await legacyAnchor.until('('+savedDst+')?.timeMode==="wall"','wall clock can save the same 02:15 setting');
+ assert.equal((await legacyAnchor.js(savedDst)).weekAt,'02:15');
+ assert.equal(await legacyAnchor.js('document.querySelector("#week-anchor-error").hidden && !document.querySelector("#csv").disabled'),true);
+ await cdp('Target.disposeBrowserContext',{browserContextId:legacyAnchorCtx});
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
@@ -722,7 +770,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, mode-specific overlap messages and correction, partial workweek export warnings, nonexistent elapsed punch save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, mode-specific overlap messages and correction, partial workweek export warnings, nonexistent elapsed punch and week-anchor save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

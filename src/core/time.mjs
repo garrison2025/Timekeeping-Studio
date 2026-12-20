@@ -47,9 +47,9 @@ function instantCandidates(civil,zone){
   const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
   return [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
 }
-function instant(civil, zone, fold) {
+function instant(civil, zone, fold, gapError) {
   const candidates=instantCandidates(civil,zone);
-  if (!candidates.length) fail('This clock time does not exist in the selected time zone (daylight-saving change).');
+  if (!candidates.length) throw gapError ? gapError() : new RangeError('This clock time does not exist in the selected time zone (daylight-saving change).');
   if (candidates.length > 1 && !['earlier','later'].includes(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
   return fold === 'later' ? candidates.at(-1) : candidates[0];
 }
@@ -73,6 +73,18 @@ export function assertDatedElapsedPunchesExist(card){
   }
 }
 function boundaryTime(base, mode, zone) { return mode === 'elapsed' ? instant(base,zone,'earlier') : base; }
+export class NonexistentWeekAnchorError extends RangeError {
+  constructor(){super('The fixed workweek start time does not exist on this date in the selected time zone. Choose a different time.');}
+}
+function fixedWeekAnchor(firstDate,weekAt,mode,zone){
+  const civil=firstDate*DAY+clock(weekAt);
+  return mode==='elapsed'?instant(civil,zone,'earlier',()=>new NonexistentWeekAnchorError()):civil;
+}
+// Fresh editor saves only; preserve structural handling of existing drafts and archives.
+export function assertElapsedWeekAnchorExists(card){
+  if(card.timeMode==='elapsed')fixedWeekAnchor(dayNumber(card.start),card.weekAt,card.timeMode,card.zone);
+}
+
 function overlap(a,b,c,d){return Math.max(0,Math.min(b,d)-Math.max(a,c));}
 const roundRatio = (n,d) => Number((2n*n+d)/(2n*d)); // nonnegative, half up, exact BigInt ratio.
 export function suggestRounding(minutes, interval) {
@@ -171,7 +183,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
-  const anchor = boundaryTime(firstDate*DAY+clock(weekAt),mode,zone);
+  const anchor = fixedWeekAnchor(firstDate,weekAt,mode,zone);
   const cfg={mode,zone}, errors=[], lines=[];
   rows.forEach((row,index)=>{
     if (!row || typeof row !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
