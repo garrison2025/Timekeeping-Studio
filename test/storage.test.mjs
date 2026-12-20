@@ -373,3 +373,17 @@ t('meal save guard leaves wall, incomplete, unplaced, unresolved repeated and ol
  assert.deepEqual(await s.restore(preview),preview);
  assert.equal(s.read().find(card=>card.id==='meal-old-archive').rows[0].mealStart,row.mealStart);
 });
+
+t('copy checks the entire preview after a same-revision restore',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock);
+ const original=await s.save(previousPeriod,0);
+ await s.remove(original);
+ const replacement=await s.save({...previousPeriod,employee:'Changed during review'},0);
+ assert.equal(original.rev,replacement.rev);
+ assert.equal(original.updated,replacement.updated);
+ const bytes=f.bytes;
+ await assert.rejects(s.copyNext(original.id,original.rev,'target-after-restore',true,original),/source card changed/);
+ assert.equal(f.bytes,bytes);
+ const copy=await s.copyNext(replacement.id,replacement.rev,'target-reviewed',false,replacement);
+ assert.equal(copy.employee,replacement.employee);
+});

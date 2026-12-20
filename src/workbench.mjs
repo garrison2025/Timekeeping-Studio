@@ -1,6 +1,6 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
+import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs?v=spruce44';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -67,7 +67,7 @@ function cycleCopy(store,say){
     if(!accepted||!request)return;
     try{
       if(!request.mayCopy())throw new Error('This editor changed. Your current entries were not replaced.');
-      const copy=await store.copyNext(request.source.id,request.source.rev,request.targetId,chooseRate);
+      const copy=await store.copyNext(request.source.id,request.source.rev,request.targetId,chooseRate,request.source);
       request.opened(copy);
     }catch(error){say(error.message);}
   });
@@ -311,7 +311,7 @@ export function startWorkbench(bi){
       }
     });
   }
-  let leaveGuard=false,saveFailed=false;
+  let leaveGuard=false,saveFailed=false,conflict=false;
   function beforeUnsavedLeave(event){
     // Native wording and availability are controlled by the browser.
     event.preventDefault();
@@ -325,6 +325,9 @@ export function startWorkbench(bi){
       leaveGuard=protect;
     }
     rescue.hidden=!saveFailed;
+    id('save-separate').hidden=!conflict;
+    id('save-separate').disabled=busy;
+    id('rescue-download').disabled=busy;
   }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
@@ -459,13 +462,26 @@ export function startWorkbench(bi){
     menu.classList.toggle('ready',!!ok);
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
-  async function save(){
+  async function save(asCopy=false){
     if(busy||!dirty) return;
     clearTimeout(timer);busy=true;dirty=false;syncSaveProtection();const identity=state.id;let success=false;
     try{
-      const data=await store.saveEditor(structuredClone(state),loadedSnapshot);success=true;saveFailed=false;
-      if(state.id===identity){loadedSnapshot=data;state.rev=data.rev;state.updated=data.updated;address(state);status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);}
-    }catch(e){dirty=true;saveFailed=true;status(e.message);}
+      const candidate=structuredClone(state);
+      if(asCopy){candidate.id=makeId();candidate.rev=0;}
+      const data=await store.saveEditor(candidate,asCopy?null:loadedSnapshot);
+      success=true;saveFailed=false;conflict=false;
+      if(state.id===identity){
+        // Keep edits typed while waiting for the write lock; their next save belongs to the copy.
+        loadedSnapshot=data;
+        state.id=data.id;state.rev=data.rev;state.updated=data.updated;
+        address(state);
+        status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
+        if(asCopy)exportMsg('Separate card saved. Your original was not changed. Further edits apply to this copy.');
+      }
+    }catch(e){
+      dirty=true;saveFailed=true;conflict=conflict||e.code==='CARD_CONFLICT';
+      status(e.message);
+    }
     finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
   }
   function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status('Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
@@ -582,6 +598,9 @@ export function startWorkbench(bi){
     });
   }
   id('save').addEventListener('click',()=>{dirty=true;syncSaveProtection();void save();});
+  id('save-separate').addEventListener('click',()=>{
+    if(conflict&&dirty&&!busy)void save(true);
+  });
   id('rescue-download').addEventListener('click',()=>{
     try{
       if(!saveFailed||!dirty)return;
@@ -591,7 +610,7 @@ export function startWorkbench(bi){
     }catch(e){exportMsg('Editable copy did not download: '+e.message);}
   });
   window.addEventListener('storage',event=>{
-    if(event.key!==STORAGE_KEY||busy)return;
+    if((event.key!==null&&event.key!==STORAGE_KEY)||busy)return;
     try{
       const current=store.read().find(r=>r.id===state.id)??null;
       if(JSON.stringify(current)!==JSON.stringify(loadedSnapshot))status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');
@@ -636,6 +655,8 @@ export function startWorkbench(bi){
     void putSummaryOnClipboard(verified);
   });
   review.addEventListener('close',()=>{
+    // A queued close event from the last preview must not clear a reopened dialog.
+    if(review.open)return;
     reviewedSummary=null;
     preview.value='';
     if(document.activeElement===review||document.activeElement===document.body)menu.querySelector('summary').focus();
@@ -720,5 +741,5 @@ export function startSaved(){
     }catch(e){if(file===chosen)notify(e.message);}
     finally{if(file===chosen)restoreButton.disabled=false;}
   });
-  window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)render();});render();
+  window.addEventListener('storage',event=>{if(event.key===null||event.key===STORAGE_KEY)render();});render();
 }

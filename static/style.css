@@ -476,3 +476,9 @@
  .review-strip .delivery{justify-content:flex-end}
  .review-strip .totals{grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}
 }
+
+@media screen{
+ #rescue-card:not([hidden]){margin:1rem 0;padding:1rem;background:#fff5de;border:1px solid #ba9354;border-radius:.9rem}
+ #rescue-card .hint{flex-basis:100%;margin:0;color:#524321}
+ #rescue-card button{max-width:100%;overflow-wrap:anywhere}
+}
