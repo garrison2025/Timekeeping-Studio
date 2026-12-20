@@ -1,3 +1,5 @@
+import {coverageWarning,weekHasPartialCoverage} from './core/workweek-coverage.mjs';
+import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -97,15 +99,6 @@ function sourceRows(c,result){
   const model=new Map(result.lines.map(x=>[x.index,x]));
   const out=[];
   c.rows.forEach((r,i)=>{const m=model.get(i);if(m)out.push({r,m});});return out;
-}
-const weekHasPartialCoverage=(result,index)=>result.partialWorkweeks?.some(w=>w.index===index)??false;
-function coverageWarning(result){
-  const list=result.partialWorkweeks;
-  if(!list?.length)return '';
-  const dates=list.map(w=>w.startDate+' '+w.startClock).join(', ');
-  const context=list.some(w=>w.unverified)?'Full coverage could not be verified for workweeks beginning ':
-    'This card does not cover the full workweeks beginning ';
-  return 'Partial workweek coverage. '+context+dates+'. Only recorded shifts are included. Other hours are unknown; review the full workweek records before relying on the overtime estimate.';
 }
 function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
@@ -240,7 +233,7 @@ export function startWorkbench(bi){
       simulation;
     }
     const ok=result.valid&&result.lines.length>0;
-    ['print','csv','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
+    ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
   async function save(){
     if(busy||!dirty) return;
@@ -365,6 +358,13 @@ export function startWorkbench(bi){
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
+  id('xlsx').addEventListener('click',()=>{
+    if(!result?.valid||!result.lines.length)return;
+    try{
+      saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);
+      exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));
+    }catch(e){exportMsg('Excel export did not start: '+e.message);}
+  });
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
   async function putSummaryOnClipboard(summary){

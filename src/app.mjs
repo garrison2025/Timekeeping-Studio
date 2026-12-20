@@ -3,12 +3,14 @@ import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
+import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function startOvertime(){
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
+  const xlsxActions=[{button:id('ot-xlsx'),showPay:true},{button:id('ot-xlsx-time-only'),showPay:false}];
   let work;
   const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work);};
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
@@ -25,6 +27,7 @@ function startOvertime(){
     work=overtimeWorksheet(rows);
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
     csv.disabled=print.disabled=!canExportOvertime(work);
+    for(const {button} of xlsxActions)button.disabled=csv.disabled;
     report.replaceChildren();
     notice.textContent='';
     rows.forEach((_,i)=>{
@@ -42,6 +45,13 @@ function startOvertime(){
       saveDownload(overtimeCsv(rows,work),'manual-overtime-estimate.csv','text/csv;charset=utf-8');
       notice.textContent='CSV download started. Check Downloads.';
     }catch{notice.textContent='The CSV download could not start.';}
+  });
+  for(const {button,showPay} of xlsxActions)button.addEventListener('click',()=>{
+    if(!canExportOvertime(work))return;
+    try{
+      saveDownload(overtimeXlsx(manualReport(rows,work,showPay)),showPay?'overtime-worksheet-filled.xlsx':'overtime-worksheet-filled-time-only.xlsx',xlsxMime);
+      notice.textContent=showPay?'Excel download started. This file contains pay details.':'Time-only Excel download started. Review any pay details typed into descriptions before sharing.';
+    }catch{notice.textContent='The Excel download could not start.';}
   });
   print.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
