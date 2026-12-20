@@ -10,9 +10,23 @@
  #print-report h1{font:600 21pt Georgia,serif}
  #print-report h2{font-size:13pt;break-after:avoid-page;margin-top:7mm}
  #print-report thead{display:table-header-group}
- #print-report th,#print-report td{border:1px solid #a4afa7;padding:2.2mm;text-align:left;white-space:normal;overflow-wrap:anywhere}
+ /* Keep the numeric columns readable even when an optional Project/name is long. */
+ #print-report table{table-layout:fixed;width:100%}
+ #print-report th,#print-report td{border:1px solid #a4afa7;padding:2.2mm;text-align:left;white-space:normal;overflow-wrap:normal;word-break:normal}
+ #print-report th{font-size:9pt}
+ #print-report th:nth-child(1){width:14%}
+ #print-report th:nth-child(2){width:8%}
+ #print-report th:nth-child(3){width:17%}
+ #print-report th:nth-child(4){width:9%}
+ #print-report th:nth-child(5){width:8%}
+ #print-report th:nth-child(6){width:13%}
+ #print-report th:nth-child(7){width:8%}
+ /* With both optional columns, the ninth is Rate; the eighth takes the rest. */
+ #print-report th:nth-child(9){width:11%}
+ #print-report td:nth-child(8){overflow-wrap:anywhere}
+ #print-report td:nth-child(9){white-space:nowrap;padding-inline:1.2mm;font-size:9pt}
  /* An ISO date or clock punch is one value, even in narrow A4 columns. */
- #print-report th:nth-child(-n+3),#print-report td:nth-child(-n+3){white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+ #print-report th:nth-child(-n+3),#print-report td:nth-child(-n+3){white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;padding-inline:1.45mm}
  #print-report tr{break-inside:avoid}
  #print-report .sign{break-inside:avoid;break-before:auto;border-top:1px solid #666;margin-top:9mm;padding-top:3mm}
  #print-report .note-lines{orphans:2;widows:2}
