@@ -20,6 +20,31 @@ t('two tabs cannot overwrite same revision, store merges different cards',async(
  await b.save({...baseline,id:'local-test-b'},0);
  assert.deepEqual(a.read().map(r=>r.company),['Saved first','Fiction']);
 });
+t('editor save rejects a same-ID, revision and timestamp restored card and preserves the edit rescue',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock),b=createStore(f.io,f.locks,safeClock);
+ const original=await a.saveEditor(baseline,null);
+ const reviewed=a.read()[0], edit={...reviewed,notes:'Tab A unsaved note'};
+ await b.remove(original);
+ const restored={...original,rows:[{...original.rows[0],out:'16:00'}]};
+ const archive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[restored]});
+ assert.equal((await b.restore(b.previewRestore(archive))).added,1);
+ const unchanged=f.bytes,writes=f.writes;
+ await assert.rejects(a.saveEditor(edit,reviewed),/has not overwritten it/);
+ await assert.rejects(a.saveEditor(edit,null),/has not overwritten it/);
+ await assert.rejects(a.saveEditor(edit,{...reviewed,id:'another-fixture'}),/has not overwritten it/);
+ assert.equal(f.writes,writes);assert.equal(f.bytes,unchanged);
+ assert.equal(b.read()[0].rows[0].out,'16:00');
+ const rescue=JSON.parse(editableBackupCopy(edit,'independent-rescue',safeClock())).records[0];
+ assert.deepEqual([rescue.id,rescue.rev,rescue.notes,rescue.rows[0].out],['independent-rescue',1,'Tab A unsaved note','17:00']);
+ const fresh=a.read()[0];
+ await b.save({...baseline,id:'unrelated-fixture'},0);
+ const next=await a.saveEditor({...fresh,notes:'Tab A reviewed the new card'},fresh);
+ assert.deepEqual([next.id,next.rev,next.rows[0].out],[reviewed.id,2,'16:00']);
+ const later=await a.saveEditor({...next,notes:'Tab A continues editing'},next);
+ assert.deepEqual([later.rev,later.rows[0].out],[3,'16:00']);
+ assert.equal(b.read().find(x=>x.id==='unrelated-fixture').rev,1);
+});
+
 t('backup scope is versioned, atomic, idempotent and non-overwriting',async()=>{
  const f=fake(),a=createStore(f.io,f.locks,safeClock),bF=fake(),b=createStore(bF.io,bF.locks,safeClock);
  const card=await a.save(baseline,0);

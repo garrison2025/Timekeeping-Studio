@@ -88,17 +88,24 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     if(!locks?.request)throw new Error('Safe multi-tab saving is unavailable in this browser. You can still calculate and export, but local saving is disabled.');
     return locks.request(STORAGE_KEY,{mode:'exclusive'},action);
   };
+  const editorConflict=()=>new Error('This timesheet changed in another tab. This tab has not overwritten it. Keep a copy, then reload the saved card.');
+  const writeCard=(card,expectedRevision,expectedSnapshot=null)=>exclusive(()=>{
+    const r=read(), prior=r.find(x=>x.id===card.id);
+    if((prior?.rev??0)!==expectedRevision||(expectedSnapshot!==null&&JSON.stringify(prior)!==expectedSnapshot))
+      throw editorConflict();
+    const candidate=safeCard({...card,rev:expectedRevision+1,updated:now()});
+    assertDatedElapsedPunchesExist(candidate);
+    assertElapsedWeekAnchorExists(candidate);
+    atomicSave(storage,[...r.filter(x=>x.id!==candidate.id),candidate]);
+    return candidate;
+  });
   return {read,backup:()=>payload(read()),
-    async save(card, expectedRevision) {
-      return exclusive(()=>{
-        const r=read(), prior=r.find(x=>x.id===card.id);
-        if((prior?.rev??0)!==expectedRevision)throw new Error('This timesheet changed in another tab. This tab has not overwritten it. Keep a copy, then reload the saved card.');
-        const candidate=safeCard({...card,rev:expectedRevision+1,updated:now()});
-        assertDatedElapsedPunchesExist(candidate);
-        assertElapsedWeekAnchorExists(candidate);
-        atomicSave(storage,[...r.filter(x=>x.id!==candidate.id),candidate]);
-        return candidate;
-      });
+    async save(card,expectedRevision){return writeCard(card,expectedRevision);},
+    async saveEditor(card,loadedCard){
+      const loaded=loadedCard==null?null:safeCard(loadedCard);
+      if(card.rev!==(loaded?.rev??0)||(loaded&&loaded.id!==card.id))throw editorConflict();
+      // A restored backup may reuse the same ID, revision and timestamp.
+      return writeCard(card,card.rev,loaded===null?null:JSON.stringify(loaded));
     },
     async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false){
       return exclusive(()=>{

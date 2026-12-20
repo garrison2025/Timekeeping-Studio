@@ -246,6 +246,7 @@ export function startWorkbench(bi){
   const store=localTimeStore();
   const loaded=loadedState(store,bi?'biweekly':'weekly');
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
+  let loadedSnapshot=state.rev?structuredClone(state):null;
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
   const exportMsg=s=>id('export-msg').textContent=s;
@@ -390,8 +391,8 @@ export function startWorkbench(bi){
     if(busy||!dirty) return;
     clearTimeout(timer);busy=true;dirty=false;syncSaveProtection();const identity=state.id;let success=false;
     try{
-      const data=await store.save(structuredClone(state),state.rev);success=true;saveFailed=false;
-      if(state.id===identity){state.rev=data.rev;state.updated=data.updated;address(state);status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);}
+      const data=await store.saveEditor(structuredClone(state),loadedSnapshot);success=true;saveFailed=false;
+      if(state.id===identity){loadedSnapshot=data;state.rev=data.rev;state.updated=data.updated;address(state);status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);}
     }catch(e){dirty=true;saveFailed=true;status(e.message);}
     finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
   }
@@ -418,7 +419,7 @@ export function startWorkbench(bi){
     const mode=event.target.value;
     if(dirty)await save();
     if(dirty||busy){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
-    state=blankCard(mode);address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
+    state=blankCard(mode);loadedSnapshot=null;address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
   });
   editor.addEventListener('input',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!k||k==='date'||k==='kind')return;
@@ -484,7 +485,7 @@ export function startWorkbench(bi){
       openCycleCopy(prev,copy=>{
         // A newer edit survives even if saving a new independent record was in flight.
         if(state.id!==editor||!canCopyIntoEditor()){exportMsg('The new copy is in My Timesheets. Your open editor was not replaced.');return;}
-        state=copy;address(state);reflect();status('Saved in this browser · revision '+state.rev);exportMsg('Prior worked shifts copied into a new card.');
+        state=copy;loadedSnapshot=structuredClone(copy);address(state);reflect();status('Saved in this browser · revision '+state.rev);exportMsg('Prior worked shifts copied into a new card.');
       },()=>state.id===editor&&canCopyIntoEditor());
     }catch(error){exportMsg(error.message);}
   });
@@ -493,7 +494,7 @@ export function startWorkbench(bi){
       // A fixture opens as a separate card; it does not overwrite the user’s card or auto-save.
       if(dirty)await save();
       if(dirty||busy){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
-      state=fictionalCard(state.mode,blankCard(state.mode),scenario);address();
+      state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
     });
   }
@@ -506,7 +507,13 @@ export function startWorkbench(bi){
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
     }catch(e){exportMsg('Editable copy did not download: '+e.message);}
   });
-  window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY){try{if((store.read().find(r=>r.id===state.id)?.rev??0)!==state.rev&&!busy)status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');}catch(error){status(error.message);}}});
+  window.addEventListener('storage',event=>{
+    if(event.key!==STORAGE_KEY||busy)return;
+    try{
+      const current=store.read().find(r=>r.id===state.id)??null;
+      if(JSON.stringify(current)!==JSON.stringify(loadedSnapshot))status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');
+    }catch(error){status(error.message);}
+  });
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
   id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){exportMsg('Excel export did not start: '+e.message);}});

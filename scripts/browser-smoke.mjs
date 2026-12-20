@@ -6,6 +6,7 @@ import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-previe
 import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
+import {assertEditorRejectsSameVersionRestore} from './browser-editor-restored-snapshot.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -87,6 +88,14 @@ try{
   await assertArchiveDeleteChecksRestoredSnapshot(await tab(archiveDeleteContext),await tab(archiveDeleteContext),join(temp,'archive-delete-synthetic-restore.json'));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:archiveDeleteContext});
+ }
+ const {browserContextId:editorRestoreContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const downloadDir=await mkdtemp(join(temp,'editor-restore-download-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:editorRestoreContext,behavior:'allow',downloadPath:downloadDir,eventsEnabled:true});
+  await assertEditorRejectsSameVersionRestore(await tab(editorRestoreContext),await tab(editorRestoreContext),downloadDir);
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:editorRestoreContext});
  }
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
