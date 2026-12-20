@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,readdir,rm,writeFile,mkdir} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile,mkdir,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
@@ -511,8 +511,80 @@ try{
  await library.click('[data-delete]');await library.until('document.querySelector("dialog").open','delete confirmation');
  await library.click('dialog button[value=cancel]');assert.equal(await library.js('document.querySelectorAll("#record-list article").length'),2);
  await library.click('[data-delete]');await library.click('dialog button[value=confirm]');await library.until('document.querySelectorAll("#record-list article").length===1','approved local synthetic delete');
- const ot=await tab(ctx);await ot.go('/overtime-calculator/','.overtime-row');
- await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00/);
+ const {browserContextId:otContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ await cdp('Browser.setDownloadBehavior',{browserContextId:otContext,behavior:'allow',downloadPath:temp,eventsEnabled:true});
+ const ot=await tab(otContext);await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await ot.go('/overtime-calculator/','.overtime-row');
+ const otButtonsOff='document.querySelector("#ot-csv").disabled&&document.querySelector("#ot-print").disabled';
+ assert.equal(await ot.js(otButtonsOff),true);
+ assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
+ const otPdf=async(tag,paperWidth=8.5,paperHeight=11)=>{
+  const data=await ot.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
+  const path=join(artifacts,'manual-overtime-'+tag+'.pdf');await writeFile(path,Buffer.from(data.data,'base64'));
+  const file=spawnSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});assert.equal(file.status,0);
+  return {path,text:file.stdout};
+ };
+ const otCsv=async(tag)=>{
+  await ot.click('#ot-csv');
+  const path=await capturedDownload(/^manual-overtime-estimate\.csv$/);
+  const bytes=await readFile(path);await unlink(path);
+  assert.deepEqual([...bytes.subarray(0,3)],[239,187,191]);
+  await writeFile(join(artifacts,'manual-overtime-'+tag+'.csv'),bytes);
+  return bytes.toString('utf8');
+ };
+ await ot.js('(()=>{window.print=()=>{window.otClickedPrint=true;};return true;})()');
+ await ot.click('#ot-print');
+ assert.equal(await ot.js('window.otClickedPrint && document.querySelector("#print-report tbody").rows.length===3'),true);
+ assert.match((await otPdf('160')).text,/Worked: 6:00.*\$160\.00/);
+ assert.match(await otCsv('160'),/"","Total estimate before deductions","360","","","160\.00"/);
+ await ot.fill('#ot-rows [data-i="1"][data-k=minutes]','60');
+ assert.equal(await ot.js(otButtonsOff),true);
+ assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
+ const invalidPrint=(await otPdf('invalid')).text;
+ assert.match(invalidPrint,/Worksheet not ready to\s+print/);
+ assert.doesNotMatch(invalidPrint,/\$160\.00|Fictional rate example|2026-12-19/);
+ for(let i=0;i<3;i++){
+  const selector=key=>'#ot-rows [data-i="'+i+'"][data-k="'+key+'"]';
+  await ot.fill(selector('hours'),'0');await ot.fill(selector('minutes'),'20');await ot.fill(selector('rate'),'10');
+  await ot.fill(selector('multiplier'),'10');
+  await ot.fill(selector('description'),i===0?'\u2060 =fictional, "中文"':'Fictional third '+(i+1));
+ }
+ assert.match(await ot.text('#ot-result'),/\$10\.00.*1:00/);
+ const thirdsCsv=await otCsv('round-once');
+ assert.equal(thirdsCsv.split('\r\n').filter(x=>x.endsWith(',"3.33"')).length,3);
+ assert.match(thirdsCsv,/"'\u2060 =fictional, ""中文"""/);
+ assert.match(thirdsCsv,/"","Total estimate before deductions","60","","","10\.00"/);
+ const thirdsPdf=(await otPdf('round-once')).text;
+ assert.match(thirdsPdf,/Worked: 1:00.*\$10\.00/);
+ assert.equal((thirdsPdf.match(/\$3\.33/g)??[]).length,3);
+ assert.equal(await ot.js('localStorage.length'),0);
+ const otLong='WRAPBEGIN'+('syntheticpayline'.repeat(8))+'WRAPEND';
+ await ot.js(`(()=>{for(let i=3;i<46;i++)document.querySelector('#ot-add').click();
+  for(let i=0;i<46;i++){
+    const values={date:'2026-12-19',description:'OT-ROW-'+String(i+1).padStart(2,'0')+(i===0?' '+${JSON.stringify(otLong)}:''),hours:'1',minutes:'0',rate:'20',multiplier:'10'};
+    for(const [k,v] of Object.entries(values)){
+      const el=document.querySelector('#ot-rows [data-i="'+i+'"][data-k="'+k+'"]');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  }return true;})()`);
+ assert.match(await ot.text('#ot-result'),/\$920\.00.*46:00/);
+ for(const [tag,w,h] of [['letter',8.5,11],['a4',8.2677,11.6929]]){
+  const {path,text}=await otPdf('46-'+tag,w,h);
+  const pages=text.split('\f').filter(p=>p.trim()),data=pages.filter(p=>p.includes('OT-ROW-'));
+  assert.ok(data.length>1,tag+' manual worksheet spans pages');
+  for(const page of data)assert.match(page,/Date[^\n]*Description[^\n]*Worked[^\n]*Hourly rate[^\n]*Multiplier[^\n]*Line estimate/,tag+' repeats visible table headings');
+  assert.deepEqual((text.match(/OT-ROW-\d{2}/g)??[]),Array.from({length:46},(_,i)=>'OT-ROW-'+String(i+1).padStart(2,'0')));
+  assert.ok(text.replace(/\s/g,'').includes(otLong),tag+' retains long unbroken text');
+  assert.match(text,/Worked: 46:00.*\$920\.00/);
+  const pdf=await readFile(path);assert.ok(pdf.length>10000&&pdf.length<200000,tag+' bounded PDF bytes');
+ }
+ const longCsv=await otCsv('46-lines');
+ assert.ok(Buffer.byteLength(longCsv)>1000&&Buffer.byteLength(longCsv)<20000);
+ assert.equal((longCsv.match(/OT-ROW-\d{2}/g)??[]).length,46);
+ assert.match(longCsv,/"","Total estimate before deductions","2760","","","920\.00"/);
+ assert.equal(await ot.js('localStorage.length'),0);
+ await cdp('Target.disposeBrowserContext',{browserContextId:otContext});
  const pto=await tab(ctx);await pto.go('/pto-accrual-calculator/','#pto-example');
  await pto.click('#pto-example');assert.match(await pto.text('#pto-result'),/14\.00 h.*10\.00 h.*17\.00 h/);
  assert.match(await pto.text('#pto-result'),/No use date entered: 4\.00 h deducted at the end/);
@@ -617,7 +689,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, overtime and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

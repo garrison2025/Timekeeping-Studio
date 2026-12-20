@@ -37,3 +37,12 @@
 .settings,.options{border-top:1px solid var(--line);padding-top:.35rem}.settings>div{margin-top:.4rem}.setup-primary{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),14rem))}.options>.choice-row{margin-top:.45rem}
 @media(max-width:450px){.setup-primary{grid-template-columns:repeat(2,minmax(0,1fr))}.setup-primary:has(>label:only-child){grid-template-columns:1fr}.sticky{margin-inline:-.20rem;padding-inline:.20rem}}
 @media print{html{background:#fff!important}#print-report .print-totals{break-inside:avoid-page}}
+
+@media print{
+ body[data-app="overtime"] #print-report tr > :nth-child(1){width:15%}
+ body[data-app="overtime"] #print-report tr > :nth-child(2){width:29%;white-space:normal;overflow-wrap:anywhere}
+ body[data-app="overtime"] #print-report tr > :nth-child(3){width:13%}
+ body[data-app="overtime"] #print-report tr > :nth-child(4){width:14%}
+ body[data-app="overtime"] #print-report tr > :nth-child(5){width:13%}
+ body[data-app="overtime"] #print-report tr > :nth-child(6){width:16%}
+}

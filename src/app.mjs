@@ -1,12 +1,16 @@
 import {startWorkbench,startSaved} from './workbench.mjs';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
+import {saveDownload} from './core/export.mjs';
+import {canExportOvertime, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function startOvertime(){
   const rows=[];
-  const container=id('ot-rows');
+  const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
+  let work;
+  const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work);};
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
@@ -18,7 +22,11 @@ function startOvertime(){
     calc();
   }
   function calc(){
-    const work=overtimeWorksheet(rows), byLine=new Map(work.lines.map(x=>[x.index,x]));
+    work=overtimeWorksheet(rows);
+    const byLine=new Map(work.lines.map(x=>[x.index,x]));
+    csv.disabled=print.disabled=!canExportOvertime(work);
+    report.replaceChildren();
+    notice.textContent='';
     rows.forEach((_,i)=>{
       const error=work.errors.find(x=>x.index===i);
       id('ot-err-'+i).textContent=error?.message||'';
@@ -28,6 +36,20 @@ function startOvertime(){
     });
     id('ot-result').textContent=work.valid&&work.lines.length?'Estimated before deductions: '+money(work.cents)+' · '+hhmm(work.minutes)+' total time':(!work.valid?'Complete the flagged lines before totaling.':'');
   }
+  csv.addEventListener('click',()=>{
+    if(!canExportOvertime(work))return;
+    try{
+      saveDownload(overtimeCsv(rows,work),'manual-overtime-estimate.csv','text/csv;charset=utf-8');
+      notice.textContent='CSV download started. Check Downloads.';
+    }catch{notice.textContent='The CSV download could not start.';}
+  });
+  print.addEventListener('click',()=>{
+    if(!canExportOvertime(work))return;
+    try{renderPrint();window.print();notice.textContent='Choose Save as PDF in the print dialog.';}
+    catch{notice.textContent='The print dialog could not open.';}
+  });
+  window.addEventListener('beforeprint',renderPrint);
+  window.addEventListener('afterprint',()=>report.replaceChildren());
   rows.push(blank(),blank(),blank());render();
   container.addEventListener('input',event=>{
     const el=event.target;if(el.dataset.k){rows[+el.dataset.i][el.dataset.k]=el.value;calc();}
