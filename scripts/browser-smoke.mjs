@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {assertPrintedShiftTable} from './print-witness.mjs';
+import {unpackXlsx,numeric} from './xlsx-witness.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -96,7 +97,7 @@ try{
  await overlap.fill('#advanced-shifts [data-row="7"][data-key=date]',await overlap.js('document.querySelector("#period-start").value'));
  await overlap.fill('#shift-7 [data-key=in]','09:30');await overlap.fill('#shift-7 [data-key=out]','10:00');
  assert.match(await overlap.text('#problem-7'),/Overlaps another shift/);
- assert.equal(await overlap.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
+ assert.equal(await overlap.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled && document.querySelector("#xlsx").disabled'),true);
  await main.cmd('Page.bringToFront');await main.click('.sub:has(.names) > summary');await main.fill('#employee','=4+4 中文');
  await main.until('document.querySelector("#save-state").textContent.includes("revision 1")','automatic save');
  await main.click('.options > summary');await main.click('#hide-rate');
@@ -110,6 +111,22 @@ try{
  };
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ await main.cmd('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+ await main.click('#xlsx');
+ const timeOnlyFile=await capturedDownload(/^timesheet-weekly-\d{4}-\d{2}-\d{2}-filled-time-only\.xlsx$/);
+ const timeOnlyBytes=await readFile(timeOnlyFile),hiddenBook=unpackXlsx(timeOnlyBytes);
+ await main.cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+ numeric(hiddenBook.sheet,'Worked',510);
+ assert.ok(hiddenBook.sheet.includes('=4+4 中文'),'user text survived as inline text');
+ assert.doesNotMatch(hiddenBook.text,/<f>|Hourly rate|estimate USD|numFmtId="168"|<v>20<\/v>|<v>170<\/v>/i);
+ const privacyPdf=await main.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11});
+ const privacyFile=join(artifacts,'time-only-workbench.pdf');await writeFile(privacyFile,Buffer.from(privacyPdf.data,'base64'));
+ const privacyText=spawnSync('pdftotext',['-layout',privacyFile,'-'],{encoding:'utf8'});
+ assert.equal(privacyText.status,0);
+ assert.match(privacyText.stdout,/Total worked:.*8:30.*8\.50/s);
+ assert.match(privacyText.stdout,/Supervisor signature/);
+ assert.doesNotMatch(privacyText.stdout,/Hourly rate|Estimated gross|\$170|\$20[.]00/i);
+ await writeFile(join(artifacts,'time-only-workbench.xlsx'),timeOnlyBytes);
  const saved=await tab(ctx);await saved.go('/my-timesheets/','#record-list > article');
  assert.equal(await saved.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  const link=await saved.js('new URL(document.querySelector("#record-list a").href).search'); assert.match(link,/^\?id=/);
@@ -144,11 +161,29 @@ try{
  await library.click('dialog button[value=cancel]');assert.equal(await library.js('document.querySelectorAll("#record-list article").length'),2);
  await library.click('[data-delete]');await library.click('dialog button[value=confirm]');await library.until('document.querySelectorAll("#record-list article").length===1','approved local synthetic delete');
  const ot=await tab(ctx);await ot.go('/overtime-calculator/','.overtime-row');
+ assert.equal(await ot.js('document.querySelector("#ot-xlsx").disabled'),true);
  await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00/);
+ await ot.click('#ot-xlsx');
+ const otPaid=await readFile(await capturedDownload(/^overtime-worksheet-filled\.xlsx$/));
+ numeric(unpackXlsx(otPaid).sheet,'Pre-tax estimate USD',160);
+ await writeFile(join(artifacts,'overtime-worksheet-filled.xlsx'),otPaid);
+ await ot.click('#ot-hide-pay');await ot.click('#ot-xlsx');
+ const otOnly=unpackXlsx(await readFile(await capturedDownload(/^overtime-worksheet-filled-time-only\.xlsx$/)));
+ assert.doesNotMatch(otOnly.text,/USD|Multiplier|numFmtId="168"|<v>160<\/v>/);
+ numeric(otOnly.sheet,'Total worked',360);
+ await ot.click('#ot-csv');
+ const otCsv=await readFile(await capturedDownload(/^overtime-worksheet-filled\.csv$/),'utf8');
+ assert.ok(otCsv.startsWith('\uFEFF')&&otCsv.includes('"Total worked","","360","6:00","6.00"'));
+ assert.doesNotMatch(otCsv,/USD|Multiplier|\$160/);
+ const manualPdf=await ot.cmd('Page.printToPDF',{paperWidth:8.2677,paperHeight:11.6929});
+ const manualPath=join(artifacts,'time-only-manual-A4.pdf');await writeFile(manualPath,Buffer.from(manualPdf.data,'base64'));
+ const manualText=spawnSync('pdftotext',['-layout',manualPath,'-'],{encoding:'utf8'});
+ assert.equal(manualText.status,0);assert.match(manualText.stdout,/Time-only worksheet/);assert.match(manualText.stdout,/Total worked:\s+6:00\s+\/\s+6\.00/);assert.doesNotMatch(manualText.stdout,/USD|Multiplier|\$160|Timekeeping Studio/);
  const pto=await tab(ctx);await pto.go('/pto-accrual-calculator/','#pto-example');
  await pto.click('#pto-example');assert.match(await pto.text('#pto-result'),/14\.00 h.*10\.00 h.*17\.00 h/);
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
- assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),4);
+ assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
+ assert.equal(await templates.js('[...document.querySelectorAll(".template-grid article")].find(x=>x.querySelector("h2")?.textContent==="Monthly").querySelectorAll("a[href$=\\\".xlsx\\\"]").length'),0);
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
  const templateEditor=await tab(ctx);await templateEditor.go('/timesheet-templates/','.template-grid');
  await templateEditor.click('a[href="/?template=weekly"]');await templateEditor.until('location.search==="?template=weekly"&&document.querySelectorAll(".shift.quick").length===7','weekly editable template');
@@ -159,10 +194,23 @@ try{
   const file=await capturedDownload(new RegExp('^'+filename.replace('.','\\.')+'$'));
   assert.deepEqual(await readFile(file),await readFile('static/downloads/'+filename));
  }
+ for(const filename of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
+  await templates.click('a[href="/downloads/'+filename+'"]');
+  const file=await capturedDownload(new RegExp('^'+filename.replace('.','\\.')+'$'));
+  const bytes=await readFile(file);
+  assert.deepEqual(bytes,await readFile('dist/downloads/'+filename));
+  assert.match(unpackXlsx(bytes).sheet,/<f>IFERROR\(/);
+ }
  const bi=await tab(ctx);await bi.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await bi.go('/biweekly-time-card-calculator/','#shift-0 input');
  await bi.click('#examples > summary');await bi.click('#example-biweekly');
  assert.match(await bi.text('#totals'),/45:00.*OT 5:00.*35:00.*OT 0:00/s);
+ await bi.click('#xlsx');
+ const biFilled=await readFile(await capturedDownload(/^timesheet-biweekly-2026-12-07-filled\.xlsx$/));
+ const biBook=unpackXlsx(biFilled);numeric(biBook.sheet,'Worked',4800);numeric(biBook.sheet,'Pre-tax estimate USD',1650);
+ assert.match(biBook.sheet,/>Estimate USD<\/t><\/is><\/c><c [^>]+><v>950<\/v>/);
+ assert.match(biBook.sheet,/>Estimate USD<\/t><\/is><\/c><c [^>]+><v>700<\/v>/);
+ await writeFile(join(artifacts,'biweekly-45h-35h-filled.xlsx'),biFilled);
  assert.equal(await bi.js('document.documentElement.scrollWidth<=innerWidth'),true);
  const screenshot=await bi.cmd('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(join(artifacts,'timekeeping-biweekly-390.png'),Buffer.from(screenshot.data,'base64'));
@@ -230,7 +278,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, four existing PDF downloads, actual blank/filled Excel downloads, first offline workbook and XML privacy, actual time-only PDF/CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  try{await cdp('Browser.close');}catch{}
