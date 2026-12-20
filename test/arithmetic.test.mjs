@@ -1,6 +1,6 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
-import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding} from '../src/core/time.mjs';
+import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel} from '../src/core/time.mjs';
 import {overtimeWorksheet, ptoProjection} from '../src/core/forms.mjs';
 import {csvFromRows} from '../src/core/export.mjs';
 const weekStart='2026-12-13';
@@ -82,6 +82,51 @@ t('Clock Out never sends a completed target backward or adds an already-irreleva
  assert.throws(()=>clockOut({...goal,completedMinutes:'1.5'}),/Paid minutes already worked/);
  assert.throws(()=>clockOut({start:'08:00',targetHours:'24',targetMinutes:'0',completedMinutes:'1',mealMinutes:'2'}),/cannot exceed 24 hours/);
  assert.throws(()=>clockOut({...goal,start:'24:00',completedMinutes:'480'}),/real 24-hour time/);
+});
+t('wall-clock simulation compares punches, preserves exact breaks and leaves wage results untouched',()=>{
+ const r=timecard([{date:'2026-12-20',in:'09:04',out:'17:11',meal:'30',mealStart:'12:05',paidBreak:'10',rate:'20.00'}],
+  {weekStart:'2026-12-20',periodDays:7,federalOvertime:true});
+ assert.equal(r.valid,true);
+ const before=structuredClone(r), comparison=compareWallPunches(r.lines,15);
+ assert.deepEqual([comparison.kind,comparison.exact,comparison.rounded,comparison.delta],['comparison',457,465,8]);
+ const row=comparison.rows[0];
+ assert.deepEqual([row.start,row.end,row.roundedStart,row.roundedEnd].map(clockLabel),['09:04','17:11','09:00','17:15']);
+ assert.equal(r.grossCents,15233);
+ assert.deepEqual(r,before);
+});
+t('wall-clock ties round forward even before 1970; multiple shifts compare independently',()=>{
+ const r=timecard([{date:'1969-12-31',in:'09:03',out:'12:03'},{date:'1969-12-31',in:'13:04',out:'16:08'}],
+  {weekStart:'1969-12-31',periodDays:7});
+ assert.equal(r.valid,true);
+ const six=compareWallPunches(r.lines,6);
+ assert.deepEqual(six.rows.map(row=>[clockLabel(row.roundedStart),clockLabel(row.roundedEnd),row.delta]),
+  [['09:06','12:06',0],['13:06','16:06',-4]]);
+ assert.deepEqual([six.exact,six.rounded,six.delta],[364,360,-4]);
+ const five=compareWallPunches(r.lines,5);
+ assert.deepEqual(five.rows.map(row=>[clockLabel(row.roundedStart),clockLabel(row.roundedEnd),row.delta]),
+  [['09:05','12:05',0],['13:05','16:10',1]]);
+ const adjacent=timecard([{date:'2026-12-20',in:'08:57',out:'09:01'},{date:'2026-12-20',in:'09:02',out:'09:07'}],
+  {weekStart:'2026-12-20',periodDays:7});
+ assert.equal(adjacent.valid,true);
+ const touching=compareWallPunches(adjacent.lines,5).rows;
+ assert.ok(touching[0].end<touching[1].start);
+ assert.equal(touching[0].roundedEnd,touching[1].roundedStart);
+ assert.equal(clockLabel(touching[0].roundedEnd),'09:00');
+});
+t('punch comparison handles midnight, incompatible meals, and refuses elapsed-time assumptions',()=>{
+ const night=timecard([{date:'2026-12-20',in:'23:58',out:'00:07'}],{weekStart:'2026-12-20'});
+ const nightRound=compareWallPunches(night.lines,15), row=nightRound.rows[0];
+ assert.equal(row.roundedStart,dayNumber('2026-12-21')*1440);
+ assert.equal(row.roundedEnd,row.roundedStart);
+ assert.deepEqual([nightRound.exact,nightRound.rounded,nightRound.delta],[9,0,-9]);
+ const meal=timecard([{date:'2026-12-20',in:'09:01',out:'09:04',meal:'2'}],{weekStart:'2026-12-20'});
+ assert.equal(meal.totalMinutes,1);
+ assert.deepEqual(compareWallPunches(meal.lines,15),{kind:'meal-span',index:0});
+ const elapsed=timecard([{date:'2026-03-08',in:'01:30',out:'03:30'}],
+  {weekStart:'2026-03-08',mode:'elapsed',zone:'America/New_York'});
+ assert.equal(elapsed.totalMinutes,60);
+ assert.deepEqual(compareWallPunches(elapsed.lines,15,'elapsed'),{kind:'elapsed'});
+ assert.deepEqual(compareWallPunches([{index:0,leave:true,leaveMinutes:60}],15),{kind:'empty'});
 });
 t('manual premium statuses are isolated and one total is rounded',()=>{
  const rows=[{date:weekStart,hours:3,minutes:0,rate:'20.00',multiplier:10},{date:weekStart,hours:2,minutes:0,rate:'20.00',multiplier:15},{date:weekStart,hours:1,minutes:0,rate:'20.00',multiplier:20}];

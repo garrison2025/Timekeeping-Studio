@@ -59,6 +59,31 @@ export function suggestRounding(minutes, interval) {
   const rounded = Math.sign(minutes)*Math.floor((Math.abs(minutes)*2+size)/(2*size))*size;
   return {rounded,delta:rounded-minutes};
 }
+// Optional display comparison only. It must not feed timecard(), payroll, or exports.
+export function compareWallPunches(lines,interval,mode='wall') {
+  const size=Number(interval);
+  if(![1,5,6,15].includes(size))fail('Choose a supported comparison interval.');
+  if(mode==='elapsed')return {kind:'elapsed'};
+  if(mode!=='wall')fail('Choose clock or elapsed time.');
+  const roundedPunch=minutes=>{
+    const position=mod(minutes,size);
+    return minutes-position+(2*position<size?0:size);
+  };
+  const rows=[];
+  let exact=0,rounded=0;
+  for(const line of lines){
+    if(line.leave)continue;
+    const {index,start,end,meal}=line;
+    const roundedStart=roundedPunch(start),roundedEnd=roundedPunch(end);
+    const rawNet=end-start-meal,roundNet=roundedEnd-roundedStart-meal;
+    // Meal uses an exact duration, with an optional placement (not a separate end punch).
+    // An incompatible rounded span has no meaningful extrapolated net value.
+    if(roundNet<0)return {kind:'meal-span',index};
+    rows.push({index,start,end,roundedStart,roundedEnd,delta:roundNet-rawNet});
+    exact+=rawNet;rounded+=roundNet;
+  }
+  return rows.length?{kind:'comparison',exact,rounded,delta:rounded-exact,rows}:{kind:'empty'};
+}
 function normalization(row, config) {
   const workDate = dayNumber(row.date);
   const leave = row.kind === 'leave';

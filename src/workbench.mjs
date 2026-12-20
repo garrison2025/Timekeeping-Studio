@@ -1,4 +1,4 @@
-import {addDays,dayNumber,isoDay,timecard,clockOut,hhmm,decimalHours,money,suggestRounding} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 const id = s=>document.getElementById(s);
@@ -186,16 +186,32 @@ export function startWorkbench(bi){
     const resultBox=id('totals');
     if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>Correct the marked inputs</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
     else{
-      const round=suggestRounding(result.totalMinutes,+state.interval);
       const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+esc(body)+'</div>';
       const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'');
       const required=state.mode==='biweekly'?[0,1]:[];
+      let simulation='';
+      if(state.interval>1){
+        const title='In/Out rounding simulation';
+        const comparison=compareWallPunches(result.lines,state.interval,state.timeMode);
+        const delta=c=>(c>0?'+':'')+c+' min';
+        if(comparison.kind==='elapsed')simulation=tile(title,'Available for Wall clock only. Elapsed and DST calculations stay exact.');
+        else if(comparison.kind==='meal-span')simulation=tile(title,'Unavailable: rounded In/Out for shift '+(comparison.index+1)+' would be shorter than its entered unpaid meal. Exact time is unchanged.');
+        else if(comparison.kind==='empty')simulation=tile(title,'Enter a complete worked shift to compare clock punches.');
+        else{
+          const show=minutes=>isoDay(Math.floor(minutes/DAY))+' '+clockLabel(minutes);
+          const rows=comparison.rows.map(c=>'<li>'+esc('Shift '+(c.index+1)+': '+show(c.start)+' → '+show(c.end)+
+            ' (entered); '+show(c.roundedStart)+' → '+show(c.roundedEnd)+' (simulated); '+delta(c.delta)+'.')+'</li>').join('');
+          simulation='<div id="rounding-simulation"><strong>'+title+'</strong>'+
+            esc(totalsFor(comparison.rounded)+' ('+delta(comparison.delta)+'). Exact time, pay estimates and exports unchanged.')+
+            '<details><summary>See each entered and simulated punch</summary><ul>'+rows+'</ul></details></div>';
+        }
+      }
       resultBox.innerHTML=tile('Worked total',totalsFor(result.totalMinutes))+
       required.map(index=>tile('Week '+(index+1)+' · '+addDays(state.start,index*7),descr(result.weeks.find(x=>x.index===index)))).join('')+
       result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
       (!state.hideRate&&result.lines.length?tile('Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
-      (state.interval>1?tile('Rounding comparison',totalsFor(round.rounded)+' ('+(round.delta>0?'+':'')+round.delta+' min), exact exports unchanged'):'');
+      simulation;
     }
     const ok=result.valid&&result.lines.length>0;
     ['print','csv','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});

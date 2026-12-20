@@ -189,6 +189,64 @@ try{
  };
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ // Genuine browser calculation in one disposable context, using fictional shifts only.
+ const {browserContextId:roundCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const roundingTab=await tab(roundCtx);await roundingTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ await roundingTab.go('/','#shift-0 input');
+ await roundingTab.fill('#period-start','2026-12-20');
+ await roundingTab.fill('#shift-0 [data-key=in]','09:04');
+ await roundingTab.fill('#shift-0 [data-key=out]','17:11');
+ await roundingTab.fill('#shift-0 [data-key=meal]','30');
+ await roundingTab.click('#advanced-shifts > summary');
+ await roundingTab.fill('#advanced-shifts [data-row="0"][data-key=mealStart]','12:05');
+ await roundingTab.fill('#advanced-shifts [data-row="0"][data-key=rate]','20.00');
+ await roundingTab.click('.settings > summary');
+ assert.match(await roundingTab.text('#totals'),/7:37.*152\.33/);
+ assert.equal(await roundingTab.js('document.querySelector("#rounding").value'),'1');
+ const roundingCsv=async()=>{
+  const dir=await mkdtemp(join(temp,'rounding-csv-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:roundCtx,behavior:'allow',downloadPath:dir,eventsEnabled:true});
+  await roundingTab.click('#csv');
+  for(let i=0;i<40;i++){
+   const f=(await readdir(dir)).find(x=>x.endsWith('.csv'));
+   if(f)return readFile(join(dir,f));
+   await hold(60);
+  }
+  throw Error('Rounding exact CSV witness did not download.');
+ };
+ const roundingPdf=async tag=>{
+  const document=await roundingTab.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11,printBackground:true});
+  const destination=join(artifacts,'punch-comparison-'+tag+'.pdf');
+  await writeFile(destination,Buffer.from(document.data,'base64'));
+  const parsed=spawnSync('pdftotext',['-layout',destination,'-'],{encoding:'utf8'});
+  assert.equal(parsed.status,0,'Actual punch comparison Print PDF must open in Poppler.');
+  return parsed.stdout;
+ };
+ const rawRoundingCsv=await roundingCsv(), rawRoundingPdf=await roundingPdf('exact');
+ await roundingTab.fill('#rounding','15');
+ assert.match(await roundingTab.text('#rounding-simulation strong'),/In\/Out rounding simulation/);
+ assert.match(await roundingTab.text('#totals'),/7:37.*152\.33.*7:45.*\+8 min/);
+ const simDetails=await roundingTab.js('document.querySelector("#rounding-simulation li").textContent');
+ assert.match(simDetails,/09:04.*17:11.*entered.*09:00.*17:15.*simulated/);
+ assert.match(await roundingTab.text('#rounding-help'),/meal duration stays as entered.*no separate meal-end punch/);
+ assert.equal(await roundingTab.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ assert.equal(await roundingTab.js('document.querySelector("#shift-0 [data-key=in]").value+":"+document.querySelector("#shift-0 [data-key=out]").value'),'09:04:17:11');
+ const simulatedRoundingCsv=await roundingCsv();
+ assert.deepEqual(simulatedRoundingCsv,rawRoundingCsv);
+ assert.match(rawRoundingCsv.toString('utf8'),/09:04.*17:11/);
+ const simulatedRoundingPdf=await roundingPdf('simulated');
+ assert.match(rawRoundingPdf,/09:04\s+17:11/);
+ assert.match(rawRoundingPdf,/7:37/);
+ assert.doesNotMatch(rawRoundingPdf,/7:45|rounding simulation/);
+ assert.equal(simulatedRoundingPdf,rawRoundingPdf,'Visible printed content stays exactly the same with simulation on.');
+ await roundingTab.fill('#time-mode','elapsed');
+ assert.match(await roundingTab.text('#totals'),/Wall clock only.*DST calculations stay exact/);
+ assert.equal(await roundingTab.js('document.querySelector("#rounding-simulation")===null'),true);
+ await roundingTab.fill('#time-mode','wall');
+ await roundingTab.fill('#shift-0 [data-key=out]','');
+ assert.match(await roundingTab.text('#totals'),/Correct the marked inputs/);
+ assert.equal(await roundingTab.js('document.querySelector("#rounding-simulation")===null'),true);
+ await cdp('Target.disposeBrowserContext',{browserContextId:roundCtx});
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
@@ -416,7 +474,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}
