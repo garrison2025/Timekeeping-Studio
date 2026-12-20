@@ -14,6 +14,14 @@ npm run test:browser
 
 The optional local server binds to 127.0.0.1. Independent Chromium smoke requires Chromium/Chrome and `pdftotext`; set `CHROME_BIN` if Chrome is elsewhere. The release CI calls this test directly; absence of Chrome/parser fails rather than skipping. Set `WITNESS_DIR` to retain fictional 390px screenshot and PDF review files. The four completed Letter-format blank PDFs are shipped as assets; their optional Python generator is not run on Cloudflare.
 
+## Rollback and editable backups
+
+[Change #19](https://github.com/garrison2025/Timekeeping-Studio/pull/19) raised the per-card limit from 70 to 100 shift rows without changing the V1 backup version number or the browser storage key. A build from before #19 rejects a V1 backup containing any card with 71–100 rows. It will also refuse to open the local archive if such a card is already present, without removing or truncating the saved bytes. That is a compatibility error, not evidence the records were erased.
+
+- Do not roll back to a build from before #19 if a browser may have a card with 71–100 rows. Select a last-known-good build that still supports 100 rows. For a rollback of an unrelated change, keep the 100-row reader and writer.
+- If a pre-#19 build is already active, do not clear site data or delete, trim, or overwrite the backup. Return to a compatible build on the same origin and open **My Timesheets → Download JSON backup**. Keep a private original copy: the JSON can contain rates and notes. If recovering on a different origin or browser, use **Review restore** on a compatible build; the local archive does not follow automatically.
+- A backup containing a card with 101 or more rows is outside the supported format. The current build rejects the whole file without adding or truncating records. Keep the original and do not assume it can be restored by this app.
+
 ## Decision log (V3)
 
 - Six product routes: `/`, `/biweekly-time-card-calculator/`, `/overtime-calculator/`, `/pto-accrual-calculator/`, `/timesheet-templates/`, `/my-timesheets/`. About, Privacy and Contact are supporting information only. Monthly remains a print-only PDF.
