@@ -53,7 +53,9 @@ async function tab(browserContextId){
  const click=selector=>js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e||e.disabled)throw new Error("Missing/disabled action");e.click();return true;})()');
  const text=s=>js('document.querySelector('+JSON.stringify(s)+')?.textContent?.trim()??""');
  const tabKey=async()=>{await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});await cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});};
- return {go,js,until,fill,click,text,tabKey,cmd};
+ // Chromium's native Enter key also emits the character event for button activation.
+ const enterKey=async()=>{const key={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13};await cmd('Input.dispatchKeyEvent',{type:'keyDown',...key,text:'\r',unmodifiedText:'\r'});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...key});};
+ return {go,js,until,fill,click,text,tabKey,enterKey,cmd};
 }
 try{
  chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
@@ -111,7 +113,7 @@ try{
  await main.js('document.querySelector("#shift-3 .fold-day").click()');
  assert.equal(await main.js('document.activeElement===document.querySelector("#shift-3 .fold-day") && document.querySelector("#entry-1").inert && !document.activeElement.closest("[inert]")'),true);
  await main.js('document.querySelector("#shift-2 .fold-day").focus()');
- await focusKey('Enter',13);
+ await main.enterKey();
  assert.equal(await main.js('document.activeElement===document.querySelector("#shift-2 .fold-day") && document.querySelector("#shift-2 .fold-day").ariaExpanded==="true" && document.querySelectorAll(".fold-inputs[inert]").length===6'),true);
  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("#save-state").textContent.includes("nothing sent")'),true);
  await main.click('#shift-0 .fold-day');
@@ -630,8 +632,7 @@ try{
  assert.ok(restoredIn);
  assert.deepEqual(await restoreTarget.js('[document.querySelector("#entry-0").inert,document.querySelector("#shift-0 [data-key=in]").value]'),[true,restoredIn]);
  await restoreTarget.js('document.querySelector("#shift-0 .fold-day").focus()');
- await restoreTarget.cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
- await restoreTarget.cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+ await restoreTarget.enterKey();
  await restoreTarget.tabKey();
  assert.deepEqual(await restoreTarget.js('[document.activeElement.closest(".quick").id,document.activeElement.dataset.key,document.activeElement.value,document.querySelector("#entry-0").inert]'),['shift-0','in',restoredIn,false]);
  assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),JSON.stringify(addition));
