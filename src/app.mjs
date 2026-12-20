@@ -54,12 +54,17 @@ function startPto(){
   form.addEventListener('input',()=>{out.textContent='';});
   function calc(){
     try{const data=ptoProjection(Object.fromEntries(new FormData(form)));const hours=c=>(c/100).toFixed(2)+' h';
-      out.textContent='Projected balance: '+hours(data.hundredths)+' · Estimated credits '+hours(data.accrued)+' in '+data.credits+' pay period(s) · Carryover removed '+hours(data.carryLost)+' · Not accrued at max cap '+hours(data.capLost)+(data.shortfall?' · Your planned leave exceeds the modeled balance.':'');}
+      const use=data.datedUse;
+      const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
+        (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
+      out.textContent='Projected balance: '+hours(data.hundredths)+' · Estimated credits '+hours(data.accrued)+' in '+data.credits+' pay period(s) · Carryover removed '+hours(data.carryLost)+' · Not accrued at max cap '+hours(data.capLost)+detail+
+        (use?.belowZero?' · Balance falls below zero on the use date in this estimate. Check your employer’s policy.':'')+
+        (data.shortfall?' · Your planned leave exceeds the modeled balance.':'');}
     catch(error){out.textContent=error.message;}
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
   id('pto-example').addEventListener('click',()=>{
-    const example={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',max:'30',carry:'8',frequency:'monthly'};
+    const example={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly'};
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     freq();calc();
   });

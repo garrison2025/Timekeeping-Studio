@@ -74,6 +74,31 @@ t('PTO separate carryover/max, signaled shortfall, weekly alignment',()=>{
  assert.throws(()=>ptoProjection({...in0,frequency:'weekly',nextPayDate:'2027-02-01'}));
  assert.equal(ptoProjection({...in0,frequency:'biweekly',annual:104,used:0,nextPayDate:'2027-01-08'}).accrued,800);
 });
+const datedPtoBase={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:96,balance:78,used:8,max:80,frequency:'monthly'};
+t('a dated PTO use frees capacity before later credit, and same-day credit comes before use',()=>{
+ const earlier=ptoProjection({...datedPtoBase,usedDate:'2026-12-15'});
+ assert.deepEqual([earlier.hundredths,earlier.accrued,earlier.capLost],[7800,800,0]);
+ assert.deepEqual(earlier.datedUse,{date:'2026-12-15',used:800,before:7800,after:7000,belowZero:false});
+ const payday=ptoProjection({...datedPtoBase,usedDate:'2026-12-31'});
+ assert.deepEqual([payday.hundredths,payday.accrued,payday.capLost],[7200,200,600]);
+ assert.deepEqual(payday.datedUse,{date:'2026-12-31',used:800,before:8000,after:7200,belowZero:false});
+ const undated=ptoProjection({...datedPtoBase,usedDate:''});
+ assert.deepEqual([undated.hundredths,undated.accrued,undated.capLost,undated.undatedUsed,undated.datedUse],[7200,200,600,800,null]);
+});
+t('on a January boundary, carryover comes first, then the scheduled credit, then PTO use',()=>{
+ const jan=ptoProjection({...datedPtoBase,balanceDate:'2026-12-31',projectDate:'2027-01-01',annual:416,carry:40,
+  frequency:'weekly',nextPayDate:'2027-01-01',usedDate:'2027-01-01'});
+ assert.deepEqual([jan.carryLost,jan.accrued,jan.capLost,jan.hundredths],[3800,800,0,4000]);
+ assert.deepEqual(jan.datedUse,{date:'2027-01-01',used:800,before:4800,after:4000,belowZero:false});
+});
+t('PTO dated use validates the end-of-day snapshot window and surfaces transient shortfalls',()=>{
+ assert.throws(()=>ptoProjection({...datedPtoBase,usedDate:'2026-11-30'}),/before the opening balance/);
+ assert.throws(()=>ptoProjection({...datedPtoBase,usedDate:'2026-12-01'}),/opening balance is for the end of that date/);
+ assert.throws(()=>ptoProjection({...datedPtoBase,usedDate:'2027-01-01'}),/after the projection date/);
+ assert.throws(()=>ptoProjection({...datedPtoBase,used:0,usedDate:'2026-12-15'}),/Enter the hours used/);
+ const recovered=ptoProjection({...datedPtoBase,balance:2,usedDate:'2026-12-15'});
+ assert.deepEqual([recovered.hundredths,recovered.shortfall,recovered.datedUse.after,recovered.datedUse.belowZero],[200,false,-600,true]);
+});
 t('CSV BOM, quoted punctuation/Chinese and formula starters',()=>{
  const csv=csvFromRows([['Bill, Inc.','中文\n姓名','  =SUM(1,1)','+2','-3','@cmd','safe "q"','42']]);
  assert.equal(csv,'\uFEFF"Bill, Inc.","中文\n姓名","\'  =SUM(1,1)","\'+2","\'-3","\'@cmd","safe ""q""","42"\r\n');

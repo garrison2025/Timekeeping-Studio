@@ -299,6 +299,25 @@ try{
  await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00/);
  const pto=await tab(ctx);await pto.go('/pto-accrual-calculator/','#pto-example');
  await pto.click('#pto-example');assert.match(await pto.text('#pto-result'),/14\.00 h.*10\.00 h.*17\.00 h/);
+ assert.match(await pto.text('#pto-result'),/No use date entered: 4\.00 h deducted at the end/);
+ assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);
+ const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
+ for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
+ const ptoSubmit=()=>pto.click('#ptoform button[type=submit]');
+ await pto.fill('[name=usedDate]','2026-12-15');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 78\.00 h.*credits 8\.00 h.*cap 0\.00 h.*2026-12-15: 8\.00 h; balance before 78\.00 h, after 70\.00 h/);
+ await pto.fill('[name=usedDate]','2026-12-31');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 2\.00 h.*cap 6\.00 h.*2026-12-31: 8\.00 h; balance before 80\.00 h, after 72\.00 h/);
+ await pto.fill('[name=usedDate]','');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*No use date entered: 8\.00 h deducted at the end/);
+ await pto.fill('[name=usedDate]','2026-12-01');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date.*from the next day/);
+ await pto.fill('[name=usedDate]','2027-01-01');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/after the projection date/);
+ await pto.click('#pto-example');
+ assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
+ assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
+
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),4);
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
@@ -382,7 +401,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

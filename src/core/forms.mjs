@@ -39,6 +39,13 @@ export function ptoProjection(input) {
   const frequency=input.frequency;
   if(!Object.hasOwn(count,frequency))throw new RangeError('Choose a supported pay frequency.');
   const annual=asHundred(input.annual,'Annual allowance'), start=asHundred(input.balance,'Current balance'), used=asHundred(input.used||'0','Additional PTO used');
+  const useDay=input.usedDate===''||input.usedDate==null?null:dayNumber(input.usedDate);
+  if(useDay!=null){
+    if(useDay<asOf)throw new RangeError('This use date is before the opening balance. Earlier use should already be included in that balance.');
+    if(useDay===asOf)throw new RangeError('The opening balance is for the end of that date. Include that day’s use in the opening balance and project additional use from the next day.');
+    if(useDay>project)throw new RangeError('PTO use cannot be after the projection date.');
+    if(!used)throw new RangeError('Enter the hours used on the selected PTO use date.');
+  }
   const max=input.max===''||input.max==null?null:asHundred(input.max,'Maximum balance');
   const carry=input.carry===''||input.carry==null?null:asHundred(input.carry,'Annual carryover');
   if(max!=null && start>max)throw new RangeError('Current balance exceeds the maximum balance. Check the policy input rather than dropping existing hours.');
@@ -50,6 +57,7 @@ export function ptoProjection(input) {
   const calendarYears=[];
   let yearLedger={year:+isoDay(asOf).slice(0,4),scheduled:0,credited:0,carryLost:0};
   const round=x=>Math.round(x/count[frequency]);
+  let datedUse=null;
   for(let day=asOf+1;day<=project;day++){
     const iso=isoDay(day),y=+iso.slice(0,4),m=+iso.slice(5,7),d=+iso.slice(8);
     if(day===yearDay(y)){
@@ -65,8 +73,17 @@ export function ptoProjection(input) {
         bal+=credit;earned+=credit;discarded+=scheduled-credit;credits++;
       }
     }
+    // Each date applies any carryover cutoff, then any new credit and cap,
+    // then any PTO used on that date.
+    if(day===useDay){
+      const before=bal;
+      bal-=used*count[frequency];
+      datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
+    }
   }
   calendarYears.push(yearLedger);
-  const result=bal-used*count[frequency];
-  return {hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
+  const result=useDay===null?bal-used*count[frequency]:bal;
+  return {hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
+    datedUse,undatedUsed:useDay===null?used:0,
+    calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
 }
