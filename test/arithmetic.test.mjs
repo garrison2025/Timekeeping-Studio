@@ -248,3 +248,21 @@ t('a card refuses shifts dated outside its period but real overnight can spill t
  const real=run([shift('2026-12-19','22:00','06:30')],{periodDays:7});
  assert.equal(real.totalMinutes,510);assert.equal(real.weeks[1].index,1);
 });
+const policy={hireDate:'2025-01-01',balanceDate:'2026-03-31',projectDate:'2026-04-02',balance:'78',annual:'48',max:'80',carry:'40',used:'8',usedDate:'2026-04-01',frequency:'annual',resetMonth:'4'};
+t('custom year applies carry, grant, ceiling and use in order',()=>{
+ const p=ptoProjection(policy);
+ assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
+ assert.equal(p.days,9);
+});
+t('hourly accrual keeps fractional credits, observes waiting days and refuses duplicate work dates',()=>{
+ const x={...policy,balance:'0',used:'0',usedDate:'',hireDate:'2026-03-31',waitDays:'2',frequency:'hourly',hourlyRate:'4',workLog:'2026-04-01 8\n2026-04-02 7.50'};
+ assert.equal(ptoProjection(x).hundredths,30);
+ assert.throws(()=>ptoProjection({...x,workLog:x.workLog+'\n2026-04-02 7'}),/unique/);
+ assert.throws(()=>ptoProjection({...x,used:1,negative:'block'}),/exceeds/);
+});
+t('extra biweekly payday requires a choice even when the balance is from December',()=>{
+ const x={...policy,frequency:'biweekly',balanceDate:'2026-12-25',projectDate:'2026-12-31',nextPayDate:'2026-12-31',usedDate:'',used:0,balance:0,annual:104,resetMonth:1};
+ assert.throws(()=>ptoProjection(x),/extra pay date/);
+ assert.equal(ptoProjection({...x,extraPay:'skip'}).accrued,0);
+ assert.equal(ptoProjection({...x,extraPay:'credit'}).accrued,400);
+});

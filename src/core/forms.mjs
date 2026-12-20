@@ -29,8 +29,7 @@ export function overtimeWorksheet(rows) {
   return {valid:!errors.length,errors,lines,minutes:errors.length?null:worked,cents:errors.length?null:Number((scaled+300n)/600n)};
 }
 
-const daysPeriod={weekly:7,biweekly:14}, count={weekly:52,biweekly:26,semimonthly:24,monthly:12};
-const yearDay = y=>dayNumber(String(y)+'-01-01');
+const daysPeriod={weekly:7,biweekly:14}, count={weekly:52,biweekly:26,semimonthly:24,monthly:12,annual:1,hourly:10000};
 const lastOfMonth=(year,month)=>Math.trunc(Date.UTC(year,month,0)/86400000);
 export function ptoProjection(input) {
   const hire=dayNumber(input.hireDate),asOf=dayNumber(input.balanceDate),project=dayNumber(input.projectDate);
@@ -38,7 +37,7 @@ export function ptoProjection(input) {
   if(project<asOf||project-asOf>366*10)throw new RangeError('Projection must be on or after the balance date and within ten years.');
   const frequency=input.frequency;
   if(!Object.hasOwn(count,frequency))throw new RangeError('Choose a supported pay frequency.');
-  const annual=asHundred(input.annual,'Annual allowance'), start=asHundred(input.balance,'Current balance'), used=asHundred(input.used||'0','Additional PTO used');
+  const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):asHundred(input.annual,'Annual allowance'), start=asHundred(input.balance,'Current balance'), used=asHundred(input.used||'0','Additional PTO used');
   const useDay=input.usedDate===''||input.usedDate==null?null:dayNumber(input.usedDate);
   if(useDay!=null){
     if(useDay<asOf)throw new RangeError('This use date is before the opening balance. Earlier use should already be included in that balance.');
@@ -49,41 +48,81 @@ export function ptoProjection(input) {
   const max=input.max===''||input.max==null?null:asHundred(input.max,'Maximum balance');
   const carry=input.carry===''||input.carry==null?null:asHundred(input.carry,'Annual carryover');
   if(max!=null && start>max)throw new RangeError('Current balance exceeds the maximum balance. Check the policy input rather than dropping existing hours.');
-  const maxScaled=max==null?Infinity:max*count[frequency],carryScaled=carry==null?Infinity:carry*count[frequency];
+  const eligible=hire+int(input.waitDays||0,'Waiting days',3650);
+  const reset=int(input.resetMonth||1,'Start month',12);
+  if(!reset)throw new RangeError('Choose a start month from 1 to 12.');
+  const scale=count[frequency],ledger=[],worked=new Map();
+  const dayHours=asHundred(input.dayHours||8,'Hours per day');
+  if(!dayHours||dayHours>2400)throw new RangeError('Enter more than 0 and at most 24 hours per day.');
+  if(frequency==='hourly'){
+    for(const line of String(input.workLog||'').trim().split(/\r?\n/)){
+      const [date,hours,extra]=line.trim().split(/\s+/);
+      if(!date||!hours||extra)throw new RangeError('Use one date and actual hours per line, for example 2026-12-14 8.');
+      const day=dayNumber(date),amount=asHundred(hours,'Hours worked');
+      if(day<=asOf||day>project||worked.has(day)||!amount||amount>2400)throw new RangeError('Enter one unique date after the opening date through the projection date, with 0–24 hours worked (exclude zero days).');
+      worked.set(day,amount);
+    }
+  }
+  const maxScaled=max==null?Infinity:max*scale,carryScaled=carry==null?Infinity:carry*scale;
   const periods=daysPeriod[frequency];
   const first=periods?dayNumber(input.nextPayDate):null;
   if(first!=null&&(first<=asOf||first-asOf>periods))throw new RangeError('Enter the first pay date after your balance date (within one pay period).');
   let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0;
   const calendarYears=[];
-  let yearLedger={year:+isoDay(asOf).slice(0,4),scheduled:0,credited:0,carryLost:0};
+  const yearStart=year=>Date.UTC(year,reset-1,1)/86400000;
+  const openingYear=Number(isoDay(asOf).slice(0,4));
+  let yearLedger={year:openingYear-Number(asOf<yearStart(openingYear)),scheduled:0,credited:0,carryLost:0};
   const round=x=>Math.round(x/count[frequency]);
   let datedUse=null;
   for(let day=asOf+1;day<=project;day++){
     const iso=isoDay(day),y=+iso.slice(0,4),m=+iso.slice(5,7),d=+iso.slice(8);
-    if(day===yearDay(y)){
-      const lost=Math.max(0,bal-carryScaled); bal-=lost; lostCarry+=lost;
+    const opening=bal;
+    let expired=0,added=0,skipped=0,event='';
+    if(day===yearStart(y)){
+      const lost=Math.max(0,bal-carryScaled); bal-=lost; lostCarry+=lost;expired=lost;event='Carryover';
       calendarYears.push(yearLedger); yearLedger={year:y,scheduled:0,credited:0,carryLost:lost};
     }
-    const payday=periods?(day>=first&&(day-first)%periods===0):day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
-    if(payday&&day>=hire){
-      const scheduled=Math.min(annual,annual*count[frequency]-yearLedger.scheduled);
-      if(scheduled>0){
-        const credit=Math.min(scheduled,Math.max(0,maxScaled-bal));
-        yearLedger.scheduled+=scheduled; yearLedger.credited+=credit;
-        bal+=credit;earned+=credit;discarded+=scheduled-credit;credits++;
+    const payday=frequency==='annual'?day===yearStart(y):frequency==='hourly'?worked.has(day):
+      periods?(day>=first&&(day-first)%periods===0):day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
+    if(payday){
+      let scheduled=frequency==='hourly'?annual*worked.get(day):annual;
+      let label=frequency==='hourly'?'Hours worked':frequency==='annual'?'Annual grant':'Pay date';
+      if(day<eligible){scheduled=0;label='Waiting period';}
+      else if(periods){
+        // Count earlier pay dates even when a projection starts mid-year.
+        const origin=Math.max(yearStart(yearLedger.year),eligible);
+        if(Math.floor((day-origin)/periods)>=scale){
+          if(!['skip','credit'].includes(input.extraPay))throw new RangeError('Choose how to handle an extra pay date on '+iso+'.');
+          if(input.extraPay==='skip'){scheduled=0;label='Extra date skipped';}
+          else label='Extra credit';
+        }
       }
+      event+=(event?' + ':'')+label;
+      added=Math.min(scheduled,Math.max(0,maxScaled-bal));
+      skipped=scheduled-added;
+      yearLedger.scheduled+=scheduled;yearLedger.credited+=added;
+      bal+=added;earned+=added;discarded+=skipped;
+      if(scheduled)credits++;
     }
     // Each date applies any carryover cutoff, then any new credit and cap,
     // then any PTO used on that date.
-    if(day===useDay){
+    if(day===useDay||(useDay===null&&day===project&&used)){
       const before=bal;
       bal-=used*count[frequency];
-      datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
+      if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance on '+iso+'.');
+      if(useDay!==null)datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
     }
+    const debit=day===(useDay??project)?used:0;
+    if(event||debit)ledger.push({date:iso,event:event||'Leave',opening:round(opening),expired:round(expired),added:round(added),skipped:round(skipped),used:debit,closing:round(bal)});
   }
   calendarYears.push(yearLedger);
-  const result=useDay===null?bal-used*count[frequency]:bal;
-  return {hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
+  if(asOf===project&&used){
+    bal-=used*scale;
+    if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance.');
+    ledger.push({date:input.projectDate,event:'Leave',opening:start,expired:0,added:0,skipped:0,used,closing:round(bal)});
+  }
+  const result=bal;
+  return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
     calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
 }

@@ -681,6 +681,8 @@ try{
  await pto.click('#pto-example');assert.match(await pto.text('#pto-result'),/14\.00 h.*10\.00 h.*17\.00 h/);
  assert.match(await pto.text('#pto-result'),/No use date entered: 4\.00 h deducted at the end/);
  assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),2);
+ assert.match(await pto.text('#ledger'),/Carryover.*17.00.*Pay date.*10.00.*4.00.*14.00/s);
  const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
  for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  const ptoSubmit=()=>pto.click('#ptoform button[type=submit]');
