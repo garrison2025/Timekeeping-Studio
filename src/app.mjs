@@ -1,8 +1,9 @@
+import {workbook,xlsxMime} from './core/xlsx.mjs';
 import {startWorkbench,startSaved} from './workbench.mjs';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
-import {canExportOvertime, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
+import {canExportOvertime, overtimeRows, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -24,7 +25,7 @@ function startOvertime(){
   function calc(){
     work=overtimeWorksheet(rows);
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
-    csv.disabled=print.disabled=!canExportOvertime(work);
+    id('ot-xlsx').disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
     notice.textContent='';
     rows.forEach((_,i)=>{
@@ -36,6 +37,13 @@ function startOvertime(){
     });
     id('ot-result').textContent=work.valid&&work.lines.length?'Estimated before deductions: '+money(work.cents)+' · '+hhmm(work.minutes)+' total time':(!work.valid?'Complete the flagged lines before totaling.':'');
   }
+  id('ot-xlsx').addEventListener('click',()=>{
+    if(!canExportOvertime(work))return;
+    try{
+      saveDownload(workbook(overtimeRows(rows,work)),'manual-overtime-estimate.xlsx',xlsxMime);
+      notice.textContent='XLSX snapshot download started.';
+    }catch{notice.textContent='Could not create the Excel file. Try CSV or print instead.';}
+  });
   csv.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
     try{
@@ -59,7 +67,7 @@ function startOvertime(){
     if(!button)return;rows.splice(+button.dataset.remove,1);if(!rows.length)rows.push(blank());render();id('ot-add').focus();
   });
   id('ot-add').addEventListener('click',()=>{
-    if(rows.length>=70){id('ot-result').textContent='At most 70 pay lines.';return;}
+    if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
     rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{

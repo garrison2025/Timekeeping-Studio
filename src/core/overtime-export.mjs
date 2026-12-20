@@ -13,13 +13,18 @@ const lines=(rows,work)=>work.lines.map(({index,mins,cents})=>{
 });
 
 export function overtimeCsv(rows,work){
+  return csvFromRows(overtimeRows(rows,work,true));
+}
+
+export function overtimeRows(rows,work,csv=false){
   if(!canExportOvertime(work))throw new RangeError('A valid manual worksheet is required.');
-  return csvFromRows([
+  const amount=csv?moneyCell:cents=>cents/100;
+  return [
     ['Date','Description','Worked minutes','Hourly rate USD','Manual multiplier','Line estimate USD'],
-    ...lines(rows,work).map(line=>[line.date,csvDescription(line.description),line.mins,moneyCell(line.rate),line.multiplier,moneyCell(line.cents)]),
-    ['','Total estimate before deductions',work.minutes,'','',moneyCell(work.cents)],
+    ...lines(rows,work).map(line=>[line.date,csv?csvDescription(line.description):line.description,line.mins,amount(line.rate),line.multiplier,amount(line.cents)]),
+    ['','Total estimate before deductions',work.minutes,'','',amount(work.cents)],
     ['','Rounding',roundingNote,'','',''],['','Scope',estimateNote,'','','']
-  ]);
+  ];
 }
 
 export function overtimePrint(rows,work){

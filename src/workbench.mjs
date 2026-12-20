@@ -1,3 +1,4 @@
+import {workbook,xlsxMime} from './core/xlsx.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -119,7 +120,7 @@ function wordReport(c,result){
   (coverage?'\n'+coverage:'')+
   (c.notes?'\nNotes: '+c.notes:'');
 }
-function createCsv(c,result){
+export function reportRows(c,result){
   const optional= c.showProject?['Project / job / client']:[];
   const pay=c.hideRate?[]:['Hourly rate USD'];
   const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],['Week starts',c.weekAt],
@@ -134,7 +135,7 @@ function createCsv(c,result){
   // An optional final metadata pair, never a new field in the shift or week rows.
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
-  return csvFromRows(rows);
+  return rows;
 }
 function createPrint(c,result){
   if(!result?.valid||!result.lines.length)return '<h1>Timesheet not available</h1><p>Complete a valid shift before printing or saving this report.</p>';
@@ -240,7 +241,7 @@ export function startWorkbench(bi){
       simulation;
     }
     const ok=result.valid&&result.lines.length>0;
-    ['print','csv','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
+    ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
   async function save(){
     if(busy||!dirty) return;
@@ -305,7 +306,7 @@ export function startWorkbench(bi){
     }
   });
   id('add-shift').addEventListener('click',()=>{
-    if(state.rows.length>=70){exportMsg('This card allows up to 70 shifts.');return;}
+    if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     state.rows.push(rowBlank(state.rows.at(-1)?.date||state.start));update(true);
     id('shift-'+(state.rows.length-1)).querySelector('input')?.focus();
   });
@@ -364,7 +365,14 @@ export function startWorkbench(bi){
   window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY){try{if((store.read().find(r=>r.id===state.id)?.rev??0)!==state.rev&&!busy)status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');}catch(error){status(error.message);}}});
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
-  id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
+  id('xlsx').addEventListener('click',()=>{
+    if(!result?.valid||!result.lines.length)return;
+    try{
+      saveDownload(workbook(reportRows(state,result)),'timesheet-'+state.start+'.xlsx',xlsxMime);
+      exportMsg('XLSX snapshot download started. Check your downloads.');
+    }catch{exportMsg('Could not create the Excel file. Try CSV or print instead.');}
+  });
+  id('csv').addEventListener('click',()=>{try{saveDownload(csvFromRows(reportRows(state,result)),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
   async function putSummaryOnClipboard(summary){

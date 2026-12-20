@@ -222,6 +222,13 @@ try{
  };
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ await main.click('#xlsx');
+ const book=await readFile(await capturedDownload(/^timesheet-.*\.xlsx$/));
+ assert.equal(book.readUInt32LE(0),0x04034b50);
+ assert.match(book.toString(),/=4\+4 中文/);
+ assert.match(book.toString(),/Supervisor signature/);
+ assert.doesNotMatch(book.toString(),/Hourly rate|Estimated gross|USD|<f>|externalLink|hidden/i);
+ await writeFile(join(artifacts,'hidden.xlsx'),book);
  // Genuine browser calculation in one disposable context, using fictional shifts only.
  const {browserContextId:roundCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const roundingTab=await tab(roundCtx);await roundingTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
@@ -620,6 +627,10 @@ try{
  assert.equal(await ot.js('window.otClickedPrint && document.querySelector("#print-report tbody").rows.length===3'),true);
  assert.match((await otPdf('160')).text,/Worked: 6:00.*\$160\.00/);
  assert.match(await otCsv('160'),/"","Total estimate before deductions","360","","","160\.00"/);
+ await ot.click('#ot-xlsx');
+ const otBook=await readFile(await capturedDownload(/^manual-overtime-estimate\.xlsx$/));
+ assert.match(otBook.toString(),/Total estimate before deductions.*<v>160<\/v>/);
+ await writeFile(join(artifacts,'overtime.xlsx'),otBook);
  await ot.fill('#ot-rows [data-i="1"][data-k=minutes]','60');
  assert.equal(await ot.js(otButtonsOff),true);
  assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
@@ -688,16 +699,16 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
 
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
- assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),4);
+ assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
  const templateEditor=await tab(ctx);await templateEditor.go('/timesheet-templates/','.template-grid');
  await templateEditor.click('a[href="/?template=weekly"]');await templateEditor.until('location.search==="?template=weekly"&&document.querySelectorAll(".shift.quick").length===7','weekly editable template');
  await templateEditor.go('/timesheet-templates/','.template-grid');await templateEditor.click('a[href="/biweekly-time-card-calculator/?template=biweekly"]');
  await templateEditor.until('location.search==="?template=biweekly"&&document.querySelectorAll(".shift.quick").length===14','biweekly editable template');
- for(const filename of ['printable-weekly-timesheet-blank.pdf','printable-biweekly-timesheet-blank.pdf','printable-monthly-timesheet-blank.pdf','payroll-minutes-to-decimal-conversion-chart.pdf']){
+ for(const filename of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx','printable-weekly-timesheet-blank.pdf','printable-biweekly-timesheet-blank.pdf','printable-monthly-timesheet-blank.pdf','payroll-minutes-to-decimal-conversion-chart.pdf']){
   await templates.click('a[href="/downloads/'+filename+'"]');
   const file=await capturedDownload(new RegExp('^'+filename.replace('.','\\.')+'$'));
-  assert.deepEqual(await readFile(file),await readFile('static/downloads/'+filename));
+  assert.deepEqual(await readFile(file),await readFile((filename.endsWith('.xlsx')?'dist':'static')+'/downloads/'+filename));
  }
  const bi=await tab(ctx);await bi.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await bi.go('/biweekly-time-card-calculator/','#shift-0 input');

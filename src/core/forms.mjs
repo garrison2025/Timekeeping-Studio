@@ -8,7 +8,7 @@ const asHundred = (v,name)=> {
   try { const n=rateCents(v); if(n===null) throw 0; return n; } catch {throw new RangeError(name+' needs 0–99,999.99 hours, at most two decimals.');}
 };
 export function overtimeWorksheet(rows) {
-  if(!Array.isArray(rows)||rows.length>70) throw new RangeError('Use at most 70 rows.');
+  if(!Array.isArray(rows)||rows.length>100) throw new RangeError('Use at most 100 rows.');
   let scaled=0n,worked=0;
   const lines=[],errors=[];
   for(let i=0;i<rows.length;i++){

@@ -200,3 +200,12 @@ t('copy cannot create a target beyond the supported editor period',()=>{
  const source={...previousPeriod,start:'2099-12-12',rows:[{date:'2099-12-12',in:'08:00',out:'16:00'}]};
  assert.throws(()=>copyPlan(source,'new-period-a'),/latest supported start date/);
 });
+t('100 rows survive persistence and a 101st row cannot corrupt the save',async()=>{
+ const f=fake(),store=createStore(f.io,f.locks,safeClock);
+ const rows=Array.from({length:100},()=>({date:baseline.start,kind:'work'}));
+ const saved=await store.save({...baseline,rows},0);
+ const before=f.bytes;
+ assert.equal(saved.rows.length,100);
+ await assert.rejects(store.save({...saved,rows:[...rows,rows[0]]},1),/too many/);
+ assert.equal(f.bytes,before);
+});
