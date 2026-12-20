@@ -12,7 +12,7 @@
  #print-report thead{display:table-header-group}
  /* Keep the numeric columns readable even when an optional Project/name is long. */
  #print-report table{table-layout:fixed;width:100%}
- #print-report th,#print-report td{border:1px solid #a4afa7;padding:2.2mm;text-align:left;white-space:normal;overflow-wrap:normal;word-break:normal}
+ #print-report th,#print-report td{border:1px solid #a4afa7;padding:1.4mm 1.45mm;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:normal;word-break:normal}
  #print-report th{font-size:9pt}
  #print-report th:nth-child(1){width:14%}
  #print-report th:nth-child(2){width:8%}

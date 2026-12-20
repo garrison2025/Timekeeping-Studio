@@ -12,8 +12,11 @@ export function inspectPrintedShifts(layout) {
     });
     // PDF text extraction follows reading lines. Narrow A4 columns can wrap
     // second words onto the next physical line, interleaved with other columns.
-    // Inspect just the header band before the first printed shift on each page.
-    const band=rows.length?lines.slice(0,rows[0].i).filter(line=>line.trim()).slice(-3):[];
+    // Anchor the actual header row, not the preceding body lines: a long
+    // Project cell can otherwise sit above the first date's glyph baseline.
+    const introduction=rows.length?lines.slice(0,rows[0].i).filter(line=>line.trim()):[];
+    const anchor=introduction.findLastIndex(line=>/\bDate\b.*\bIn\b.*\bOut\b/i.test(line));
+    const band=anchor<0?[]:introduction.slice(Math.max(0,anchor-3),anchor+4);
     const words=band.join(' ').toLowerCase().match(/[a-z]+/g)??[];
     const missing=headingWords.filter(word=>!words.includes(word));
     if(words.filter(word=>word==='paid').length!==2)missing.push('the two Paid column labels');

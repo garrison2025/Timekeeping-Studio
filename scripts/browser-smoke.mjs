@@ -171,7 +171,8 @@ try{
  await bi.fill('#notes',Array.from({length:32},(_,i)=>'Fictional dispatch note '+(i+1)+': verify equipment, dates and duties before applying a regular shift.').join('\n')+'\n'+unbroken+'\nEND-OF-FICTIONAL-NOTES');
  await bi.click('.options > summary');await bi.click('#show-project');
  await bi.click('#advanced-shifts > summary');
- await bi.fill('#advanced-shifts [data-row="0"][data-key=project]','PROJECTWRAPBEGIN fictional greenhouse inspection and equipment handover where the label must wrap PROJECTWRAPEND');
+ const projectText='PROJECTWRAPBEGIN fictional greenhouse inspection and equipment handover where the label must wrap PROJECTWRAPEND';
+ await bi.fill('#advanced-shifts [data-row="0"][data-key=project]',projectText);
  // 34 contiguous 10-minute shifts and one overnight start on the second Sunday;
  // both page sizes must fit dates, clock punches, and the next-day annotation.
  await bi.js('(()=>{for(let n=0;n<35;n++){document.querySelector("#add-shift").click();const last=[...document.querySelectorAll(".shift.quick")].at(-1);for(const [key,min] of (n===34?[["in",22*60],["out",6*60+30]]:[["in",n*10],["out",(n+1)*10]])){const f=last.querySelector("[data-key="+key+"]");f.value=String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0");f.dispatchEvent(new Event("input",{bubbles:true}));}}return true;})()');
@@ -201,7 +202,6 @@ try{
   assert.match(pages.at(-1),/FICTIONAL-SUPERVISOR-END/);
   const printed=pages.join('\n');
   assert.match(printed,/22:00\s+06:30\s+\(\+1 day\)/,tag+': intact overnight clock punches and next-day annotation');
-  assert.ok(printed.includes('PROJECTWRAPBEGIN')&&printed.includes('PROJECTWRAPEND'),tag+': long project text ends are present');
   assert.ok(printed.replace(/\s/g,'').includes(unbroken)&&printed.includes('END-OF-FICTIONAL-NOTES'),tag+': long unbroken notes wrap without lost text');
   assert.ok(!printed.includes('Timekeeping Studio'),'no promotional host mark in export');
   const bbox=spawnSync('pdftotext',['-bbox',where,'-'],{encoding:'utf8'});assert.equal(bbox.status,0);
@@ -212,6 +212,16 @@ try{
    const words=[...markup.matchAll(/xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)"/g)];
    assert.ok(words.length>0&&words.every(([,xmin,ymin,xmax,ymax])=>+xmin>=0&&+ymin>=0&&+xmax<=+w+.5&&+ymax<=+h+.5),tag+': printed text remains inside paper');
   }
+  // The project is a flexible column and may wrap inside a long unbroken
+  // word. Inspect its actual region so adjacent numeric text cannot mask loss.
+  const firstWords=[...physical[0][3].matchAll(/<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)">([^<]*)<\/word>/g)]
+    .map(([,x,y,,,word])=>({x:+x,y:+y,word}));
+  const projectHeading=firstWords.find(w=>w.word==='Project'),rateHeading=firstWords.find(w=>w.word==='Hourly');
+  const row1=firstWords.find(w=>w.word==='2026-12-07'&&w.y>(projectHeading?.y??Infinity));
+  const row2=firstWords.find(w=>w.word==='2026-12-08'&&w.y>(row1?.y??Infinity));
+  assert.ok(projectHeading&&rateHeading&&row1&&row2,tag+': positioned printed project column and first two dates');
+  const projectWords=firstWords.filter(w=>w.x>=projectHeading.x-.5&&w.x<rateHeading.x-.5&&w.y>=row1.y-.5&&w.y<row2.y-.5).map(w=>w.word).join('');
+  assert.equal(projectWords,projectText.replace(/\s/g,''),tag+': full long project text inside its own printed column');
   console.log(tag+' actual Chromium print '+pages.length+' pages, 45 exact ordered rows, each data-page heading, overnight, long notes and signature inside paper');
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);

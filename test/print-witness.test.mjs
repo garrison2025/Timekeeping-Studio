@@ -10,6 +10,8 @@ const document=(second=wrapped,final=row2)=>full+'\n'+row1+'\f'+second+'\n'+fina
 test('the PDF witness verifies split A4 header columns followed by all dated rows',()=>{
   assert.equal(/Paid leave.*Hourly rate/.test(wrapped),false);
   assert.equal(assertPrintedShiftTable(document(),expected,'A4').length,3);
+  const projectAboveDate=wrapped+'\n'+['Equipment','verification','and after-hours','handover','note taken'].map(x=>'                                        '+x).join('\n');
+  assert.equal(assertPrintedShiftTable(document(projectAboveDate),expected,'A4').length,3);
 });
 test('the PDF witness rejects a missing repeated heading and a lost or duplicate row',()=>{
   assert.throws(()=>assertPrintedShiftTable(document(''),expected,'A4'),/missing actual shift-table headings/);
