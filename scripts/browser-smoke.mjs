@@ -226,11 +226,16 @@ try{
  await sharing.click('#confirm-pay-copy');
  await sharing.until('document.querySelector("#export-msg").textContent.includes("Summary copied")','paid-copy confirmed');
  assert.deepEqual(await sharing.js('window.shareProof.copy'),[preview]);
+ await sharing.js('window.shareProof.fail=true');
+ await sharing.click('#copy-summary');await sharing.click('#confirm-pay-copy');
+ await sharing.until('document.querySelector("#export-msg textarea")?.value.includes("NEVER-IN-MAIL")','paid fallback visible');
+ await sharing.js('window.shareProof.fail=false');
  await sharing.click('.options > summary');await sharing.click('#privacy-switch');
+ assert.equal(await sharing.js('!document.querySelector("#export-msg textarea") && !document.querySelector("#hidden-pay-note").hidden'),true);
  assert.equal(await sharing.js('document.querySelector("#hide-rate").checked && document.querySelector("#privacy-switch").ariaPressed==="true"'),true);
  await sharing.click('#copy-summary');
  assert.equal(await sharing.js('document.querySelector("#pay-copy-review").open'),false);
- const [_,hoursOnly]=await sharing.js('window.shareProof.copy');assert.match(hoursOnly,/37:30.*37\.50/);assert.doesNotMatch(hoursOnly,/\$750\.00|Estimated gross/);
+ const [_,hoursOnly]=await sharing.js('window.shareProof.copy');assert.match(hoursOnly,/37:30.*37\.50/);assert.doesNotMatch(hoursOnly,/NEVER-IN-MAIL|\$750\.00|Estimated gross/);
  await sharing.js('window.shareProof.fail=true');
  await sharing.click('#copy-summary');
  await sharing.until('document.querySelector("#export-msg textarea").readOnly','time-only copy fallback');
@@ -315,7 +320,7 @@ try{
  assert.match(await t10Elapsed.text('#totals'),/Worked total1:30.*1\.50/);
  assert.equal(await t10Elapsed.js('!document.querySelector("#csv").disabled && !document.querySelector("#print").disabled'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:t10ElapsedContext});
- await main.cmd('Page.bringToFront');await main.click('.sub:has(.names) > summary');await main.fill('#employee','=4+4 中文');
+ await main.cmd('Page.bringToFront');await main.click('.sub:has(.names) > summary');await main.fill('#employee','=4+4 中文');await main.fill('#notes','PRIVATE-WAGE-8427');
  await main.until('document.querySelector("#save-state").textContent.includes("revision 1")','automatic save');
  await main.click('.options > summary');await main.click('#hide-rate');
  await main.until('document.querySelector("#save-state").textContent.includes("revision 2")','hide-rate save');
@@ -332,10 +337,17 @@ try{
  await main.click('#deliver > summary');
  await main.click('#xlsx');
  const book=unpackXlsx(await readFile(await capturedDownload(/^timesheet-.*-filled-time-only\.xlsx$/)));
- assert.doesNotMatch(book.text,/Hourly rate USD|Pre-tax estimate|Estimate USD/);
+ assert.doesNotMatch(book.text,/PRIVATE-WAGE-8427|Hourly rate USD|Pre-tax estimate|Estimate USD/);
  assert.match(book.sheet,/Signature/);
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ assert.doesNotMatch(csv,/PRIVATE-WAGE-8427/);
+ assert.equal(await main.js('document.querySelector("#notes").value'),'PRIVATE-WAGE-8427');
+ const privatePrint=await main.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11});
+ const privateText=spawnSync('pdftotext',['-','-'],{input:Buffer.from(privatePrint.data,'base64'),encoding:'utf8'});
+ assert.equal(privateText.status,0);
+ assert.match(privateText.stdout,/8:30/);
+ assert.doesNotMatch(privateText.stdout,/PRIVATE-WAGE-8427|170[.]00/);
  // Genuine browser calculation in one disposable context, using fictional shifts only.
  const {browserContextId:roundCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const roundingTab=await tab(roundCtx);await roundingTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});

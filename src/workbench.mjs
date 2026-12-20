@@ -134,7 +134,7 @@ function wordReport(c,result){
     (weekHasPartialCoverage(result,w.index)?' · partial estimate':'')).join('\n')+
   (c.hideRate||result.grossCents==null?'':'\nEstimated gross: '+money(result.grossCents))+
   (coverage?'\n'+coverage:'')+
-  (c.notes?'\nNotes: '+c.notes:'');
+  (!c.hideRate&&c.notes?'\nNotes: '+c.notes:'');
 }
 export function createCsv(c,result){
   const clockNotes=[];
@@ -159,7 +159,7 @@ export function createCsv(c,result){
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
   if(!c.hideRate&&result.grossCents!=null)rows.push(['Estimated gross USD',money(result.grossCents)]);
-  rows.push(['Notes',c.notes],['Supervisor signature',c.signature]);
+  rows.push(['Notes',c.hideRate?'':c.notes],['Supervisor signature',c.signature]);
   // An optional final metadata pair, never a new field in the shift or week rows.
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
@@ -177,7 +177,7 @@ function createPrint(c,result){
     (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
-    '</section>'+(c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
+    '</section>'+(!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
@@ -268,7 +268,11 @@ export function startWorkbench(bi){
   let loadedSnapshot=state.rev?structuredClone(state):null;
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
-  const exportMsg=s=>id('export-msg').textContent=s;
+  let shareGeneration=0;
+  function exportMsg(message){
+    shareGeneration++;
+    id('export-msg').textContent=message;
+  }
   const formArea=id('shifts'), rescue=id('rescue-card');
   const editor=formArea.closest('.workbench');
   const menu=id('deliver');
@@ -349,6 +353,11 @@ export function startWorkbench(bi){
     calculate();
   }
   function calculate(){
+    // An older clipboard rejection must never reinsert a paid report after edits.
+    shareGeneration++;
+    id('print-report').replaceChildren();
+    if(id('export-msg').querySelector('textarea'))exportMsg('');
+    id('hidden-pay-note').hidden=!state.hideRate;
     workweekPreview?.sourceChanged(state.zone);
     let anchorMessage='';
     try {
@@ -594,9 +603,15 @@ export function startWorkbench(bi){
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
+  window.addEventListener('afterprint',()=>id('print-report').replaceChildren());
   async function putSummaryOnClipboard(summary){
-    try{await navigator.clipboard.writeText(summary);exportMsg('Summary copied.');}
-    catch{
+    exportMsg('');
+    const generation=shareGeneration;
+    try{
+      await navigator.clipboard.writeText(summary);
+      if(generation===shareGeneration)exportMsg('Summary copied.');
+    }catch{
+      if(generation!==shareGeneration)return;
       const note=id('export-msg');note.textContent='Clipboard access is unavailable. Select the summary below and copy it manually.';
       const editable=document.createElement('textarea');editable.setAttribute('aria-label','Summary to copy');editable.readOnly=true;editable.value=summary;note.append(editable);editable.select();
     }
