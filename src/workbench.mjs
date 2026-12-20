@@ -134,7 +134,7 @@ function wordReport(c,result){
     (weekHasPartialCoverage(result,w.index)?' · partial estimate':'')).join('\n')+
   (c.hideRate||result.grossCents==null?'':'\nEstimated gross: '+money(result.grossCents))+
   (coverage?'\n'+coverage:'')+
-  (c.notes?'\nNotes: '+c.notes:'');
+  (!c.hideRate&&c.notes?'\nNotes: '+c.notes:'');
 }
 export function createCsv(c,result){
   const clockNotes=[];
@@ -159,7 +159,7 @@ export function createCsv(c,result){
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
   if(!c.hideRate&&result.grossCents!=null)rows.push(['Estimated gross USD',money(result.grossCents)]);
-  rows.push(['Notes',c.notes],['Supervisor signature',c.signature]);
+  rows.push(['Notes',c.hideRate?'':c.notes],['Supervisor signature',c.signature]);
   // An optional final metadata pair, never a new field in the shift or week rows.
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
@@ -177,7 +177,7 @@ function createPrint(c,result){
     (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
-    '</section>'+(c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
+    '</section>'+(!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
@@ -232,7 +232,12 @@ function foldWeek(area,card,openDays){
       button.type='button';button.className='fold-day';
       fields.className='fold-inputs';fields.id='entry-'+(start+j);
       button.setAttribute('aria-controls',fields.id);
-      button.innerHTML='<span>'+weekday.format(date)+'<small>'+monthDay.format(date)+'</small></span><em aria-hidden="true"></em><b></b>';
+      button.innerHTML='<span>'+weekday.format(date)+'<small>'+date.getUTCDate()+'</small></span><em aria-hidden="true"></em><b></b>';
+      const sun=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      sun.setAttribute('viewBox','0 0 80 54');
+      sun.setAttribute('aria-hidden','true');
+      sun.innerHTML='<path d="M2 38Q21 32 54 51M27 41Q53 24 78 35M43 44Q62 34 78 42M24 33a15 15 0 0 1 30-3M39 10V2M28 13l-4-7M18 20l-7-5M15 30l-9-1M50 12l4-7M59 19l7-5M63 27l9-2"/>';
+      button.prepend(sun);
       row.firstElementChild.replaceWith(button);
       fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
       row.append(fields);deck.append(row);
@@ -263,10 +268,22 @@ export function startWorkbench(bi){
   let loadedSnapshot=state.rev?structuredClone(state):null;
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
-  const exportMsg=s=>id('export-msg').textContent=s;
+  let shareGeneration=0;
+  function exportMsg(message){
+    shareGeneration++;
+    id('export-msg').textContent=message;
+  }
   const formArea=id('shifts'), rescue=id('rescue-card');
   const editor=formArea.closest('.workbench');
   const menu=id('deliver');
+  const symbol=path=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
+  menu.querySelector('summary').insertAdjacentHTML('afterbegin',symbol('M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5'));
+  const icons=['M3 5h18v15H3zM7 3v4M17 3v4M3 10h18M7 15h4',
+    'M12 6v6l4 2M12 2a10 10 0 1 0 .01 0',
+    'M2 6h20v13H2zM12 9a3 3 0 1 0 .01 0M5 12h1M18 12h1',
+    'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'];
+  editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
+
   const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>state):null;
   // Keep menus inside the available viewport even when the toolbar is near an edge.
   for(const popup of [menu,id('examples')]){
@@ -321,13 +338,26 @@ export function startWorkbench(bi){
     formArea.innerHTML=state.rows.map(shortRow).join('');
     id('extra-rows').innerHTML=state.rows.map((r,i)=>optionRow(r,i,state)).join('');
     foldWeek(formArea,state,openDays);
+    const privacy=id('privacy-switch');
+    privacy.setAttribute('aria-pressed',String(state.hideRate));
+    privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
+    id('copy-prior').innerHTML=symbol('M8 8h13v13H8zM5 16H3V3h13v2')+(state.mode==='weekly'?'Copy last week':'Copy last period');
+    document.querySelector('.hero h1').textContent=typeNames[state.mode]+' time card';
     const range=id('period-label');
-    range.textContent=monthDay.format(new Date(dayNumber(state.start)*86400000))+
-      (state.mode==='daily'?'':' – '+monthDay.format(new Date((dayNumber(state.start)+count[state.mode]-1)*86400000)));
+    const format=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+    const start=dayNumber(state.start), days=count[state.mode];
+    range.textContent=format.formatRange(new Date(start*86400000),new Date((start+days-1)*86400000));
+    id('prev-period').disabled=start-days<dayNumber('1900-01-01');
+    id('next-period').disabled=start+days>dayNumber(MAX_CARD_START);
     if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
   function calculate(){
+    // An older clipboard rejection must never reinsert a paid report after edits.
+    shareGeneration++;
+    id('print-report').replaceChildren();
+    if(id('export-msg').querySelector('textarea'))exportMsg('');
+    id('hidden-pay-note').hidden=!state.hideRate;
     workweekPreview?.sourceChanged(state.zone);
     let anchorMessage='';
     try {
@@ -374,20 +404,26 @@ export function startWorkbench(bi){
         if(entry&&!entry.leave&&!err){
           const end=document.createElement('span');
           end.textContent=r.out+(entry.isOvernight?' +1':'');
-          times.replaceChildren(r.in,end);
+          const meal=document.createElement('small');
+          meal.textContent='Break '+(r.meal||0)+' min';
+          times.replaceChildren(r.in,end,meal);
           times.setAttribute('title',r.in+' – '+r.out+(entry.isOvernight?' next day':''));
         }else{
           times.removeAttribute('title');
           times.textContent=err?'Review':entry?.leave?'Paid leave':'';
         }
-        badge.textContent=err?'Check':n==null?'+':(entry.leave?'PTO ':'')+(n%60?hhmm(n):n/60+'h');
+        group.classList.toggle('recorded',n!=null&&!err);
+        badge.textContent=err?'Check':n==null?'Add shift':(entry.leave?'PTO ':'')+(n%60?hhmm(n):n/60+'h');
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
     const resultBox=id('totals');
     if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>'+(anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs')+'</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
     else{
-      const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+esc(body)+'</div>';
+      const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+(
+        label==='Worked total'||label.startsWith('Estimated gross')&&body.startsWith('$')
+          ?'<span class="amount">'+esc(body.split(' · ')[0].split(' before ')[0])+'</span><small>'+esc(body.slice(body.split(' · ')[0].split(' before ')[0].length))+'</small>'
+          :esc(body))+'</div>';
       const coverage=coverageWarning(result);
       const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'')+
         (w&&weekHasPartialCoverage(result,w.index)?' · partial estimate':'');
@@ -440,6 +476,16 @@ export function startWorkbench(bi){
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone');setIf('rounding','interval',x=>+x.value);
   id('week-time').addEventListener('change',e=>{if(!e.target.value){e.target.value=state.weekAt;return;}state.weekAt=e.target.value;update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
+  id('privacy-switch').onclick=()=>id('hide-rate').click();
+  for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
+    id(name).onclick=()=>{
+      const date=addDays(state.start,direction*count[state.mode]);
+      if(!canCopyIntoEditor()&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.'))return;
+      const picker=id('period-start');
+      picker.value=date;
+      picker.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+  }
   id('period-start').addEventListener('change',event=>{
     try{
       const next=dayNumber(event.target.value), delta=next-dayNumber(state.start);
@@ -557,9 +603,15 @@ export function startWorkbench(bi){
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
+  window.addEventListener('afterprint',()=>id('print-report').replaceChildren());
   async function putSummaryOnClipboard(summary){
-    try{await navigator.clipboard.writeText(summary);exportMsg('Summary copied.');}
-    catch{
+    exportMsg('');
+    const generation=shareGeneration;
+    try{
+      await navigator.clipboard.writeText(summary);
+      if(generation===shareGeneration)exportMsg('Summary copied.');
+    }catch{
+      if(generation!==shareGeneration)return;
       const note=id('export-msg');note.textContent='Clipboard access is unavailable. Select the summary below and copy it manually.';
       const editable=document.createElement('textarea');editable.setAttribute('aria-label','Summary to copy');editable.readOnly=true;editable.value=summary;note.append(editable);editable.select();
     }
