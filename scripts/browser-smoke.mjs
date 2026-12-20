@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {unpackXlsx,numeric} from './xlsx-witness.mjs';
 import {assertPrintedShiftTable} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {spawn,spawnSync} from 'node:child_process';
@@ -97,7 +98,7 @@ try{
  assert.equal(await rateCopy.js('!document.querySelector("#cycle-copy-rate").checked'),true);
  await rateCopy.click('#cycle-copy-rate');
  await rateCopy.click('#cycle-copy-dialog button[value=confirm]');
- await rateCopy.until('location.pathname==="/" && Boolean(document.querySelector("#totals"))','explicit recurring-rate copy opens');
+ await rateCopy.until('location.pathname==="/" && Boolean(document.querySelector("#shift-0 input"))','explicit recurring-rate copy opens the initialized editor');
  assert.match(await rateCopy.text('#totals'),/\$150\.00/);
  assert.equal(await rateCopy.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.find(x=>x.id!=="copy-fixture-source").rows[0].rate'),'20.00');
  const {browserContextId:sharingContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
@@ -222,6 +223,10 @@ try{
  };
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ await main.click('#xlsx');
+ const weeklyOnly=unpackXlsx(await readFile(await capturedDownload(/^timesheet-weekly-\d{4}-\d{2}-\d{2}-filled-time-only\.xlsx$/)));
+ assert.match(weeklyOnly.sheet,/ t="inlineStr"><is><t xml:space="preserve">=4\+4 中文<\/t>/u);
+ assert.doesNotMatch(weeklyOnly.text,/<f>|USD|Hourly rate|numFmtId="168"/);
  // Genuine browser calculation in one disposable context, using fictional shifts only.
  const {browserContextId:roundCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const roundingTab=await tab(roundCtx);await roundingTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
@@ -288,7 +293,7 @@ try{
  await coverageTab.fill('#shift-6 [data-key=in]','22:00');await coverageTab.fill('#shift-6 [data-key=out]','06:00');
  await coverageTab.fill('#shift-6 [data-key=meal]','30');
  assert.match(await coverageTab.text('#problem-6'),/Enter the unpaid meal start/);
- assert.equal(await coverageTab.js('document.querySelector("#csv").disabled && !document.querySelector("#workweek-coverage")'),true);
+ assert.equal(await coverageTab.js('document.querySelector("#csv").disabled && document.querySelector("#xlsx").disabled && !document.querySelector("#workweek-coverage")'),true);
  await coverageTab.click('#advanced-shifts > summary');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','23:45');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=rate]','20.00');
@@ -327,12 +332,35 @@ try{
   }
   throw Error('Coverage CSV was not downloaded.');
  };
+ const coverageXlsx=async(name,witnessName)=>{
+  const destination=await mkdtemp(join(temp,'workweek-coverage-xlsx-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:destination,eventsEnabled:true});
+  await coverageTab.click('#xlsx');
+  for(let i=0;i<40;i++){
+   if((await readdir(destination)).includes(name)){
+    const bytes=await readFile(join(destination,name));
+    await writeFile(join(artifacts,witnessName),bytes);
+    return unpackXlsx(bytes);
+   }
+   await hold(60);
+  }
+  throw Error('Coverage XLSX was not downloaded: '+name);
+ };
+ const paidSpillXlsx=await coverageXlsx('timesheet-weekly-2026-12-14-filled.xlsx','partial-workweek-paid.xlsx');
+ numeric(paidSpillXlsx.sheet,'Est. gross pay',150);
+ assert.match(paidSpillXlsx.sheet,/Partial workweek coverage[^<]*2026-12-21 00:00[^<]*Other hours are unknown/);
+ assert.equal((paidSpillXlsx.sheet.match(/>Partial estimate</g)??[]).length,1);
  const coveragePaidCsv=await saveCoverageCsv();
  await writeFile(join(artifacts,'partial-workweek-paid.csv'),coveragePaidCsv);
  assert.ok(coveragePaidCsv.startsWith('\uFEFF'));
  assert.match(coveragePaidCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0","Estimated gross USD","\$115\.00"/);
  assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n$/);
  await coverageTab.click('#hide-rate');
+ const onlySpillXlsx=await coverageXlsx('timesheet-weekly-2026-12-14-filled-time-only.xlsx','partial-workweek-no-pay.xlsx');
+ numeric(onlySpillXlsx.sheet,'Worked',450);
+ assert.match(onlySpillXlsx.sheet,/Partial workweek coverage[^<]*2026-12-21 00:00[^<]*Other hours are unknown/);
+ assert.equal((onlySpillXlsx.sheet.match(/>Partial estimate</g)??[]).length,1);
+ assert.doesNotMatch(onlySpillXlsx.text,/USD|Hourly rate|Est[.] gross pay|numFmtId="168"|<f>/);
  const coverageNoPayCsv=await saveCoverageCsv();
  await writeFile(join(artifacts,'partial-workweek-no-pay.csv'),coverageNoPayCsv);
  assert.match(coverageNoPayCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage/);
@@ -352,6 +380,8 @@ try{
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','12:00');
  assert.match(await coverageTab.text('#totals'),/7:30/);
  assert.equal(await coverageTab.js('document.querySelector("#workweek-coverage")===null'),true);
+ const completeXlsx=await coverageXlsx('timesheet-weekly-2026-12-14-filled-time-only.xlsx','contained-workweek-no-pay.xlsx');
+ assert.doesNotMatch(completeXlsx.text,/Partial workweek coverage|Partial estimate/);
  const containedCsv=await saveCoverageCsv();
  assert.doesNotMatch(containedCsv,/Workweek estimate coverage/);
  await writeFile(join(artifacts,'contained-workweek-no-pay.csv'),containedCsv);
@@ -596,7 +626,7 @@ try{
  await cdp('Browser.setDownloadBehavior',{browserContextId:otContext,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const ot=await tab(otContext);await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await ot.go('/overtime-calculator/','.overtime-row');
- const otButtonsOff='document.querySelector("#ot-csv").disabled&&document.querySelector("#ot-print").disabled';
+ const otButtonsOff='["#ot-csv","#ot-print","#ot-xlsx","#ot-xlsx-time-only"].every(q=>document.querySelector(q).disabled)';
  assert.equal(await ot.js(otButtonsOff),true);
  assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth'),true);
  await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
@@ -620,6 +650,19 @@ try{
  assert.equal(await ot.js('window.otClickedPrint && document.querySelector("#print-report tbody").rows.length===3'),true);
  assert.match((await otPdf('160')).text,/Worked: 6:00.*\$160\.00/);
  assert.match(await otCsv('160'),/"","Total estimate before deductions","360","","","160\.00"/);
+ assert.equal(await ot.text('#ot-xlsx'),'Download Excel with pay');
+ assert.equal(await ot.text('#ot-xlsx-time-only'),'Download time-only Excel');
+ assert.equal(await ot.js(`Array.from(document.getElementById('ot-xlsx').parentElement.querySelectorAll('button')).every(x=>x.getBoundingClientRect().right<=innerWidth)`),true);
+ await ot.click('#ot-xlsx');
+ const paidOT=await readFile(await capturedDownload(/^overtime-worksheet-filled\.xlsx$/));
+ numeric(unpackXlsx(paidOT).sheet,'Pre-tax estimate USD',160);
+ await writeFile(join(artifacts,'overtime-paid.xlsx'),paidOT);
+ await ot.click('#ot-xlsx-time-only');
+ const timeOT=await readFile(await capturedDownload(/^overtime-worksheet-filled-time-only\.xlsx$/));
+ const timeWorkbook=unpackXlsx(timeOT);
+ numeric(timeWorkbook.sheet,'Total worked',360);
+ assert.doesNotMatch(timeWorkbook.text,/<f>|USD|Multiplier|numFmtId="168"|<v>160<\/v>/i);
+ await writeFile(join(artifacts,'overtime-time-only.xlsx'),timeOT);
  await ot.fill('#ot-rows [data-i="1"][data-k=minutes]','60');
  assert.equal(await ot.js(otButtonsOff),true);
  assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
@@ -688,7 +731,16 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
 
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
- assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),4);
+ assert.equal(await templates.js(`document.querySelectorAll('a[download][href$=".pdf"]').length`),4);
+ assert.equal(await templates.js(`document.querySelectorAll('a[download][href$=".xlsx"]').length`),2);
+ assert.equal(await templates.js(`[...document.querySelectorAll('.template-grid article')].find(x=>x.querySelector('h2')?.textContent==='Monthly').querySelectorAll('a[href$=".xlsx"]').length`),0);
+ for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
+  await templates.click('a[href="/downloads/'+name+'"]');
+  const bytes=await readFile(await capturedDownload(new RegExp('^'+name.replace('.','\\.')+'$')));
+  assert.deepEqual(bytes,await readFile('dist/downloads/'+name));
+  assert.match(unpackXlsx(bytes).sheet,/<f>IFERROR/);
+  await writeFile(join(artifacts,name),bytes);
+ }
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
  const templateEditor=await tab(ctx);await templateEditor.go('/timesheet-templates/','.template-grid');
  await templateEditor.click('a[href="/?template=weekly"]');await templateEditor.until('location.search==="?template=weekly"&&document.querySelectorAll(".shift.quick").length===7','weekly editable template');
@@ -704,6 +756,13 @@ try{
  await bi.click('#examples > summary');await bi.click('#example-biweekly');
  assert.match(await bi.text('#totals'),/45:00.*OT 5:00.*35:00.*OT 0:00/s);
  assert.equal(await bi.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ const netPreset={latency:0,downloadThroughput:-1,uploadThroughput:-1};
+ await bi.cmd('Network.emulateNetworkConditions',{...netPreset,offline:true});
+ await bi.click('#xlsx');
+ const bioff=await readFile(await capturedDownload(/^timesheet-biweekly-2026-12-07-filled\.xlsx$/));
+ await bi.cmd('Network.emulateNetworkConditions',{...netPreset,offline:false});
+ numeric(unpackXlsx(bioff).sheet,'Worked',4800);
+ await writeFile(join(artifacts,'biweekly-first-offline.xlsx'),bioff);
  const screenshot=await bi.cmd('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(join(artifacts,'timekeeping-biweekly-390.png'),Buffer.from(screenshot.data,'base64'));
  await bi.click('.sub:has(.names) > summary');await bi.fill('#signature','FICTIONAL-SUPERVISOR-END');
@@ -770,7 +829,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, mode-specific overlap messages and correction, partial workweek export warnings, nonexistent elapsed punch and week-anchor save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, mode-specific overlap messages and correction, partial workweek export warnings, nonexistent elapsed punch and week-anchor save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four unchanged static PDF and two blank Excel downloads, filled paid/time-only Excel including first offline and partial coverage, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}
