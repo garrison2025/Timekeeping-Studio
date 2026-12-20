@@ -236,7 +236,13 @@ try{
  assert.equal(await daily.js('document.querySelector("#federal").disabled'),true);
  await daily.click('#examples > summary');await daily.click('#example-standard');
  assert.match(await daily.text('#totals'),/7:30.*7\.50/);
- await main.cmd('Page.bringToFront');await main.click('#examples > summary');await main.click('#example-standard');
+ await main.cmd('Page.bringToFront');
+ const deckTop=await main.js('document.querySelector(".fold-week").getBoundingClientRect().top+scrollY');
+ await main.click('#examples > summary');
+ assert.equal(await main.js('document.querySelector(".fold-week").getBoundingClientRect().top+scrollY'),deckTop);
+ await main.click('#example-standard');
+ assert.equal(await main.js('document.querySelector("#examples").open'),false);
+ assert.equal(await main.js('document.querySelector("#shift-1 .fold-day em").title'),'09:00 – 17:00');
  assert.match(await main.text('#totals'),/37:30.*37\.50/);
  await main.js('document.querySelector(\'#shift-0 [data-key=in]\').focus()');
  await main.tabKey();assert.equal(await main.js('document.activeElement.dataset.key'),'out');
@@ -259,7 +265,9 @@ try{
  assert.match(await main.text('#clock-result'),/already met.*No additional time/);
  await clockFill('hours','24');await clockFill('completed','1');await clockFill('meal','2');await clockSubmit();
  assert.match(await main.text('#clock-result'),/cannot exceed 24 hours/);
+ await main.click('#examples > summary');
  await main.click('#example-overnight');
+ assert.match(await main.text('#shift-0 .fold-day em'),/06:30 [＋+]1/);
  assert.match(await main.text('#totals'),/8:30.*8\.50/);
  const {browserContextId:overlapContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});const overlap=await tab(overlapContext);await overlap.go('/','#shift-0 input');await overlap.click('#examples > summary');await overlap.click('#example-standard');
  await overlap.click('#add-shift');

@@ -268,18 +268,32 @@ export function startWorkbench(bi){
   const editor=formArea.closest('.workbench');
   const menu=id('deliver');
   const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>state):null;
-  document.addEventListener('click',e=>{
-    if(menu.open&&!menu.contains(e.target))menu.open=false;
-  });
-  menu.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus();}
-  });
-  menu.addEventListener('click',e=>{
-    if(e.target.closest('button')){
-      menu.open=false;
-      if(!document.querySelector('dialog[open]'))menu.querySelector('summary').focus();
-    }
-  });
+  // Keep menus inside the available viewport even when the toolbar is near an edge.
+  for(const popup of [menu,id('examples')]){
+    const trigger=popup.querySelector('summary');
+    const position=()=>{
+      if(!popup.open)return;
+      const box=trigger.getBoundingClientRect();
+      const above=box.top-18,below=innerHeight-box.bottom-18;
+      const up=below<270&&above>below;
+      popup.classList.toggle('open-above',up);
+      popup.style.setProperty('--room',Math.max(88,up?above:below)+'px');
+    };
+    popup.addEventListener('toggle',position);
+    window.addEventListener('resize',position);
+    document.addEventListener('click',e=>{
+      if(popup.open&&!popup.contains(e.target))popup.open=false;
+    });
+    popup.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){popup.open=false;trigger.focus();}
+    });
+    popup.addEventListener('click',e=>{
+      if(e.target.closest('button')){
+        popup.open=false;
+        if(!document.querySelector('dialog[open]'))trigger.focus({preventScroll:true});
+      }
+    });
+  }
   let leaveGuard=false,saveFailed=false;
   function beforeUnsavedLeave(event){
     // Native wording and availability are controlled by the browser.
@@ -357,7 +371,15 @@ export function startWorkbench(bi){
       if(badge){
         const n=entry?.leave?entry.leaveMinutes:entry?.worked;
         const times=badge.previousElementSibling;
-        times.textContent=err?'Review':entry?.leave?'Paid leave':entry?r.in+' – '+r.out:'';
+        if(entry&&!entry.leave&&!err){
+          const end=document.createElement('span');
+          end.textContent=r.out+(entry.isOvernight?' +1':'');
+          times.replaceChildren(r.in,end);
+          times.setAttribute('title',r.in+' – '+r.out+(entry.isOvernight?' next day':''));
+        }else{
+          times.removeAttribute('title');
+          times.textContent=err?'Review':entry?.leave?'Paid leave':'';
+        }
         badge.textContent=err?'Check':n==null?'+':(entry.leave?'PTO ':'')+(n%60?hhmm(n):n/60+'h');
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
@@ -508,6 +530,7 @@ export function startWorkbench(bi){
       // A fixture opens as a separate card; it does not overwrite the user’s card or auto-save.
       if(dirty)await save();
       if(dirty||busy){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
+      openDays.fill(0);
       state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
     });
