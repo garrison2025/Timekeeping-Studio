@@ -465,3 +465,14 @@
  .fold-week .fold-day>b,.fold-week>.quick:not(.chosen) .fold-day b{font-size:.88rem}
  .fold-week .fold-day>span{font-size:.9rem;letter-spacing:.04em}
 }
+
+@media screen{
+ .workbench .privacy-hint{margin:.65rem 0;padding:.7rem 1rem;background:var(--pale);color:var(--ink);border-radius:.65rem;font-size:.91rem;line-height:1.5}
+ .workbench #export-msg textarea{min-height:9rem;margin-top:.5rem}
+ .workbench #export-msg:empty{display:none}
+}
+@media screen and (min-width:651px) and (max-width:940px){
+ .review-strip{display:grid;grid-template-columns:minmax(0,1fr)}
+ .review-strip .delivery{justify-content:flex-end}
+ .review-strip .totals{grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}
+}
