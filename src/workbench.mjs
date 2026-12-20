@@ -253,20 +253,44 @@ export function startWorkbench(bi){
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
-  id('copy-summary').addEventListener('click',async()=>{
-    const summary=wordReport(state,result);
+  async function putSummaryOnClipboard(summary){
     try{await navigator.clipboard.writeText(summary);exportMsg('Summary copied.');}
     catch{
       const note=id('export-msg');note.textContent='Clipboard access is unavailable. Select the summary below and copy it manually.';
       const editable=document.createElement('textarea');editable.setAttribute('aria-label','Summary to copy');editable.readOnly=true;editable.value=summary;note.append(editable);editable.select();
     }
+  }
+  const review=id('pay-copy-review'), preview=id('pay-copy-preview');
+  let reviewedSummary=null;
+  id('copy-summary').addEventListener('click',()=>{
+    if(!result?.valid||!result.lines.length)return;
+    const summary=wordReport(state,result);
+    if(state.hideRate||result.grossCents==null){void putSummaryOnClipboard(summary);return;}
+    reviewedSummary=summary;
+    preview.value=summary;
+    review.showModal();
+    id('cancel-pay-copy').focus();
+  });
+  id('cancel-pay-copy').addEventListener('click',()=>review.close());
+  id('confirm-pay-copy').addEventListener('click',()=>{
+    if(!review.open||reviewedSummary==null)return;
+    const verified=reviewedSummary;
+    reviewedSummary=null;
+    review.close();
+    void putSummaryOnClipboard(verified);
+  });
+  review.addEventListener('close',()=>{
+    reviewedSummary=null;
+    preview.value='';
+    if(document.activeElement===review||document.activeElement===document.body)id('copy-summary').focus();
   });
   id('mail').addEventListener('click',()=>{
-    const summary=wordReport(state,result);
-    const href='mailto:?subject='+encodeURIComponent('Timesheet '+state.start)+'&body='+encodeURIComponent(summary);
-    if(href.length>1800){exportMsg('Too long for an email link. Copy the summary, or attach the CSV or PDF to your own draft.');return;}
-    exportMsg('Asked your email app to open a draft. Review before sending.');
-    location.href=href;
+    // Never interpolate a card or even its period into a URL handled by a mail app.
+    const launch=document.createElement('a');
+    launch.href='mailto:?subject=Timesheet';
+    launch.hidden=true;
+    try{document.body.append(launch);launch.click();}finally{launch.remove();}
+    exportMsg('Asked your email app to open a blank draft. No card details were included or sent.');
   });
   reflect();if(loaded.notice)status(loaded.notice);
   if(id('clockform')){

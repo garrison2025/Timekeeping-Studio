@@ -74,6 +74,44 @@ try{
  await main.go('/','#shift-0 input');
  assert.equal(await main.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ const {browserContextId:sharingContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const sharing=await tab(sharingContext);
+ await sharing.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ await sharing.go('/','#shift-0 input');
+ await sharing.click('#examples > summary');await sharing.click('#example-standard');
+ await sharing.click('.sub:has(.names) > summary');await sharing.fill('#notes','NEVER-IN-MAIL fixture only');
+ await sharing.js('(()=>{window.shareProof={copy:[],uri:[],fail:false};Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{if(window.shareProof.fail)return Promise.reject(new Error("fixture denies clipboard")); window.shareProof.copy.push(s);return Promise.resolve();}}}); document.addEventListener("click",event=>{const link=event.target.closest("a"); if(link?.getAttribute("href")?.startsWith("mailto:")){window.shareProof.uri.push(link.getAttribute("href"));event.preventDefault();}},true);return true;})()');
+ // Capture and cancel the native default action before any OS mail handler can see it.
+ await sharing.click('#mail');
+ assert.deepEqual(await sharing.js('window.shareProof.uri'),['mailto:?subject=Timesheet']);
+ assert.match(await sharing.text('#export-msg'),/No card details were included or sent/);
+ await sharing.click('#copy-summary');
+ assert.equal(await sharing.js('document.querySelector("#pay-copy-review").open && document.activeElement.id==="cancel-pay-copy"'),true);
+ assert.match(await sharing.js('document.querySelector("#pay-copy-preview").value'),/\$750\.00.*NEVER-IN-MAIL/s);
+ assert.equal(await sharing.js('window.shareProof.copy.length'),0);
+ assert.equal(await sharing.js('document.querySelector("#pay-copy-review").getBoundingClientRect().right<=innerWidth && document.documentElement.scrollWidth<=innerWidth'),true);
+ await sharing.cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});
+ await sharing.cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});
+ await sharing.until('!document.querySelector("#pay-copy-review").open && document.querySelector("#pay-copy-preview").value===""','paid-copy escape clears the staged data');
+ assert.equal(await sharing.js('window.shareProof.copy.length'),0);
+ await sharing.click('#copy-summary');
+ await sharing.click('#cancel-pay-copy');
+ await sharing.until('!document.querySelector("#pay-copy-review").open && document.querySelector("#pay-copy-preview").value===""','paid-copy cancel clears the staged data');
+ assert.equal(await sharing.js('window.shareProof.copy.length'),0);
+ await sharing.click('#copy-summary');
+ const preview=await sharing.js('document.querySelector("#pay-copy-preview").value');
+ await sharing.click('#confirm-pay-copy');
+ await sharing.until('document.querySelector("#export-msg").textContent.includes("Summary copied")','paid-copy confirmed');
+ assert.deepEqual(await sharing.js('window.shareProof.copy'),[preview]);
+ await sharing.click('.options > summary');await sharing.click('#hide-rate');
+ await sharing.click('#copy-summary');
+ assert.equal(await sharing.js('document.querySelector("#pay-copy-review").open'),false);
+ const [_,hoursOnly]=await sharing.js('window.shareProof.copy');assert.match(hoursOnly,/37:30.*37\.50/);assert.doesNotMatch(hoursOnly,/\$750\.00|Estimated gross/);
+ await sharing.js('window.shareProof.fail=true');
+ await sharing.click('#copy-summary');
+ await sharing.until('document.querySelector("#export-msg textarea").readOnly','time-only copy fallback');
+ assert.equal(await sharing.js('document.querySelector("#export-msg textarea").value'),hoursOnly);
+ await sharing.click('#mail');assert.deepEqual(await sharing.js('window.shareProof.uri'),['mailto:?subject=Timesheet','mailto:?subject=Timesheet']);
  const daily=await tab(ctx);await daily.go('/','#shift-0 input');
  await daily.fill('#mode','daily');
  assert.equal(await daily.js('document.querySelectorAll(".shift.quick").length'),1);
@@ -230,7 +268,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, isolated subject-only email and paid-summary consent, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  try{await cdp('Browser.close');}catch{}
