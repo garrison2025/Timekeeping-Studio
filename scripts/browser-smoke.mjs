@@ -74,6 +74,42 @@ try{
  await main.go('/','#shift-0 input');
  assert.equal(await main.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ const {browserContextId:cycleContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const cycle=await tab(cycleContext);await cycle.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ await cycle.go('/','#shift-0 input');
+ const source={id:'copy-fixture-source',rev:1,updated:'2026-12-14T00:00:00.000Z',mode:'weekly',start:'2026-12-07',weekAt:'00:00',timeMode:'wall',zone:'America/New_York',interval:1,company:'Fictional company',notes:'REMOVE ONE-OFF NOTE',signature:'REMOVE OLD SIGNER',rows:[{date:'2026-12-07',kind:'work',in:'09:00',out:'17:00',meal:'30',rate:'20',project:'REMOVE OLD PROJECT'},{date:'2026-12-08',kind:'leave',leaveMinutes:'480',rate:'20'}]};
+ await cycle.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(JSON.stringify({format:'Timekeeping Studio',version:1,records:[source]}))+')');
+ await cycle.fill('#period-start','2026-12-14');
+ await cycle.click('#copy-prior');
+ assert.equal(await cycle.js('document.querySelector("#cycle-copy-dialog").open'),true);
+ assert.match(await cycle.text('#cycle-copy-dates'),/2026-12-07 → 2026-12-14/);
+ assert.match(await cycle.text('#cycle-copy-omissions'),/1 paid leave/);
+ assert.equal(await cycle.js('!document.querySelector("#cycle-copy-rate").checked && document.querySelector("#cycle-copy-dialog").getBoundingClientRect().right<=innerWidth'),true);
+ assert.equal(await cycle.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),1);
+ await cycle.click('#cycle-copy-dialog button[value=confirm]');
+ await cycle.until('document.querySelector("#export-msg").textContent.includes("Prior worked shifts copied into a new card")','actual confirmed editor copy');
+ assert.match(await cycle.text('#totals'),/7:30.*7\.50/);
+ const records=await cycle.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records');
+ assert.equal(records.length,2);
+ const target=records.find(c=>c.id!=='copy-fixture-source'), kept=records.find(c=>c.id==='copy-fixture-source');
+ assert.equal(target.start,'2026-12-14');assert.equal(target.notes,'');assert.equal(target.signature,'');assert.equal(target.rows[0].rate,'');assert.equal(target.rows[0].project,'');assert.ok(target.rows.every(x=>x.kind!=='leave'));
+ assert.equal(kept.notes,'REMOVE ONE-OFF NOTE');assert.equal(kept.rows[1].leaveMinutes,'480');
+ const cycleSaved=await tab(cycleContext);await cycleSaved.go('/my-timesheets/','#record-list article');
+ await cycleSaved.click('[data-copy="copy-fixture-source"]');
+ assert.match(await cycleSaved.text('#library-message'),/already exists.*not changed/);
+ assert.equal(await cycleSaved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),2);
+ const {browserContextId:rateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const rateCopy=await tab(rateCtx);await rateCopy.go('/my-timesheets/','#library-message');
+ await rateCopy.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(JSON.stringify({format:'Timekeeping Studio',version:1,records:[source]}))+')');
+ await rateCopy.go('/my-timesheets/','#record-list article');
+ await rateCopy.click('[data-copy="copy-fixture-source"]');
+ assert.match(await rateCopy.text('#cycle-copy-rate-label'),/Use \$20\.00 per hour.*only if it still applies/);
+ assert.equal(await rateCopy.js('!document.querySelector("#cycle-copy-rate").checked'),true);
+ await rateCopy.click('#cycle-copy-rate');
+ await rateCopy.click('#cycle-copy-dialog button[value=confirm]');
+ await rateCopy.until('location.pathname==="/" && Boolean(document.querySelector("#totals"))','explicit recurring-rate copy opens');
+ assert.match(await rateCopy.text('#totals'),/\$150\.00/);
+ assert.equal(await rateCopy.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.find(x=>x.id!=="copy-fixture-source").rows[0].rate'),'20.00');
  const {browserContextId:sharingContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const sharing=await tab(sharingContext);
  await sharing.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
@@ -174,6 +210,13 @@ try{
  await concurrent.until('document.querySelector("#save-state").textContent.includes("has not overwritten")','same record concurrent protection');
  assert.equal(await main.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].employee'),'Locally saved first');
  await saved.click('[data-copy]');
+ await saved.until('document.querySelector("#cycle-copy-dialog").open','saved copy opens a preview');
+ assert.match(await saved.text('#cycle-copy-range'),/→.*through.*worked shift/);
+ assert.equal(await saved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),1);
+ await saved.click('#cycle-copy-dialog button[value=cancel]');
+ assert.equal(await saved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),1);
+ await saved.click('[data-copy]');
+ await saved.click('#cycle-copy-dialog button[value=confirm]');
  await saved.until('location.pathname==="/" && Boolean(document.querySelector("#shift-0 input"))','duplicate next period opens');
  assert.equal(await saved.js('document.querySelector("#signature").value'),'');
  assert.equal(await saved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),2);
@@ -268,7 +311,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, isolated subject-only email and paid-summary consent, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  try{await cdp('Browser.close');}catch{}

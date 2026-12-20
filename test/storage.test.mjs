@@ -1,6 +1,6 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore,copyPrior,STORAGE_KEY} from '../src/core/store.mjs';
+import {createStore,copyPrior,copyPlan,STORAGE_KEY} from '../src/core/store.mjs';
 const baseline={id:'local-test-a',rev:0,mode:'weekly',start:'2026-12-13',weekAt:'00:00',timeMode:'wall',zone:'America/New_York',rows:[{date:'2026-12-13',in:'09:00',out:'17:00'}],interval:1,company:'Fiction',signature:'Private signature'};
 const safeClock=()=> '2026-12-19T12:00:00.000Z';
 function fake(){
@@ -42,4 +42,58 @@ t('no safe locking writes fail closed; clone shifts dates and removes signature;
  assert.equal(copy.start,'2026-12-20');assert.equal(copy.rows[0].date,'2026-12-20');assert.equal(copy.signature,'');assert.equal(copy.rev,0);
  await assert.rejects(a.remove(card.id,0),/changed/);assert.equal(a.read().length,1);
  await a.remove(card.id,1);assert.equal(a.read().length,0);
+});
+
+const previousPeriod={...baseline,start:'2026-12-07',notes:'One-off fixture',signature:'Fictional signature',employee:'Fictional worker',department:'One shift project',rows:[
+ {date:'2026-12-07',kind:'work',in:'09:00',out:'17:00',meal:'30',mealStart:'12:30',paidBreak:'10',rate:'20.50',project:'ONE-OFF',startFold:'earlier'},
+ {date:'2026-12-08',kind:'leave',leaveMinutes:'480',rate:'20.50'},
+ {date:'2026-12-09',kind:'work',in:'08:00',rate:'99.00'},
+]};
+t('copy preview only projects work and omits one-time fields, unless a common recurring rate is expressly requested',()=>{
+ const plan=copyPlan(previousPeriod,'new-period-a');
+ assert.equal(plan.candidate.start,'2026-12-14');assert.equal(plan.end,'2026-12-20');
+ assert.deepEqual(plan.shifts.map(x=>[x.sourceDate,x.targetDate]),[['2026-12-07','2026-12-14']]);
+ assert.equal(plan.leaveSkipped,1);assert.equal(plan.incompleteSkipped,1);assert.equal(plan.rateAllowed,true);
+ assert.equal(plan.candidate.rows.length,7);assert.equal(plan.candidate.rows.filter(x=>x.in).length,1);
+ const c=plan.candidate;
+ assert.deepEqual([c.notes,c.signature,c.department],['','','']);
+ assert.deepEqual([c.rows[0].date,c.rows[0].in,c.rows[0].out,c.rows[0].meal,c.rows[0].mealStart,c.rows[0].paidBreak],['2026-12-14','09:00','17:00','30','12:30','10']);
+ assert.equal(c.rows[0].rate,undefined);assert.equal(c.rows[0].project,undefined);assert.equal(c.rows[0].startFold,undefined);
+ assert.equal(c.rows[0].leaveMinutes,undefined);
+ assert.equal(copyPlan(previousPeriod,'new-period-a',true).candidate.rows[0].rate,'20.50');
+ const mixed={...previousPeriod,rows:[previousPeriod.rows[0],{date:'2026-12-08',in:'08:00',out:'17:00',rate:'40.00'}]};
+ assert.equal(copyPlan(mixed,'new-period-a',true).rateAllowed,false);
+ assert.equal(copyPlan(mixed,'new-period-a',true).candidate.rows[1].rate,undefined);
+ assert.equal(copyPlan({...previousPeriod,hideRate:true},'new-period-a',true).candidate.rows[0].rate,undefined);
+});
+t('copy consent cannot overwrite a target period or accept a stale source revision even across tabs',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock),b=createStore(f.io,f.locks,safeClock);
+ const card=await a.save(previousPeriod,0), before=f.writes;
+ await a.save({...card,notes:'The source changed while the dialog was open.'},1);
+ await assert.rejects(a.copyNext(card.id,1,'new-period-a'),/source card changed/);
+ assert.equal(f.writes,before+1);
+ const racers=await Promise.allSettled([a.copyNext(card.id,2,'new-period-a'),b.copyNext(card.id,2,'new-period-b',true)]);
+ assert.equal(racers.filter(x=>x.status==='fulfilled').length,1);
+ const failure=racers.find(x=>x.status==='rejected');
+ assert.match(failure.reason.message,/already exists/);
+ assert.equal(a.read().length,2);
+ assert.equal(a.read().find(x=>x.id===card.id).notes,'The source changed while the dialog was open.');
+ const copy=a.read().find(x=>x.id!==card.id);assert.equal(copy.start,'2026-12-14');assert.equal(copy.rows[1].leaveMinutes,'');
+ const occupied=f.bytes;
+ await assert.rejects(b.copyNext(card.id,2,'new-period-c'),/already exists/);
+ assert.equal(f.bytes,occupied);
+});
+t('copy fails closed for missing shifts, quota, and unavailable local locking',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock);
+ const noWork=await a.save({...previousPeriod,rows:[previousPeriod.rows[1]]},0);
+ await assert.rejects(a.copyNext(noWork.id,1,'new-period-a'),/No complete worked shifts/);
+ const ready=await a.save(previousPeriod,1), original=f.bytes;
+ await assert.rejects(createStore(f.io,null).copyNext(ready.id,2,'new-period-a'),/multi-tab/);
+ f.full=true;
+ await assert.rejects(a.copyNext(ready.id,2,'new-period-a'),/full or unavailable/);
+ assert.equal(f.bytes,original);
+});
+t('copy cannot create a target beyond the supported editor period',()=>{
+ const source={...previousPeriod,start:'2099-12-12',rows:[{date:'2099-12-12',in:'08:00',out:'16:00'}]};
+ assert.throws(()=>copyPlan(source,'new-period-a'),/latest supported start date/);
 });

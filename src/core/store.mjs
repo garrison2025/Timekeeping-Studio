@@ -1,6 +1,7 @@
-import {addDays,dayNumber,clock} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
+export const MAX_CARD_START='2099-12-18';
 const SIGNATURE='Timekeeping Studio';
 const allowedModes=['daily','weekly','biweekly'];
 const keys=['company','employee','department','signature','notes'];
@@ -74,6 +75,18 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         return candidate;
       });
     },
+    async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false){
+      return exclusive(()=>{
+        const cards=read(), source=cards.find(x=>x.id===sourceId);
+        if(!source||source.rev!==sourceRevision)throw new Error('The source card changed. Review the copy again.');
+        const {candidate,shifts}=copyPlan(source,targetId,withUniformRate);
+        if(!shifts.length)throw new Error('No complete worked shifts are available to copy.');
+        if(cards.some(x=>x.id===targetId||(x.mode===candidate.mode&&x.start===candidate.start)))throw new Error('A card already exists for the target period. It was not changed.');
+        const saved=safeCard({...candidate,rev:1,updated:now()});
+        atomicSave(storage,[...cards,saved]);
+        return saved;
+      });
+    },
     async remove(id,expectedRevision){
       return exclusive(()=>{
         const r=read(),old=r.find(x=>x.id===id);
@@ -99,7 +112,34 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     }
   };
 }
-export function copyPrior(card,id) {
+export function copyPlan(card,id,withUniformRate=false) {
   const days=card.mode==='biweekly'?14:card.mode==='weekly'?7:1;
-  return {...card,id,rev:0,updated:'',start:addDays(card.start,days),rows:card.rows.map(row=>({...row,date:addDays(row.date,days)})),signature:''};
+  const sourceStart=dayNumber(card.start),start=addDays(card.start,days),end=addDays(start,days-1);
+  dayNumber(end);
+  if(start>MAX_CARD_START)throw new Error('The target period exceeds the latest supported start date.');
+  const shifts=[],rates=[];
+  let leaveSkipped=0,incompleteSkipped=0;
+  for(const row of card.rows){
+    if(row.kind==='leave'){leaveSkipped++;continue;}
+    if(![row.in,row.out,row.meal,row.mealStart,row.paidBreak,row.project,row.rate].some(Boolean))continue;
+    let sourceDay;
+    try{sourceDay=dayNumber(row.date);clock(row.in);clock(row.out);}catch{incompleteSkipped++;continue;}
+    if(sourceDay<sourceStart||sourceDay>=sourceStart+days){incompleteSkipped++;continue;}
+    let rate=null;
+    try{rate=rateCents(row.rate);}catch{}
+    const targetDate=addDays(row.date,days);
+    shifts.push({sourceDate:row.date,targetDate,row:{date:targetDate,kind:'work',in:row.in,out:row.out,meal:row.meal,mealStart:row.mealStart,paidBreak:row.paidBreak,overnight:row.overnight===true}});
+    rates.push(rate);
+  }
+  // Current records don't distinguish a recurring rate from a one-time override.
+  // Offer only an unambiguous common numeric rate for a separate explicit choice.
+  const uniformRate=rates.length&&rates[0]!=null&&rates.every(r=>r===rates[0])?rates[0]:null;
+  const rateAllowed=card.hideRate!==true&&uniformRate!==null;
+  if(withUniformRate&&rateAllowed)for(const shift of shifts)shift.row.rate=(uniformRate/100).toFixed(2);
+  const rows=shifts.map(x=>x.row), seen=new Set(rows.map(row=>row.date));
+  for(let i=0;i<days&&rows.length<70;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
+  rows.sort((a,b)=>a.date.localeCompare(b.date));
+  const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows};
+  return {candidate,shifts,leaveSkipped,incompleteSkipped,rateAllowed,uniformRate,end};
 }
+export const copyPrior=(card,id)=>copyPlan(card,id).candidate;

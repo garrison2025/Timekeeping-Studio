@@ -1,5 +1,5 @@
 import {addDays,dayNumber,isoDay,timecard,clockOut,hhmm,decimalHours,money,suggestRounding} from './core/time.mjs';
-import {STORAGE_KEY,createStore,copyPrior} from './core/store.mjs';
+import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 const id = s=>document.getElementById(s);
 const read = s=>id(s).value;
@@ -53,6 +53,36 @@ function optionRow(row,i,state){
   (state.showProject?input('Project / job / client','project','text',row,i,'maxlength="160"'):'')+
   (state.timeMode==='elapsed'&&row.kind==='work'?selector('Start hour','startFold',clocks)+selector('End hour','endFold',clocks)+selector('Meal hour','mealFold',clocks):'')+
   '<div class="row-actions"><button type="button" data-remove="'+i+'" class="secondary" aria-label="Remove shift '+(i+1)+'">Remove</button></div></div>';
+}
+function cycleCopy(store,say){
+  const box=id('cycle-copy-dialog'), rate=id('cycle-copy-rate'), rateOption=id('cycle-copy-rate-option');
+  let pending=null;
+  box.addEventListener('close',()=>{if(!box.open){pending=null;rate.checked=false;}});
+  box.querySelector('form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const accepted=event.submitter?.value==='confirm',chooseRate=rate.checked, request=pending;
+    pending=null;box.close(accepted?'confirm':'cancel');
+    if(!accepted||!request)return;
+    try{
+      if(!request.mayCopy())throw new Error('This editor changed. Your current entries were not replaced.');
+      const copy=await store.copyNext(request.source.id,request.source.rev,request.targetId,chooseRate);
+      request.opened(copy);
+    }catch(error){say(error.message);}
+  });
+  return (source,opened,mayCopy=()=>true)=>{
+    const targetId=makeId(),plan=copyPlan(source,targetId);
+    if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
+    if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
+    id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
+    id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
+    const grouped=new Map();
+    for(const shift of plan.shifts){const key=shift.sourceDate+' → '+shift.targetDate;grouped.set(key,(grouped.get(key)??0)+1);}
+    const dates=id('cycle-copy-dates');
+    dates.replaceChildren(...[...grouped].map(([day,total])=>{const item=document.createElement('li');item.textContent=day+(total>1?' ('+total+' shifts)':'');return item;}));
+    rate.checked=false;rateOption.hidden=!plan.rateAllowed;
+    id('cycle-copy-rate-label').textContent=plan.rateAllowed?'Use '+money(plan.uniformRate)+' per hour for the copied shifts, only if it still applies.':'';
+    pending={source,opened,mayCopy,targetId};box.showModal();
+  };
 }
 function loadedState(store,mode) {
   const q=new URLSearchParams(location.search);
@@ -114,7 +144,7 @@ export function startWorkbench(bi){
   const formArea=id('shifts');
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
-    id('period-start').min='1900-01-01';id('period-start').max='2099-12-18';
+    id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
     id('period-start').value=state.start;id('week-time').value=state.weekAt;id('time-mode').value=state.timeMode;
     id('zone').value=state.zone;id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
     id('hide-rate').checked=state.hideRate;id('show-project').checked=state.showProject;id('federal').checked=state.federalOvertime;
@@ -176,7 +206,11 @@ export function startWorkbench(bi){
     try{
       const next=dayNumber(event.target.value), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
-      state.rows=state.rows.map(r=>({...r,date:addDays(r.date,delta)}));state.start=event.target.value;update(true);
+      const pristine=canCopyIntoEditor();
+      state.rows=state.rows.map(r=>({...r,date:addDays(r.date,delta)}));state.start=event.target.value;
+      // Moving an empty editor to the destination must not autosave a placeholder
+      // that would then block its own guarded Copy Previous operation.
+      if(pristine){reflect();exportMsg('');}else update(true);
     }catch{event.target.value=state.start;exportMsg('Enter a start date from 1900 through December 18, 2099.');}
   });
   if(id('mode'))id('mode').addEventListener('change',async event=>{
@@ -227,15 +261,23 @@ export function startWorkbench(bi){
     for(const row of targets){const d=row.date;Object.assign(row,first,{date:d});}
     update(true);exportMsg('Filled '+targets.length+' empty weekday rows. Existing shifts were preserved.');
   });
-  id('copy-prior').addEventListener('click',async()=>{
-    let prev;
+  const openCycleCopy=cycleCopy(store,exportMsg);
+  function canCopyIntoEditor(){
+    return !dirty&&!busy&&!state.rev&&!busyFields.some(k=>Boolean(state[k]))&&
+      !state.rows.some(r=>[r.in,r.out,r.meal,r.mealStart,r.paidBreak,r.leaveMinutes,r.rate,r.project,r.overnight].some(Boolean));
+  }
+  id('copy-prior').addEventListener('click',()=>{
     try{
-      prev=store.read().filter(x=>x.mode===state.mode&&x.start===addDays(state.start,-count[state.mode])).sort((a,b)=>b.updated.localeCompare(a.updated))[0];
-    }catch(e){exportMsg(e.message);return;}
-    if(!prev){exportMsg('No saved card for the immediately preceding '+typeNames[state.mode].toLowerCase()+' period.');return;}
-    if(dirty)await save();
-    if(dirty||busy){exportMsg('Could not preserve the current card. Resolve the save warning before duplicating.');return;}
-    state=copyPrior(prev,makeId());address();update(true);exportMsg('Prior period copied into a new card. The original was not changed.');
+      if(!canCopyIntoEditor())throw new Error('This editor already has entries. They were not replaced; use a blank period to copy.');
+      const prev=store.read().filter(x=>x.mode===state.mode&&x.start===addDays(state.start,-count[state.mode])).sort((a,b)=>b.updated.localeCompare(a.updated))[0];
+      if(!prev)throw new Error('No saved card for the immediately preceding '+typeNames[state.mode].toLowerCase()+' period.');
+      const editor=state.id;
+      openCycleCopy(prev,copy=>{
+        // A newer edit survives even if saving a new independent record was in flight.
+        if(state.id!==editor||!canCopyIntoEditor()){exportMsg('The new copy is in My Timesheets. Your open editor was not replaced.');return;}
+        state=copy;address(state);reflect();status('Saved in this browser · revision '+state.rev);exportMsg('Prior worked shifts copied into a new card.');
+      },()=>state.id===editor&&canCopyIntoEditor());
+    }catch(error){exportMsg(error.message);}
   });
   for(const [button,scenario] of [['example-standard','standard'],['example-overnight','overnight'],['example-biweekly','retail']]){
     id(button).addEventListener('click',async()=>{
@@ -306,6 +348,7 @@ export function startWorkbench(bi){
 export function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
   const notify=msg=>message.textContent=msg;
+  const openCycleCopy=cycleCopy(store,notify);
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
   let chosen=null,task=null;
   function dialog(title,body,fn){id('confirm-title').textContent=title;id('confirm-text').textContent=body;task=fn;confirm.returnValue='cancel';confirm.showModal();}
@@ -329,10 +372,7 @@ export function startSaved(){
     try{
       const card=store.read().find(c=>c.id===(remove||copy));if(!card)throw new Error('This card changed. Refresh the list.');
       if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card.id,card.rev);notify('Card removed from this browser.');});
-      else {
-        const duplicate=copyPrior(card,makeId());
-        void store.save(duplicate,0).then(saved=>{location.href=url(saved);}).catch(error=>notify(error.message));
-      }
+      else openCycleCopy(card,saved=>{location.href=url(saved);});
     }catch(e){notify(e.message);}
   });
   id('backup').addEventListener('click',()=>{try{saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
