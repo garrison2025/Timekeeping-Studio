@@ -64,6 +64,9 @@ function punchDates(row,workDate,begin,stop,mode,zone){
   const isOvernight=nextDay||(!repeatedPair&&stop<begin);
   return {startCivil,endCivil:sameDateEnd+(isOvernight?DAY:0),repeatedPair,isOvernight};
 }
+function mealCivilTime(workDate,minute,begin,isOvernight){
+  return workDate*DAY+minute+(isOvernight&&minute<begin?DAY:0);
+}
 function checkFoldOrder(start,end,context=''){
   if(start>=end)fail(context+'The selected Out occurrence must be after In. Select the correct occurrences, or mark Overnight only if Out was on the next day.');
 }
@@ -76,19 +79,30 @@ export function assertDatedElapsedPunchesExist(card){
     const begin=entered(row.in),end=entered(row.out);
     const workDate=dayNumber(row.date);
     const ensure=(minute,label)=>{
-      if(!instantCandidates(minute,card.zone).length)
+      const candidates=instantCandidates(minute,card.zone);
+      if(!candidates.length)
         fail('Shift '+(index+1)+': the '+label+' clock time does not exist in the selected time zone. Correct it before saving, or download an editable JSON copy.');
+      return candidates;
     };
-    if(begin!==null)ensure(workDate*DAY+begin,'In');
+    const starts=begin!==null?ensure(workDate*DAY+begin,'In'):null;
     // With no valid start or a contradictory overnight option, the Out date
     // isn't known. Keep an ordinary incomplete draft rather than guessing it.
     if(begin!==null && end!==null && !(row.overnight && end>begin)){
       const dates=punchDates(row,workDate,begin,end,card.timeMode,card.zone);
-      ensure(dates.endCivil,'Out');
+      const ends=ensure(dates.endCivil,'Out');
       // Unselected occurrences are an incomplete draft; a fully selected
       // reverse pair is definitively invalid and must not overwrite a save.
       if(dates.repeatedPair&&explicitFold(row.startFold)&&explicitFold(row.endFold))
         checkFoldOrder(instant(dates.startCivil,card.zone,row.startFold),instant(dates.endCivil,card.zone,row.endFold),'Shift '+(index+1)+': ');
+      // A placed meal uses the same dated shift as the calculation. Leave
+      // missing or unresolved punches editable rather than guessing a date.
+      const meal=entered(row.mealStart),duration=String(row.meal??'');
+      if(meal!==null&&/^\d{1,9}$/.test(duration)&&+duration>0&&+duration<=DAY){
+        const selected=(candidates,fold)=>candidates.length===1||explicitFold(fold)?candidates[fold==='later'?candidates.length-1:0]:null;
+        const start=selected(starts,row.startFold),stop=selected(ends,row.endFold);
+        if(start!==null&&stop!==null&&stop>start&&stop-start<=DAY+120)
+          ensure(mealCivilTime(workDate,meal,begin,dates.isOvernight),'Meal start');
+      }
     }
   }
 }
@@ -161,8 +175,7 @@ function normalization(row, config) {
   let mealStart=null,mealEnd=null;
   if (row.mealStart && !meal) fail('Add unpaid meal minutes or clear its start time.');
   if (meal && row.mealStart) {
-    const m=clock(row.mealStart);
-    const civil=workDate*DAY+m+(isOvernight && m<begin?DAY:0);
+    const civil=mealCivilTime(workDate,clock(row.mealStart),begin,isOvernight);
     mealStart=conv(civil,row.mealFold); mealEnd=mealStart+meal;
     if (mealStart<start || mealEnd>end) fail('The unpaid meal must lie within this shift.');
   }

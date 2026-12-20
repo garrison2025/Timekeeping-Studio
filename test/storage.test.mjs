@@ -1,5 +1,6 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
+import {timecard} from '../src/core/time.mjs';
 import {createStore,copyPrior,copyPlan,editableBackupCopy,STORAGE_KEY} from '../src/core/store.mjs';
 const baseline={id:'local-test-a',rev:0,mode:'weekly',start:'2026-12-13',weekAt:'00:00',timeMode:'wall',zone:'America/New_York',rows:[{date:'2026-12-13',in:'09:00',out:'17:00'}],interval:1,company:'Fiction',signature:'Private signature'};
 const safeClock=()=> '2026-12-19T12:00:00.000Z';
@@ -230,4 +231,64 @@ t('fresh elapsed saves use the same fold chronology while legacy reads remain st
  const original=JSON.stringify({format:'Timekeeping Studio',version:1,records:[archived]});
  assert.deepEqual(await s.restore(s.previewRestore(original)),{added:1,duplicates:0,conflicts:0});
  assert.equal(s.read().find(row=>row.id==='fold-order-historical').rows[0].endFold,'earlier');
+});
+
+t('saving a nonexistent placed elapsed meal preserves the current valid revision on either side of midnight',async()=>{
+ const examples=[
+  {zone:'America/New_York',date:'2026-03-08',in:'01:30',out:'03:30',gap:'02:10',correct:'03:00',worked:45,cents:1800},
+  {zone:'Australia/Lord_Howe',date:'2026-10-03',in:'23:30',out:'04:00',gap:'02:15',correct:'02:30',worked:225,cents:9000}
+ ];
+ for(const e of examples){
+  const f=fake(),s=createStore(f.io,f.locks,safeClock);
+  const entry={date:e.date,in:e.in,out:e.out,meal:'15',mealStart:e.correct,rate:'24'};
+  const candidate={...baseline,start:e.date,zone:e.zone,timeMode:'elapsed',rows:[entry]};
+  const options={weekStart:e.date,zone:e.zone,mode:'elapsed',periodDays:7};
+  const check=card=>{
+   const r=timecard(card.rows,options);
+   assert.deepEqual([r.valid,r.totalMinutes,r.grossCents],[true,e.worked,e.cents]);
+  };
+  const first=await s.save(candidate,0);check(first);
+  const bytes=f.bytes;
+  // Test inferred and (where applicable) deliberate next-day Out.
+  for(const overnight of (e.out<e.in?[false,true]:[false])){
+   const invalid={...first,rows:[{...entry,mealStart:e.gap,overnight}]};
+   const computation=timecard(invalid.rows,options);
+   assert.equal(computation.valid,false);
+   assert.equal(computation.grossCents,null);
+   await assert.rejects(s.save(invalid,1),/Shift 1: the Meal start clock time does not exist/);
+   assert.equal(f.writes,1);assert.equal(f.bytes,bytes);
+   assert.equal(s.read()[0].rows[0].mealStart,e.correct);
+   const rescued=JSON.parse(editableBackupCopy(invalid,'synthetic-meal-rescue',safeClock()));
+   assert.equal(rescued.records[0].rows[0].mealStart,e.gap);
+  }
+  const corrected=await s.save({...first,rows:[entry]},1);
+  assert.equal(corrected.id,first.id);assert.equal(corrected.rev,2);check(corrected);
+  assert.equal(f.writes,2);
+ }
+});
+
+t('meal save guard leaves wall, incomplete, unplaced, unresolved repeated and old archive inputs recoverable',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock);
+ const day='2026-03-08',row={date:day,in:'01:30',out:'03:30',meal:'15',mealStart:'02:10'};
+ const base={...baseline,start:day,timeMode:'elapsed',rows:[row]};
+ for(const [id,card] of [
+  ['meal-wall-draft',{...base,timeMode:'wall'}],
+  ['meal-incomplete-draft',{...base,rows:[{...row,in:''}]}],
+  ['meal-out-incomplete',{...base,rows:[{...row,out:''}]}],
+  ['meal-zero-draft',{...base,rows:[{...row,meal:'0'}]}],
+  ['meal-unplaced-draft',{...base,rows:[{...row,mealStart:''}]}],
+  ['meal-ambiguous-draft',{...base,start:'2026-11-01',rows:[{date:'2026-11-01',in:'00:45',out:'02:30',meal:'15',mealStart:'01:10'}]}]
+ ]){
+  const saved=await s.save({...card,id},0);
+  assert.equal(saved.rev,1);
+  assert.equal(saved.rows[0].mealStart,card.rows[0].mealStart);
+ }
+ const unresolved=await s.save({...base,id:'meal-punch-fold-open',start:'2026-11-01',
+  rows:[{date:'2026-11-01',in:'01:10',out:'02:30',meal:'15',mealStart:'01:30'}]},0);
+ assert.equal(unresolved.rows[0].startFold,'');
+ const archive=editableBackupCopy(base,'meal-old-archive',safeClock());
+ const preview=s.previewRestore(archive);
+ assert.deepEqual(preview,{added:1,duplicates:0,conflicts:0});
+ assert.deepEqual(await s.restore(preview),preview);
+ assert.equal(s.read().find(card=>card.id==='meal-old-archive').rows[0].mealStart,row.mealStart);
 });
