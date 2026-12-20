@@ -65,6 +65,19 @@ try{
  await main.go('/','#shift-0 input');
  assert.equal(await main.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ // Real hit targets after animated layout, including both outside edges.
+ for(const width of [1280,1024,768,390,320]){
+  await main.cmd('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<800});
+  await main.click('#shift-2 .fold-day');
+  await main.click('#shift-6 .fold-day');
+  await main.click('#shift-0 .fold-day');
+  await hold(520);
+  assert.equal(await main.js('document.querySelectorAll(".fold-week .chosen").length'),1);
+  assert.equal(await main.js('document.querySelector("#shift-0 .fold-day").ariaExpanded'),"true");
+  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true,'fold width '+width);
+  assert.equal(await main.js('[...document.querySelectorAll(".fold-day,#shift-0 input")].every(el=>{el.scrollIntoView({block:"center",behavior:"instant"});const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))})'),true,'fold targets '+width);
+ }
+ await main.js('window.scrollTo(0,0)');
  const {browserContextId:cycleContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const cycle=await tab(cycleContext);await cycle.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
  await cycle.go('/','#shift-0 input');
