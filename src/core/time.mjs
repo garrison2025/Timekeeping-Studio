@@ -43,12 +43,34 @@ function zonedCivil(epoch, zone) {
   const fields = Object.fromEntries(zoneFormat(zone).formatToParts(epoch*60000).map(x => [x.type,x.value]));
   return Math.trunc(Date.UTC(+fields.year,+fields.month-1,+fields.day,+fields.hour,+fields.minute)/60000);
 }
-function instant(civil, zone, fold) {
+function instantCandidates(civil,zone){
   const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
-  const candidates = [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
+  return [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
+}
+function instant(civil, zone, fold) {
+  const candidates=instantCandidates(civil,zone);
   if (!candidates.length) fail('This clock time does not exist in the selected time zone (daylight-saving change).');
   if (candidates.length > 1 && !['earlier','later'].includes(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
   return fold === 'later' ? candidates.at(-1) : candidates[0];
+}
+// Called only for a fresh editor save; keep backup, legacy read and draft recovery structural.
+export function assertDatedElapsedPunchesExist(card){
+  if(card.timeMode!=='elapsed')return;
+  const entered=value=>{try{return clock(value);}catch{return null;}};
+  for(const [index,row] of card.rows.entries()){
+    if(row.kind==='leave')continue;
+    const begin=entered(row.in),end=entered(row.out);
+    const base=dayNumber(row.date)*DAY;
+    const ensure=(minute,label)=>{
+      if(!instantCandidates(minute,card.zone).length)
+        fail('Shift '+(index+1)+': the '+label+' clock time does not exist in the selected time zone. Correct it before saving, or download an editable JSON copy.');
+    };
+    if(begin!==null)ensure(base+begin,'In');
+    // With no valid start or a contradictory overnight option, the Out date
+    // isn't known. Keep an ordinary incomplete draft rather than guessing it.
+    if(begin!==null && end!==null && !(row.overnight && end>begin))
+      ensure(base+end+(row.overnight||end<begin?DAY:0),'Out');
+  }
 }
 function boundaryTime(base, mode, zone) { return mode === 'elapsed' ? instant(base,zone,'earlier') : base; }
 function overlap(a,b,c,d){return Math.max(0,Math.min(b,d)-Math.max(a,c));}

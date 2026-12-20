@@ -75,6 +75,40 @@ t('editable rescue is a bounded separate backup preserving partial input without
  const planned=s.previewRestore(backup);assert.deepEqual(planned,{added:1,duplicates:0,conflicts:0});
  assert.deepEqual(await s.restore(planned),{added:1,duplicates:0,conflicts:0});assert.deepEqual(s.read(),[existing,snapshot]);
 });
+const dstFixture={...baseline,id:'synthetic-elapsed-dst',mode:'daily',start:'2026-03-08',timeMode:'elapsed',
+ rows:[{date:'2026-03-08',in:'01:15',out:'04:30'}]};
+t('direct saves reject dated spring-gap In/Out including overnight, before touching existing browser data',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock);
+ const original=await s.save(dstFixture,0), prior=f.bytes;
+ const inGap={...original,rows:[{...original.rows[0],in:'02:15'}]};
+ const outGap={...original,rows:[{...original.rows[0],out:'02:15'}]};
+ await assert.rejects(s.save(inGap,1),/Shift 1: the In clock time does not exist/);
+ await assert.rejects(s.save(outGap,1),/Shift 1: the Out clock time does not exist/);
+ const overnight={...dstFixture,start:'2026-03-07',rows:[{date:'2026-03-07',in:'22:30',out:'02:15'}]};
+ await assert.rejects(s.save(overnight,1),/the Out clock time does not exist/);
+ assert.equal(f.bytes,prior);assert.equal(f.writes,1);
+ const recovery=JSON.parse(editableBackupCopy(inGap,'rescue-elapsed-dst',safeClock()));
+ assert.equal(recovery.records[0].rows[0].in,'02:15');assert.equal(f.bytes,prior);
+ const repaired=await s.save({...original,rows:[{...original.rows[0],in:'03:15'}]},1);
+ assert.equal(repaired.id,original.id);assert.equal(repaired.rev,2);assert.equal(repaired.rows[0].in,'03:15');
+});
+t('legacy read/import stays structural, and incomplete, wall-clock and both repeated-hour folds stay usable',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock), old={...dstFixture,rev:1,updated:safeClock(),
+  rows:[{date:'2026-03-08',in:'02:15',out:'04:30'}]};
+ const archived=JSON.stringify({format:'Timekeeping Studio',version:1,records:[old]});
+ assert.deepEqual(await s.restore(s.previewRestore(archived)),{added:1,duplicates:0,conflicts:0});
+ assert.equal(s.read()[0].rows[0].in,'02:15');
+ const wall=await s.save({...dstFixture,id:'separate-wall-draft',timeMode:'wall',rows:[{date:'2026-03-08',in:'02:15'}]},0);
+ const incomplete=await s.save({...dstFixture,id:'separate-elapsed-draft',rows:[{date:'2026-03-08',in:'01:15'}]},0);
+ assert.equal(wall.rows[0].out,'');assert.equal(incomplete.rows[0].out,'');
+ for(const fold of ['earlier','later']){
+  const valid=await s.save({...dstFixture,id:'valid-repeated-'+fold,start:'2026-11-01',
+   rows:[{date:'2026-11-01',in:'01:30',out:'02:30',startFold:fold}]},0);
+  assert.equal(valid.rows[0].startFold,fold);assert.equal(valid.rows[0].in,'01:30');
+ }
+ const fixed=await s.save({...old,rows:[{...old.rows[0],in:'03:15'}]},1);
+ assert.equal(fixed.id,old.id);assert.equal(fixed.rev,2);
+});
 t('no safe locking writes fail closed; clone shifts dates and removes signature; deletion guarded',async()=>{
  const f=fake(),unsafe=createStore(f.io,null,safeClock),a=createStore(f.io,f.locks,safeClock);
  await assert.rejects(unsafe.save(baseline,0),/multi-tab/);

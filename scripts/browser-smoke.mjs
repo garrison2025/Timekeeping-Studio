@@ -323,6 +323,29 @@ try{
  assert.doesNotMatch(containedCsv,/Workweek estimate coverage/);
  await writeFile(join(artifacts,'contained-workweek-no-pay.csv'),containedCsv);
  await cdp('Target.disposeBrowserContext',{browserContextId:coverageCtx});
+ const {browserContextId:dstSaveCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const dstSave=await tab(dstSaveCtx);await dstSave.go('/','#shift-0 input');
+ await dstSave.fill('#mode','daily');
+ await dstSave.fill('#period-start','2026-03-08');
+ await dstSave.click('.settings > summary');
+ await dstSave.fill('#time-mode','elapsed');
+ await dstSave.fill('#shift-0 [data-key=in]','01:15');await dstSave.fill('#shift-0 [data-key=out]','04:30');
+ const savedDst='JSON.parse(localStorage.getItem("timekeeping-studio:v1"))?.records[0]';
+ await dstSave.until('('+savedDst+')?.rows[0]?.in==="01:15" && ('+savedDst+')?.rows[0]?.out==="04:30"','valid dated elapsed shift actually saved');
+ const validDstBytes=await dstSave.js('localStorage.getItem("timekeeping-studio:v1")');
+ await dstSave.fill('#shift-0 [data-key=in]','02:15');
+ await dstSave.until('document.querySelector("#save-state").textContent.includes("the In clock time does not exist")','actual save refuses nonexistent elapsed In');
+ assert.equal(await dstSave.js('localStorage.getItem("timekeeping-studio:v1")'),validDstBytes);
+ assert.equal(await dstSave.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled && !document.querySelector("#rescue-card").hidden'),true);
+ assert.equal(await dstSave.js('document.querySelector("#shift-0 [data-key=in]").value'),'02:15');
+ await dstSave.fill('#shift-0 [data-key=in]','01:15');await dstSave.fill('#shift-0 [data-key=out]','02:15');
+ await dstSave.until('document.querySelector("#save-state").textContent.includes("the Out clock time does not exist")','actual save refuses nonexistent elapsed Out');
+ assert.equal(await dstSave.js('localStorage.getItem("timekeeping-studio:v1")'),validDstBytes);
+ await dstSave.fill('#shift-0 [data-key=in]','03:15');await dstSave.fill('#shift-0 [data-key=out]','04:30');
+ await dstSave.until('('+savedDst+')?.rows[0]?.in==="03:15" && ('+savedDst+')?.rows[0]?.out==="04:30"','corrected actual shift saves again');
+ assert.equal((await dstSave.js(savedDst)).id,JSON.parse(validDstBytes).records[0].id);
+ assert.equal(await dstSave.js('document.querySelector("#rescue-card").hidden && !document.querySelector("#csv").disabled'),true);
+ await cdp('Target.disposeBrowserContext',{browserContextId:dstSaveCtx});
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
@@ -550,7 +573,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}
