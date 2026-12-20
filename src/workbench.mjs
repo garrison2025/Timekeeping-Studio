@@ -1,5 +1,5 @@
 import {addDays,dayNumber,isoDay,timecard,clockOut,hhmm,decimalHours,money,suggestRounding} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan} from './core/store.mjs';
+import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 const id = s=>document.getElementById(s);
 const read = s=>id(s).value;
@@ -141,7 +141,22 @@ export function startWorkbench(bi){
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
   const exportMsg=s=>id('export-msg').textContent=s;
-  const formArea=id('shifts');
+  const formArea=id('shifts'), rescue=id('rescue-card');
+  let leaveGuard=false,saveFailed=false;
+  function beforeUnsavedLeave(event){
+    // Native wording and availability are controlled by the browser.
+    event.preventDefault();
+    event.returnValue=true;
+  }
+  function syncSaveProtection(){
+    const protect=dirty||busy;
+    if(protect!==leaveGuard){
+      if(protect)window.addEventListener('beforeunload',beforeUnsavedLeave);
+      else window.removeEventListener('beforeunload',beforeUnsavedLeave);
+      leaveGuard=protect;
+    }
+    rescue.hidden=!saveFailed;
+  }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
     id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
@@ -187,14 +202,14 @@ export function startWorkbench(bi){
   }
   async function save(){
     if(busy||!dirty) return;
-    clearTimeout(timer);busy=true;dirty=false;const identity=state.id;let success=false;
+    clearTimeout(timer);busy=true;dirty=false;syncSaveProtection();const identity=state.id;let success=false;
     try{
-      const data=await store.save(structuredClone(state),state.rev);success=true;
+      const data=await store.save(structuredClone(state),state.rev);success=true;saveFailed=false;
       if(state.id===identity){state.rev=data.rev;state.updated=data.updated;address(state);status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);}
-    }catch(e){dirty=true;status(e.message);}
-    finally{busy=false;if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
+    }catch(e){dirty=true;saveFailed=true;status(e.message);}
+    finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
   }
-  function update(repaint=false){dirty=true;if(repaint)reflect();else calculate();status('Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status('Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{const v=convert(event.target);state[key]=v;update(repaint);});
   }
@@ -288,7 +303,15 @@ export function startWorkbench(bi){
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
     });
   }
-  id('save').addEventListener('click',()=>{dirty=true;void save();});
+  id('save').addEventListener('click',()=>{dirty=true;syncSaveProtection();void save();});
+  id('rescue-download').addEventListener('click',()=>{
+    try{
+      if(!saveFailed||!dirty)return;
+      const file=editableBackupCopy(state,makeId(),new Date().toISOString());
+      saveDownload(file,'timekeeping-editable-copy.json','application/json;charset=utf-8');
+      exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
+    }catch(e){exportMsg('Editable copy did not download: '+e.message);}
+  });
   window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY){try{if((store.read().find(r=>r.id===state.id)?.rev??0)!==state.rev&&!busy)status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');}catch(error){status(error.message);}}});
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});

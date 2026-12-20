@@ -48,6 +48,13 @@ function parseEnvelope(text) {
   return good;
 }
 const payload = list => JSON.stringify({format:SIGNATURE,version:1,records:list});
+export function editableBackupCopy(card,newId,updated){
+  if(newId===card.id)throw new Error('Choose a separate identifier for this editable copy.');
+  // This file represents an independent draft, not a new revision of the original.
+  const file=payload([safeCard({...card,id:newId,rev:1,updated})]);
+  if(new TextEncoder().encode(file).length>BACKUP_LIMIT)throw new Error('The editable copy exceeds the backup size limit.');
+  return file;
+}
 const atomicSave=(s,list)=>{
   if(list.length>300)throw new Error('300 timesheet limit. Back up and remove older cards before adding more.');
   const text=payload(list);

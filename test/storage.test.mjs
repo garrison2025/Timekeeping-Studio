@@ -1,6 +1,6 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore,copyPrior,copyPlan,STORAGE_KEY} from '../src/core/store.mjs';
+import {createStore,copyPrior,copyPlan,editableBackupCopy,STORAGE_KEY} from '../src/core/store.mjs';
 const baseline={id:'local-test-a',rev:0,mode:'weekly',start:'2026-12-13',weekAt:'00:00',timeMode:'wall',zone:'America/New_York',rows:[{date:'2026-12-13',in:'09:00',out:'17:00'}],interval:1,company:'Fiction',signature:'Private signature'};
 const safeClock=()=> '2026-12-19T12:00:00.000Z';
 function fake(){
@@ -60,6 +60,20 @@ t('restore review counts are additive, exact, single use, and make no writes unt
  f.full=true;
  const next=a.previewRestore(JSON.stringify({format:'Timekeeping Studio',version:1,records:[{...pending,id:'another-new-card'}]}));
  await assert.rejects(a.restore(next),/full or unavailable/);assert.equal(f.bytes,finished);
+});
+t('editable rescue is a bounded separate backup preserving partial input without writing the original',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock);
+ const existing=await s.save(baseline,0), before=f.bytes;
+ const pending={...existing,notes:'Synthetic unsaved notes',hideRate:true,
+  rows:[{date:'2026-12-13',in:'09:00',out:'',rate:'37.25',project:'Synthetic project'}]};
+ assert.throws(()=>editableBackupCopy(pending,pending.id,safeClock()),/separate identifier/);
+ const backup=editableBackupCopy(pending,'rescue-copy-id',safeClock());
+ assert.equal(f.bytes,before);
+ const snapshot=JSON.parse(backup).records[0];
+ assert.equal(snapshot.id,'rescue-copy-id');assert.equal(snapshot.rev,1);
+ assert.equal(snapshot.rows[0].out,'');assert.equal(snapshot.rows[0].rate,'37.25');assert.equal(snapshot.notes,'Synthetic unsaved notes');
+ const planned=s.previewRestore(backup);assert.deepEqual(planned,{added:1,duplicates:0,conflicts:0});
+ assert.deepEqual(await s.restore(planned),{added:1,duplicates:0,conflicts:0});assert.deepEqual(s.read(),[existing,snapshot]);
 });
 t('no safe locking writes fail closed; clone shifts dates and removes signature; deletion guarded',async()=>{
  const f=fake(),unsafe=createStore(f.io,null,safeClock),a=createStore(f.io,f.locks,safeClock);

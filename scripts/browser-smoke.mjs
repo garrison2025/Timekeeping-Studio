@@ -17,12 +17,13 @@ const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,P
 const serverLog=await once(server.stdout,'data');
 const base=String(serverLog[0]).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
 assert.ok(base,'local static site started');
-const network=[],debug=[];
+const network=[],debug=[],nativeDialogs=[];
 let chrome;
 const cdp=(...args)=>chrome.cdp(...args);
 function observe(message){
  if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
  else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
+ else if(message.method==='Page.javascriptDialogOpening')nativeDialogs.push(message.params?.type);
 }
 async function tab(browserContextId){
  const {targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId});
@@ -173,6 +174,48 @@ try{
  };
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
+ // Real unload prompt and editable download on a blocked save, in a disposable profile.
+ const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
+ const rescue=await tab(rescueCtx);await rescue.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:800,deviceScaleFactor:1,mobile:true});
+ await rescue.go('/','#shift-0 input');
+ const cancelableBeforeUnload='(()=>{const event=new Event("beforeunload",{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;})()';
+ assert.equal(await rescue.js(cancelableBeforeUnload),false);
+ await rescue.js('window.savedSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==="timekeeping-studio:v1")throw new DOMException("synthetic quota","QuotaExceededError");return window.savedSet.call(this,k,v);}');
+ await rescue.click('.sub:has(.names) > summary');await rescue.fill('#notes','SYNTHETIC UNSAVED, 中文');
+ await rescue.fill('#shift-0 [data-key=in]','09:00');
+ assert.equal(await rescue.js(cancelableBeforeUnload),true);
+ assert.equal(await rescue.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
+ await rescue.until('document.querySelector("#save-state").textContent.includes("Browser storage is full")','quota is reported while input remains');
+ assert.equal(await rescue.js('localStorage.getItem("timekeeping-studio:v1")'),null);
+ assert.equal(await rescue.js('!document.querySelector("#rescue-card").hidden && document.documentElement.scrollWidth<=innerWidth'),true);
+ assert.match(await rescue.text('#rescue-note'),/even hidden pay rates.*separate card/);
+ const tap=await rescue.js('(()=>{const e=document.querySelector("h1");e.scrollIntoView();const r=e.getBoundingClientRect();return {x:Math.round(r.left+12),y:Math.round(r.top+12)};})()');
+ await rescue.cmd('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...tap});
+ await rescue.cmd('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...tap});
+ assert.equal(await rescue.js('navigator.userActivation.hasBeenActive'),true);
+ const navBefore=nativeDialogs.length;
+ const pendingNavigation=rescue.cmd('Page.navigate',{url:base+'/my-timesheets/'});pendingNavigation.catch(()=>{});
+ for(let i=0;i<45&&nativeDialogs.length===navBefore;i++)await hold(60);
+ assert.equal(nativeDialogs.at(-1),'beforeunload');
+ await rescue.cmd('Page.handleJavaScriptDialog',{accept:false});
+ await pendingNavigation;
+ assert.equal(await rescue.js('location.pathname'),'/');
+ assert.equal(await rescue.js('document.querySelector("#notes").value'),'SYNTHETIC UNSAVED, 中文');
+ await rescue.click('#rescue-download');
+ const rescueFile=await capturedDownload(/^timekeeping-editable-copy\.json$/);
+ const rescueRecord=JSON.parse(await readFile(rescueFile,'utf8')).records[0];
+ assert.equal(rescueRecord.notes,'SYNTHETIC UNSAVED, 中文');assert.equal(rescueRecord.rows[0].in,'09:00');assert.equal(rescueRecord.rows[0].out,'');
+ assert.equal(await rescue.js('localStorage.getItem("timekeeping-studio:v1")'),null);
+ assert.equal(await rescue.js(cancelableBeforeUnload),true);
+ await rescue.js('Storage.prototype.setItem=window.savedSet;');await rescue.click('#save');
+ await rescue.until('document.querySelector("#save-state").textContent.includes("revision 1")','autosave recovered');
+ assert.equal(await rescue.js('document.querySelector("#rescue-card").hidden'),true);
+ assert.equal(await rescue.js(cancelableBeforeUnload),false);
+ assert.notEqual(await rescue.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].id'),rescueRecord.id);
+ await rescue.go('/my-timesheets/','#record-list article');
+ assert.equal(nativeDialogs.length,navBefore+1,'clean navigation shows no unsaved warning');
+
  const saved=await tab(ctx);await saved.go('/my-timesheets/','#record-list > article');
  assert.equal(await saved.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  const link=await saved.js('new URL(document.querySelector("#record-list a").href).search'); assert.match(link,/^\?id=/);
@@ -223,10 +266,19 @@ try{
  await restoreTarget.click('dialog button[value=confirm]');
  await restoreTarget.until('document.querySelector("#library-message").textContent.includes("2 added")','reviewed cards actually restored');
  assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),JSON.stringify(addition));
+ await selectFile(rescueFile,restoreTarget);await restoreTarget.click('#restore-button');
+ await restoreTarget.until('document.querySelector("dialog").open','editable rescue file can be reviewed');
+ assert.match(await restoreTarget.text('#confirm-text'),/New cards to add: 1.*Existing cards to overwrite: 0/);
+ await restoreTarget.click('dialog button[value=confirm]');
+ await restoreTarget.until('document.querySelectorAll("#record-list article").length===3','editable rescue adds only its new card');
+ await restoreTarget.go('/?id='+rescueRecord.id,'#shift-0 input');
+ assert.equal(await restoreTarget.js('document.querySelector("#notes").value'),'SYNTHETIC UNSAVED, 中文');
+ assert.equal(await restoreTarget.js('document.querySelector("#shift-0 [data-key=in]").value+":"+document.querySelector("#shift-0 [data-key=out]").value'),'09:00:');
  await cdp('Target.disposeBrowserContext',{browserContextId:restoreContext});
  await concurrent.cmd('Page.bringToFront');
  await concurrent.fill('#employee','Other tab unsaved');
  await concurrent.until('document.querySelector("#save-state").textContent.includes("has not overwritten")','same record concurrent protection');
+ assert.equal(await concurrent.js('!document.querySelector("#rescue-card").hidden && document.querySelector("#employee").value==="Other tab unsaved"'),true);
  assert.equal(await main.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].employee'),'Locally saved first');
  await saved.click('[data-copy]');
  await saved.until('document.querySelector("#cycle-copy-dialog").open','saved copy opens a preview');
@@ -330,7 +382,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}
