@@ -1,0 +1,170 @@
+/** Generic clock grammar, duration and display adapted from the owner’s
+ * Calculadora-de-Horas-Trabalhadas src/utils/time.ts, blob 1627d8c…
+ * Strict validation, timezone, wage and workweek logic are independent. */
+export const DAY = 1440, WEEK = 10080;
+const fail = message => { throw new RangeError(message); };
+const integer = (value, label, max) => {
+  if (!/^\d{1,9}$/.test(String(value ?? '')) || Number(value) > max) fail(label + ' must be 0–' + max + '.');
+  return Number(value);
+};
+export function clock(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(String(value ?? ''));
+  if (!match || +match[1] > 23 || +match[2] > 59) fail('Use a real 24-hour time (00:00–23:59).');
+  return +match[1] * 60 + +match[2];
+}
+export function dayNumber(value) {
+  const v = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '1900-01-01' || v > '2099-12-31') fail('Use a valid date between 1900 and 2099.');
+  const d = new Date(v + 'T00:00:00Z');
+  if (!Number.isFinite(d.valueOf()) || d.toISOString().slice(0,10) !== v) fail('Enter a valid calendar date.');
+  return Math.round(d.valueOf() / 86400000);
+}
+export const isoDay = d => new Date(d * 86400000).toISOString().slice(0,10);
+export const addDays = (date, count) => isoDay(dayNumber(date) + count);
+const mod = (n, b) => ((n % b) + b) % b;
+const pad = n => String(n).padStart(2,'0');
+export const hhmm = min => (min < 0 ? '−' : '') + Math.floor(Math.abs(min)/60) + ':' + pad(Math.abs(min)%60);
+export const clockLabel = min => pad(Math.floor(mod(min,DAY)/60)) + ':' + pad(mod(min,60));
+export const decimalHours = min => (min/60).toFixed(2);
+export const money = cents => cents == null ? '—' : '$' + (cents/100).toFixed(2);
+export function rateCents(value) {
+  if (value == null || value === '') return null;
+  const m = /^(\d{1,5})(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!m) fail('Enter an hourly rate with at most two decimal places ($0–$99,999.99).');
+  return Number(m[1])*100 + Number((m[2] ?? '').padEnd(2,'0'));
+}
+const rates = new Map();
+function zoneFormat(zone) {
+  if (!zone || !/^[A-Za-z_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone)) fail('Select a valid time zone.');
+  if (!rates.has(zone)) rates.set(zone,new Intl.DateTimeFormat('en-US',{timeZone:zone,calendar:'gregory',numberingSystem:'latn',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}));
+  return rates.get(zone);
+}
+function zonedCivil(epoch, zone) {
+  const fields = Object.fromEntries(zoneFormat(zone).formatToParts(epoch*60000).map(x => [x.type,x.value]));
+  return Math.trunc(Date.UTC(+fields.year,+fields.month-1,+fields.day,+fields.hour,+fields.minute)/60000);
+}
+function instant(civil, zone, fold) {
+  const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
+  const candidates = [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
+  if (!candidates.length) fail('This clock time does not exist in the selected time zone (daylight-saving change).');
+  if (candidates.length > 1 && !['earlier','later'].includes(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
+  return fold === 'later' ? candidates.at(-1) : candidates[0];
+}
+function boundaryTime(base, mode, zone) { return mode === 'elapsed' ? instant(base,zone,'earlier') : base; }
+function overlap(a,b,c,d){return Math.max(0,Math.min(b,d)-Math.max(a,c));}
+const roundRatio = (n,d) => Number((2n*n+d)/(2n*d)); // nonnegative, half up, exact BigInt ratio.
+export function suggestRounding(minutes, interval) {
+  if (![1,5,6,15].includes(+interval) || !Number.isInteger(minutes)) fail('Choose a supported comparison interval.');
+  const size = Number(interval);
+  const rounded = Math.sign(minutes)*Math.floor((Math.abs(minutes)*2+size)/(2*size))*size;
+  return {rounded,delta:rounded-minutes};
+}
+function normalization(row, config) {
+  const workDate = dayNumber(row.date);
+  const leave = row.kind === 'leave';
+  if (leave) {
+    const leaveMinutes = integer(row.leaveMinutes,'Paid non-worked minutes',DAY);
+    if (!leaveMinutes) fail('Enter at least one minute for paid non-worked time.');
+    return {index:row.index,leave:true,start:boundaryTime(workDate*DAY,config.mode,config.zone),leaveMinutes,rate:rateCents(row.rate)};
+  }
+  if (!row.in || !row.out) fail('Enter both In and Out, or clear the shift completely.');
+  const begin = clock(row.in), stop = clock(row.out);
+  if (begin === stop && !row.overnight) fail('Equal times have no duration. Check Overnight only for a real 24-hour shift.');
+  if (stop > begin && row.overnight) fail('Overnight end must be no later than its start on the clock (maximum one day).');
+  const isOvernight = row.overnight === true || stop < begin;
+  const sWall = workDate*DAY+begin, eWall=workDate*DAY+stop+(isOvernight?DAY:0);
+  const conv = (v, fold) => config.mode === 'elapsed' ? instant(v,config.zone,fold) : v;
+  const start=conv(sWall,row.startFold), end=conv(eWall,row.endFold);
+  if (start >= end || end-start>DAY+120) fail('Check the overnight or daylight-saving time selection.');
+  const meal=integer(row.meal === '' || row.meal==null ? 0 : row.meal,'Unpaid meal minutes',DAY);
+  const paidBreak=integer(row.paidBreak === '' || row.paidBreak==null ? 0 : row.paidBreak,'Paid rest minutes',DAY);
+  if (meal >= end-start || paidBreak > end-start-meal) fail('Unpaid meal and paid rest cannot exceed the shift; keep at least one worked minute.');
+  let mealStart=null,mealEnd=null;
+  if (row.mealStart && !meal) fail('Add unpaid meal minutes or clear its start time.');
+  if (meal && row.mealStart) {
+    const m=clock(row.mealStart);
+    const civil=workDate*DAY+m+(isOvernight && m<begin?DAY:0);
+    mealStart=conv(civil,row.mealFold); mealEnd=mealStart+meal;
+    if (mealStart<start || mealEnd>end) fail('The unpaid meal must lie within this shift.');
+  }
+  return {index:row.index,start,end,meal,mealStart,mealEnd,paidBreak,rate:rateCents(row.rate),isOvernight,worked:end-start-meal};
+}
+function calcWage(week, enabled) {
+  const {worked,unrated,leaveUnrated,straightNumerator,leaveNumerator} = week;
+  const overtime=enabled ? Math.max(0,worked-2400) : 0;
+  const regular=worked && !unrated ? roundRatio(straightNumerator,BigInt(worked)) : null;
+  const straightCents=unrated?null:roundRatio(straightNumerator,60n);
+  const leaveCents=leaveUnrated?null:roundRatio(leaveNumerator,60n);
+  const premiumCents=unrated?null:(!overtime?0:roundRatio(straightNumerator*BigInt(overtime), BigInt(worked)*120n));
+  const gross=unrated||leaveUnrated?null:(!overtime?roundRatio(straightNumerator+leaveNumerator,60n):roundRatio((straightNumerator+leaveNumerator)*2n*BigInt(worked)+straightNumerator*BigInt(overtime),120n*BigInt(worked)));
+  return {overtime,regular,straightCents,leaveCents,premiumCents,gross};
+}
+function isBlank(row) {
+  return row.kind !== 'leave' && ![row.in,row.out,row.mealStart,row.rate,row.project].some(Boolean) && ![row.meal,row.paidBreak].some(x=>Number(x)!==0 && x != null && x!=='');
+}
+export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null}={}) {
+  if (!Array.isArray(rows) || rows.length>70) fail('Use at most 70 shifts in one card.');
+  if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
+  const firstDate=dayNumber(weekStart);
+  if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
+  const anchor = boundaryTime(firstDate*DAY+clock(weekAt),mode,zone);
+  const cfg={mode,zone}, errors=[], lines=[];
+  rows.forEach((row,index)=>{
+    if (!row || typeof row !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
+    if (isBlank(row)) return;
+    try {
+      const rowDate=dayNumber(row.date);
+      if(periodDays!==null&&(rowDate<firstDate||rowDate>=firstDate+periodDays))fail('Shift start date must be inside this card’s pay period.');
+      lines.push(normalization({...row,index},cfg));
+    } catch(e) {errors.push({index,message:e.message});}
+  });
+  const list = lines.filter(x=>!x.leave).sort((a,b)=>a.start-b.start || a.end-b.end);
+  let prior;
+  for (const item of list){
+    if (prior && prior.end>item.start) {
+      errors.push({index:prior.index,message:'Overlaps another shift.'},{index:item.index,message:'Overlaps another shift.'});
+    }
+    if (!prior || item.end>prior.end) prior=item;
+  }
+  const weekGroups=new Map();
+  function group(index){
+    if(!weekGroups.has(index)){
+      const starts=anchor+index*WEEK;
+      const wall=mode==='elapsed'?zonedCivil(starts,zone):starts;
+      weekGroups.set(index,{index,starts,startDate:isoDay(Math.floor(wall/DAY)),startClock:clockLabel(wall),worked:0,leave:0,straightNumerator:0n,leaveNumerator:0n,unrated:false,leaveUnrated:false});
+    }
+    return weekGroups.get(index);
+  }
+  for(const line of lines){
+    const w1=Math.floor((line.start-anchor)/WEEK);
+    if(line.leave){
+      const g=group(w1);g.leave+=line.leaveMinutes;
+      if(line.rate==null)g.leaveUnrated=true;else g.leaveNumerator+=BigInt(line.leaveMinutes)*BigInt(line.rate);
+      continue;
+    }
+    const w2=Math.floor((line.end-1-anchor)/WEEK);
+    if(w1!==w2 && line.meal && line.mealStart==null){
+      errors.push({index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'});
+      continue;
+    }
+    for(let w=w1;w<=w2;w++){
+      const base=anchor+w*WEEK;
+      const span=overlap(line.start,line.end,base,base+WEEK);
+      const meal=line.mealStart==null?line.meal:overlap(line.mealStart,line.mealEnd,base,base+WEEK);
+      const mins=span-meal;
+      if(!mins)continue;
+      const g=group(w);g.worked+=mins;
+      if(line.rate==null)g.unrated=true;else g.straightNumerator+=BigInt(mins)*BigInt(line.rate);
+    }
+  }
+  const weeks=[...weekGroups.values()].sort((a,b)=>a.index-b.index).map(({straightNumerator,leaveNumerator,...week})=>({...week,...calcWage({...week,straightNumerator,leaveNumerator},federalOvertime)}));
+  if(errors.length) return {valid:false,errors,lines,weeks:[],totalMinutes:null,leaveMinutes:null,grossCents:null};
+  return {valid:true,errors,lines,weeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
+}
+export function clockOut({start,targetHours,targetMinutes,mealMinutes=0}) {
+  const target=integer(targetHours,'Target hours',24)*60+integer(targetMinutes,'Target minutes',59);
+  const meal=integer(mealMinutes,'Unpaid meal minutes',1440);
+  if(target<1 || target+meal>DAY) fail('Target paid time plus unpaid meal must be 1–1,440 minutes.');
+  const result=clock(start)+target+meal;
+  return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall'};
+}

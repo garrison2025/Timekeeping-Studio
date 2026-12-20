@@ -1,0 +1,86 @@
+import t from 'node:test';
+import assert from 'node:assert/strict';
+import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding} from '../src/core/time.mjs';
+import {overtimeWorksheet, ptoProjection} from '../src/core/forms.mjs';
+import {csvFromRows} from '../src/core/export.mjs';
+const weekStart='2026-12-13';
+const run=(rows,o={})=>timecard(rows,{weekStart,...o});
+const shift=(date,from,to,rest={})=>({date,in:from,out:to,rate:'20',...rest});
+t('9h lunch, paid breaks not deducted, displayed exact',()=>{
+ const x=run([shift(weekStart,'08:00','17:00',{meal:'60',paidBreak:'15',rate:'20.01'})]);
+ assert.equal(x.totalMinutes,480);assert.equal(x.grossCents,16008);
+ assert.equal(decimalHours(495),'8.25');
+});
+t('strict malformed dates and clocks, equal times require explicit choice, overnight 8.5',()=>{
+ assert.throws(()=>clock('23:60'));assert.throws(()=>dayNumber('2026-02-29'));
+ assert.equal(addDays('2028-02-28',1),'2028-02-29');
+ assert.equal(run([shift(weekStart,'22:00','06:30')]).totalMinutes,510);
+ assert.equal(run([shift(weekStart,'08:00','08:00')]).valid,false);
+ assert.equal(run([shift(weekStart,'08:00','08:00',{overnight:true})]).totalMinutes,1440);
+ assert.equal(run([shift(weekStart,'08:00','17:00',{meal:'540'})]).totalMinutes,null);
+});
+t('overnight overlapping next-day shift flagged on both, adjacent clean',()=>{
+ const first=shift('2026-12-13','22:00','06:00');
+ assert.deepEqual(run([first,shift('2026-12-14','04:00','08:00')]).errors.map(e=>e.index),[0,1]);
+ assert.equal(run([first,shift('2026-12-14','06:00','08:00')]).totalMinutes,600);
+});
+t('45+35 hours, independent federal overtime and paid leave not worked',()=>{
+ const rows = Array.from({length:10},(_,i)=>shift(addDays(weekStart,(i<5?i:7+i-5)), '08:00',i<5?'17:00':'15:00'));
+ rows.push({date:addDays(weekStart,13),kind:'leave',leaveMinutes:480,rate:'20'});
+ const x=run(rows,{federalOvertime:true});
+ assert.equal(x.totalMinutes,4800); assert.equal(x.leaveMinutes,480);
+ assert.deepEqual(x.weeks.map(w=>[w.worked,w.overtime,w.gross]),[[2700,300,95000],[2100,0,86000]]);
+});
+t('weighted regular rate, round once per fixed week, unspecified pay not zero',()=>{
+ const rows = Array.from({length:5},(_,i)=>shift(addDays(weekStart,i),'08:00',i<4?'18:00':'13:00',{rate:i<2?'20':'30'}));
+ const x=run(rows,{federalOvertime:true}).weeks[0];assert.equal(x.regular,2556);assert.equal(x.premiumCents,6389);assert.equal(x.gross,121389);
+ assert.equal(run([shift(weekStart,'08:00','09:00',{rate:''})]).grossCents,null);
+ const c=run([shift(weekStart,'08:00','08:01',{rate:'0.01'}),shift(weekStart,'08:01','08:31',{rate:'0.01'})]);
+ assert.equal(c.grossCents,1);
+});
+t('fixed week splits night shift and attributed meal, unknown meal placement blocks',()=>{
+ const first=shift('2026-12-19','22:00','06:00');
+ assert.deepEqual(run([first]).weeks.map(w=>[w.index,w.worked]),[[0,120],[1,360]]);
+ assert.equal(run([{...first,meal:'60'}]).valid,false);
+ assert.deepEqual(run([{...first,meal:'60',mealStart:'23:30'}]).weeks.map(w=>w.worked),[90,330]);
+ assert.deepEqual(run([first],{weekAt:'02:00'}).weeks.map(w=>w.worked),[240,240]);
+});
+t('New York DST transitions, impossible times and duplicate hour explicitly handled',()=>{
+ const opts={mode:'elapsed',zone:'America/New_York',weekStart:'2026-03-07'};
+ const spring=shift('2026-03-07','22:00','06:00');
+ assert.equal(run([spring],opts).totalMinutes,420);assert.equal(run([spring],{weekStart:'2026-03-07'}).totalMinutes,480);
+ assert.equal(run([shift('2026-03-08','02:30','05:00')],opts).valid,false);
+ const fold=shift('2026-11-01','01:30','03:30');const fall={...opts,weekStart:'2026-11-01'};
+ assert.equal(run([fold],fall).valid,false);assert.equal(run([{...fold,startFold:'earlier'}],fall).totalMinutes,180);
+ assert.equal(run([{...fold,startFold:'later'}],fall).totalMinutes,120);
+ const season=run([shift('2026-03-15','00:30','02:00')],{...opts,weekStart:'2026-03-08'});
+ assert.equal(season.weeks[0].index,0);assert.equal(season.weeks[1].startClock,'01:00');
+});
+t('Clock out wall calculation, day rollover, exact minutes remain original',()=>{
+ assert.deepEqual(clockOut({start:'22:00',targetHours:'8',targetMinutes:'0',mealMinutes:'30'}),{time:'06:30',nextDay:true,minutes:1830,mode:'wall'});
+ assert.throws(()=>clockOut({start:'12:00',targetHours:'24',targetMinutes:'1'}));
+ assert.deepEqual(suggestRounding(495,6),{rounded:498,delta:3});
+});
+t('manual premium statuses are isolated and one total is rounded',()=>{
+ const rows=[{date:weekStart,hours:3,minutes:0,rate:'20.00',multiplier:10},{date:weekStart,hours:2,minutes:0,rate:'20.00',multiplier:15},{date:weekStart,hours:1,minutes:0,rate:'20.00',multiplier:20}];
+ assert.equal(overtimeWorksheet(rows).cents,16000);
+ assert.equal(overtimeWorksheet([{...rows[0],multiplier:12}]).valid,false);
+});
+t('PTO separate carryover/max, signaled shortfall, weekly alignment',()=>{
+ const in0={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:120,balance:25,used:4,max:30,carry:8,frequency:'monthly'};
+ const x=ptoProjection(in0);assert.equal(x.hundredths,1400);assert.equal(x.carryLost,1700);assert.equal(x.accrued,1000);
+ const y=ptoProjection({...in0,balance:25,carry:'',max:30,used:0});assert.equal(y.hundredths,3000);assert.equal(y.capLost,500);
+ assert.equal(ptoProjection({...in0,projectDate:in0.balanceDate,used:30}).shortfall,true);
+ assert.throws(()=>ptoProjection({...in0,frequency:'weekly',nextPayDate:'2027-02-01'}));
+ assert.equal(ptoProjection({...in0,frequency:'biweekly',annual:104,used:0,nextPayDate:'2027-01-08'}).accrued,800);
+});
+t('CSV BOM, quoted punctuation/Chinese and formula starters',()=>{
+ const csv=csvFromRows([['Bill, Inc.','中文\n姓名','  =SUM(1,1)','+2','-3','@cmd','safe "q"','42']]);
+ assert.equal(csv,'\uFEFF"Bill, Inc.","中文\n姓名","\'  =SUM(1,1)","\'+2","\'-3","\'@cmd","safe ""q""","42"\r\n');
+});
+t('a card refuses shifts dated outside its period but real overnight can spill to the following workweek',()=>{
+ const rejected=run([shift('2026-12-20','08:00','10:00')],{periodDays:7});
+ assert.equal(rejected.valid,false);assert.match(rejected.errors[0].message,/inside/);
+ const real=run([shift('2026-12-19','22:00','06:30')],{periodDays:7});
+ assert.equal(real.totalMinutes,510);assert.equal(real.weeks[1].index,1);
+});
