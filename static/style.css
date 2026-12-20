@@ -150,3 +150,23 @@
 @media (prefers-reduced-motion:reduce){
  .fold-week *, .fold-week>.quick{transition:none!important;animation:none!important}
 }
+
+/* Reserve space on the covered edge. The active leaf sits above both neighbours. */
+@media screen {
+ .fold-day b{display:inline-flex;justify-content:center;align-items:center;min-width:1.55em;min-height:1.55em;padding:.1em .32em;border-radius:2em;font-size:.68em;background:#ffffff50;font-variant-numeric:tabular-nums}
+ .chosen .fold-day b{display:none}
+ .workbench button:disabled{background:#f4e9ed;border-color:#e4d2da;color:#775d6a}
+ .workbench .sticky button:not(:disabled):hover{box-shadow:0 4px 12px #51112d17}
+ .fold-inputs .output-wrap small{font-weight:700}
+}
+@media screen and (min-width:1001px){
+ .fold-day{transition:padding-left .38s ease}
+ .fold-week>.chosen+.quick .fold-day{padding-left:clamp(34px,3.1vw,42px)}
+ .fold-week>.quick:not(.chosen) .fold-day b{font-size:clamp(.92rem,1.35vw,1.22rem)}
+ .fold-week>.quick:not(.chosen) .fold-day b{overflow-wrap:anywhere}
+ .fold-inputs label{font-size:.9rem}
+}
+@media screen and (max-width:1000px){
+ .chosen .fold-day b{display:inline-flex}
+ .fold-week>.quick{transition:grid-template-rows .42s var(--ease),transform .38s var(--ease),box-shadow .36s,padding-top .42s var(--ease)}
+}
