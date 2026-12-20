@@ -1,4 +1,5 @@
 import t from 'node:test';
+import {longShiftReviewMinutes} from '../src/workbench.mjs';
 import assert from 'node:assert/strict';
 import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel, NonexistentWeekAnchorError} from '../src/core/time.mjs';
 import {overtimeWorksheet, ptoProjection,ptoOpeningBalance} from '../src/core/forms.mjs';
@@ -324,4 +325,21 @@ t('date and explicit fold order disambiguate reversed or equal wall-clock punche
  const wall=run([shift(day,'01:45','01:15',forward)],{...opts,mode:'wall'});
  assert.equal(wall.totalMinutes,1410);assert.equal(wall.lines[0].isOvernight,true);
  assert.equal(run([shift(day,'01:30','01:30',forward)],{...opts,mode:'wall'}).valid,false);
+});
+
+t('long shift cue uses a strict 16-hour In-to-Out threshold in the selected time basis',()=>{
+ const date='2026-11-01', opts={weekStart:date,zone:'America/New_York',periodDays:7};
+ const measure=(row,mode='wall')=>timecard([{date,in:'00:00',out:'16:00',...row}],{...opts,mode});
+ const check=(result,worked,warning)=>{
+  assert.equal(result.valid,true);assert.equal(result.totalMinutes,worked);
+  assert.equal(longShiftReviewMinutes(result.lines[0],result.valid),warning);
+ };
+ check(measure({}),960,null);
+ check(measure({out:'16:01'}),961,961);
+ check(measure({},'elapsed'),1020,1020);
+ check(measure({out:'17:00',meal:'60'}),960,1020);
+ check(measure({kind:'leave',leaveMinutes:'1000'}),0,null);
+ const invalid=measure({out:''});assert.equal(invalid.valid,false);
+ assert.equal(longShiftReviewMinutes(measure({out:'16:01'}).lines[0],invalid.valid),null);
+ assert.equal(longShiftReviewMinutes(undefined,true),null);
 });

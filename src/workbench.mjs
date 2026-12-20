@@ -150,6 +150,12 @@ function createPrint(c,result){
     '</section>'+(c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
+// Review the In-to-Out span (before meals) in the selected time basis.
+export function longShiftReviewMinutes(entry,valid){
+  if(!valid||!entry||entry.leave)return null;
+  const span=entry.end-entry.start;
+  return span>16*60?span:null;
+}
 const monthDay=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 
 // Reveal a closed weekday before focusing a field, which is otherwise inert.
@@ -288,11 +294,18 @@ export function startWorkbench(bi){
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
-    const mm=new Map(result.lines.map(x=>[x.index,x]));
+    const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[];
     state.rows.forEach((r,i)=>{
       const entry=mm.get(i),err=failedShift(i),group=id('shift-'+i);
+      const span=longShiftReviewMinutes(entry,result.valid), reviewId='shift-review-'+i;
+      const day=group.querySelector('.fold-day');
+      if(span!==null)shiftReviews.push('<li id="'+reviewId+'">'+esc('Review shift '+(i+1)+' ('+r.date+'): '+hhmm(span)+' before unpaid meals.')+'</li>');
       group.classList.toggle('invalid',!!err);
-      group.querySelectorAll('input').forEach(el=>{if(err)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');});
+      group.querySelectorAll('input').forEach(el=>{
+        if(err)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');
+        el.setAttribute('aria-describedby','problem-'+i+(span!==null?' '+reviewId:''));
+      });
+      if(day){if(span!==null)day.setAttribute('aria-describedby',reviewId);else day.removeAttribute('aria-describedby');}
       id('problem-'+i).textContent=err||'';
       const badge=group.querySelector('.fold-day b');
       if(badge){
@@ -332,6 +345,8 @@ export function startWorkbench(bi){
       required.map(index=>tile('Week '+(index+1)+' · '+addDays(state.start,index*7),descr(result.weeks.find(x=>x.index===index)))).join('')+
       result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
+      (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours</strong><p>'+
+        (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
       simulation;
