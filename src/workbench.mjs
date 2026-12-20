@@ -1,6 +1,7 @@
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
+import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
 const read = s=>id(s).value;
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -240,7 +241,7 @@ export function startWorkbench(bi){
       simulation;
     }
     const ok=result.valid&&result.lines.length>0;
-    ['print','csv','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
+    ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
   async function save(){
     if(busy||!dirty) return;
@@ -364,6 +365,7 @@ export function startWorkbench(bi){
   window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY){try{if((store.read().find(r=>r.id===state.id)?.rev??0)!==state.rev&&!busy)status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');}catch(error){status(error.message);}}});
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
+  id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){exportMsg('Excel export did not start: '+e.message);}});
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});

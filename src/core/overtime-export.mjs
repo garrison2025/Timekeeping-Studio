@@ -12,8 +12,13 @@ const lines=(rows,work)=>work.lines.map(({index,mins,cents})=>{
   const r=rows[index];return {date:r.date,description:description(r.description),mins,cents,rate:rateCents(r.rate),multiplier:Number(r.multiplier)/10};
 });
 
-export function overtimeCsv(rows,work){
+export function overtimeCsv(rows,work,hidePay=false){
   if(!canExportOvertime(work))throw new RangeError('A valid manual worksheet is required.');
+  if(hidePay)return csvFromRows([
+    ['Date','Description','Worked minutes'],
+    ...work.lines.map(({index,mins})=>[rows[index].date,csvDescription(description(rows[index].description)),mins]),
+    ['','Total worked',work.minutes],['','Supervisor signature','']
+  ]);
   return csvFromRows([
     ['Date','Description','Worked minutes','Hourly rate USD','Manual multiplier','Line estimate USD'],
     ...lines(rows,work).map(line=>[line.date,csvDescription(line.description),line.mins,moneyCell(line.rate),line.multiplier,moneyCell(line.cents)]),
@@ -22,8 +27,11 @@ export function overtimeCsv(rows,work){
   ]);
 }
 
-export function overtimePrint(rows,work){
+export function overtimePrint(rows,work,hidePay=false){
   if(!canExportOvertime(work))return '<h1>Worksheet not ready to print</h1><p>Complete at least one valid pay line and correct any flagged entries.</p>';
+  if(hidePay)return '<h1>Time-only worksheet</h1><table><thead><tr><th>Date</th><th>Description</th><th>Worked</th></tr></thead><tbody>'+
+    work.lines.map(({index,mins})=>'<tr><td>'+esc(rows[index].date)+'</td><td>'+esc(description(rows[index].description))+'</td><td>'+hhmm(mins)+'</td></tr>').join('')+
+    '</tbody></table><section class="print-totals"><h2>Total worked: '+hhmm(work.minutes)+'</h2><p>Supervisor signature ________________________</p></section>';
   const header=['Date','Description','Worked','Hourly rate','Multiplier','Line estimate'];
   const body=lines(rows,work).map(line=>[line.date,line.description,hhmm(line.mins),money(line.rate),line.multiplier+'×',money(line.cents)]);
   return '<h1>Manual overtime worksheet</h1><p>'+esc(estimateNote)+'</p><table><thead><tr>'+

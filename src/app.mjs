@@ -3,14 +3,25 @@ import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint} from './core/overtime-export.mjs';
+import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function startOvertime(){
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
+  const hide=id('ot-hide-pay'), excel=id('ot-xlsx');
+  hide.addEventListener('change',calc);
+  excel.addEventListener('click',()=>{
+    if(!canExportOvertime(work))return;
+    try{
+      const projection=manualReport(rows,work,!hide.checked);
+      saveDownload(overtimeXlsx(projection),hide.checked?'overtime-worksheet-filled-time-only.xlsx':'overtime-worksheet-filled.xlsx',xlsxMime);
+      notice.textContent='Excel download started. Check Downloads.';
+    }catch{notice.textContent='The Excel download could not start.';}
+  });
   let work;
-  const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work);};
+  const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work,hide.checked);};
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
@@ -24,7 +35,7 @@ function startOvertime(){
   function calc(){
     work=overtimeWorksheet(rows);
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
-    csv.disabled=print.disabled=!canExportOvertime(work);
+    excel.disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
     notice.textContent='';
     rows.forEach((_,i)=>{
@@ -39,7 +50,7 @@ function startOvertime(){
   csv.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
     try{
-      saveDownload(overtimeCsv(rows,work),'manual-overtime-estimate.csv','text/csv;charset=utf-8');
+      saveDownload(overtimeCsv(rows,work,hide.checked),hide.checked?'manual-time-only.csv':'manual-overtime-estimate.csv','text/csv;charset=utf-8');
       notice.textContent='CSV download started. Check Downloads.';
     }catch{notice.textContent='The CSV download could not start.';}
   });
