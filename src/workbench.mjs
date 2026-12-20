@@ -109,6 +109,21 @@ function coverageWarning(result){
     'This card does not cover the full workweeks beginning ';
   return 'Partial workweek coverage. '+context+dates+'. Only recorded shifts are included. Other hours are unknown; review the full workweek records before relying on the overtime estimate.';
 }
+export function renderBiweeklyPayBreakdown(card,result){
+  if(card.mode!=='biweekly'||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
+  if(result.weeks.some(w=>![w.straightCents,w.premiumCents,w.leaveCents,w.gross].every(Number.isSafeInteger)))return '';
+  return '<details id="biweekly-pay-breakdown"><summary>How this gross estimate was calculated</summary><ul>'+
+    result.weeks.map(w=>{
+      const partial=weekHasPartialCoverage(result,w.index)?' · partial, recorded shifts only':'';
+      const mismatch=w.straightCents+w.premiumCents+w.leaveCents!==w.gross;
+      return '<li><strong>'+esc('Workweek starting '+w.startDate+' '+w.startClock+partial)+'</strong><dl>'+
+        '<dt>Base wages</dt><dd>'+esc(money(w.straightCents))+'</dd>'+
+        '<dt>Overtime premium</dt><dd>'+esc(card.federalOvertime?money(w.premiumCents):'Not estimated')+'</dd>'+
+        '<dt>Other paid time</dt><dd>'+esc(money(w.leaveCents))+'</dd>'+
+        '<dt>Week gross estimate</dt><dd>'+esc(money(w.gross))+'</dd></dl>'+
+        (mismatch?'<p>Gross is rounded once from the unrounded amounts, so the displayed amounts may not add to the gross.</p>':'')+'</li>';
+    }).join('')+'</ul></details>';
+}
 function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
@@ -365,7 +380,7 @@ export function startWorkbench(bi){
         (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
-      simulation;
+      simulation+renderBiweeklyPayBreakdown(state,result);
     }
     const ok=result.valid&&result.lines.length>0;
     menu.classList.toggle('ready',!!ok);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
+import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -66,6 +67,12 @@ try{
   await assertBiweeklyDetachedKeyboard(await tab(previewCtx));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:previewCtx});
+ }
+ const {browserContextId:payBreakdownCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  await assertBiweeklyPaidBreakdown(await tab(payBreakdownCtx));
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:payBreakdownCtx});
  }
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});

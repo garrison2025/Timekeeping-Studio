@@ -296,3 +296,5 @@
 
 #independent-week-preview fieldset{min-inline-size:0;margin-inline:0}
 #independent-week-preview select[aria-invalid=true]{border:2px solid var(--bad)}
+
+@media print{#biweekly-pay-breakdown{display:none!important}}
