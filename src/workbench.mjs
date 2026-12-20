@@ -152,6 +152,12 @@ function createPrint(c,result){
 }
 const monthDay=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 
+// Reveal a closed weekday before focusing a field, which is otherwise inert.
+function focusShiftInput(input){
+  input.closest('.fold-inputs[inert]')?.parentElement.querySelector('.fold-day')?.click();
+  input.focus();
+}
+
 // Enhance only complete, consecutive sets of seven. Split, moved or extra
 // shifts always keep their original row number and native input elements.
 function foldWeek(area,card,openDays){
@@ -172,11 +178,15 @@ function foldWeek(area,card,openDays){
       deck.before(title);
     }
     const select=j=>{
+      const activePanel=document.activeElement?.closest('.fold-inputs');
+      if(activePanel?.parentElement.parentElement===deck&&activePanel.parentElement!==deck.children[j])
+        deck.children[j].querySelector('.fold-day').focus({preventScroll:true});
       openDays[slot]=j;
       Array.from(deck.children).forEach((item,k)=>{
         const on=k===j;
         item.classList.toggle('chosen',on);
         item.querySelector('.fold-day').setAttribute('aria-expanded',String(on));
+        item.querySelector('.fold-inputs').toggleAttribute('inert',!on);
         item.querySelectorAll('input').forEach(input=>input.tabIndex=on?0:-1);
       });
     };
@@ -388,9 +398,9 @@ export function startWorkbench(bi){
     const same=nextKey?id('shift-'+index)?.querySelector('[data-key="'+nextKey+'"]'):null;
     if(same){e.preventDefault();same.focus();return;}
     if(!e.shiftKey&&['meal','leaveMinutes'].includes(k)){
-      const next=id('shift-'+(index+1))?.querySelector('input');if(next){e.preventDefault();next.focus();}
+      const next=id('shift-'+(index+1))?.querySelector('input');if(next){e.preventDefault();focusShiftInput(next);}
     } else if(e.shiftKey&&['in','leaveMinutes'].includes(k)){
-      const prior=id('shift-'+(index-1))?.querySelector('input[data-key=meal],input[data-key=leaveMinutes]');if(prior){e.preventDefault();prior.focus();}
+      const prior=id('shift-'+(index-1))?.querySelector('input[data-key=meal],input[data-key=leaveMinutes]');if(prior){e.preventDefault();focusShiftInput(prior);}
     }
   });
   id('add-shift').addEventListener('click',()=>{

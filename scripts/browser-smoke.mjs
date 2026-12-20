@@ -77,6 +77,45 @@ try{
   assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true,'fold width '+width);
   assert.equal(await main.js('[...document.querySelectorAll(".fold-day,#shift-0 input")].every(el=>{el.scrollIntoView({block:"center",behavior:"instant"});const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))})'),true,'fold targets '+width);
  }
+ // The Fold's closed controls must be absent from assistive navigation without
+ // breaking native buttons or the existing sequential shift-editing shortcut.
+ await main.cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ assert.equal(await main.js('matchMedia("(prefers-reduced-motion: reduce)").matches && ["#shift-0","#entry-0"].every(s=>getComputedStyle(document.querySelector(s)).transitionDuration==="0s")'),true);
+ const focusKey=async(key,code)=>{
+  for(const type of ['keyDown','keyUp'])
+   await main.cmd('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
+ };
+ const names=await main.js('[0,1].map(i=>document.querySelector("#shift-"+i+" [data-key=in]").getAttribute("aria-label"))');
+ async function foldAccess(visible,hidden){
+  const {nodes}=await main.cmd('Accessibility.getFullAXTree');
+  const exposed=new Set(nodes.filter(n=>!n.ignored).map(n=>n.name?.value));
+  assert.equal(exposed.has(visible),true,'selected weekday field is accessible');
+  assert.equal(exposed.has(hidden),false,'collapsed weekday field is absent from the accessibility tree');
+ }
+ const focused=(row,key)=>main.js('document.activeElement.closest(".quick")?.id==='+JSON.stringify('shift-'+row)+' && document.activeElement.dataset.key==='+JSON.stringify(key));
+ await foldAccess(names[0],names[1]);
+ await main.js('document.querySelector("#shift-0 .fold-day").focus()');
+ await focusKey('ArrowRight',39);
+ assert.equal(await main.js('document.activeElement===document.querySelector("#shift-1 .fold-day") && document.querySelector("#shift-1 .fold-day").ariaExpanded==="true" && document.querySelectorAll(".fold-inputs[inert]").length===6'),true);
+ await foldAccess(names[1],names[0]);
+ await main.tabKey();
+ assert.equal(await focused(1,'in'),true);
+ await focusKey('Escape',27);
+ assert.equal(await focused(1,'in'),true);
+ assert.equal(await main.js('!document.activeElement.closest("[inert]")'),true);
+ await main.cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+ await main.cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+ assert.equal(await focused(0,'meal'),true);
+ await main.tabKey();
+ assert.equal(await focused(1,'in'),true);
+ await main.js('document.querySelector("#shift-3 .fold-day").click()');
+ assert.equal(await main.js('document.activeElement===document.querySelector("#shift-3 .fold-day") && document.querySelector("#entry-1").inert && !document.activeElement.closest("[inert]")'),true);
+ await main.js('document.querySelector("#shift-2 .fold-day").focus()');
+ await focusKey('Enter',13);
+ assert.equal(await main.js('document.activeElement===document.querySelector("#shift-2 .fold-day") && document.querySelector("#shift-2 .fold-day").ariaExpanded==="true" && document.querySelectorAll(".fold-inputs[inert]").length===6'),true);
+ assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("#save-state").textContent.includes("nothing sent")'),true);
+ await main.click('#shift-0 .fold-day');
+ await main.cmd('Emulation.setEmulatedMedia',{features:[]});
  await main.js('window.scrollTo(0,0)');
  const {browserContextId:cycleContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const cycle=await tab(cycleContext);await cycle.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
@@ -585,6 +624,18 @@ try{
  await restoreTarget.click('dialog button[value=confirm]');
  await restoreTarget.until('document.querySelector("#library-message").textContent.includes("2 added")','reviewed cards actually restored');
  assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),JSON.stringify(addition));
+ await restoreTarget.go('/?id=restore-demo-new-card','#shift-0 .fold-day');
+ await restoreTarget.click('#shift-1 .fold-day');
+ const restoredIn=addition.records[1].rows[0].in;
+ assert.ok(restoredIn);
+ assert.deepEqual(await restoreTarget.js('[document.querySelector("#entry-0").inert,document.querySelector("#shift-0 [data-key=in]").value]'),[true,restoredIn]);
+ await restoreTarget.js('document.querySelector("#shift-0 .fold-day").focus()');
+ await restoreTarget.cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+ await restoreTarget.cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+ await restoreTarget.tabKey();
+ assert.deepEqual(await restoreTarget.js('[document.activeElement.closest(".quick").id,document.activeElement.dataset.key,document.activeElement.value,document.querySelector("#entry-0").inert]'),['shift-0','in',restoredIn,false]);
+ assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),JSON.stringify(addition));
+ await restoreTarget.go('/my-timesheets/','#restore-file');
  await selectFile(rescueFile,restoreTarget);await restoreTarget.click('#restore-button');
  await restoreTarget.until('document.querySelector("dialog").open','editable rescue file can be reviewed');
  assert.match(await restoreTarget.text('#confirm-text'),/New cards to add: 1.*Existing cards to overwrite: 0/);
