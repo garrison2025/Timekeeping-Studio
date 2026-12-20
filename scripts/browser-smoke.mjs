@@ -747,6 +747,21 @@ try{
  await library.click('[data-delete]');await library.until('document.querySelector("dialog").open','delete confirmation');
  await library.click('dialog button[value=cancel]');assert.equal(await library.js('document.querySelectorAll("#record-list article").length'),2);
  await library.click('[data-delete]');await library.click('dialog button[value=confirm]');await library.until('document.querySelectorAll("#record-list article").length===1','approved local synthetic delete');
+ // A conflicting tab can keep editing independently without a download/import round trip.
+ const savedBeforeFork=await concurrent.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0]');
+ assert.equal(await concurrent.js('!document.querySelector("#save-separate").hidden'),true);
+ await concurrent.click('#save-separate');
+ await concurrent.until('document.querySelector("#export-msg").textContent.includes("Separate card saved")','preserve conflicted edits');
+ const forkId=await concurrent.js('new URL(location.href).searchParams.get("id")');
+ assert.notEqual(forkId,savedBeforeFork.id);
+ await concurrent.fill('#employee','Editing the copy');
+ await concurrent.until('document.querySelector("#save-state").textContent.includes("revision 2")','autosave new identity');
+ const afterFork=await concurrent.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records');
+ assert.equal(afterFork.length,2);
+ assert.deepEqual(afterFork.find(x=>x.id===savedBeforeFork.id),savedBeforeFork);
+ assert.equal(afterFork.find(x=>x.id===forkId).employee,'Editing the copy');
+ await concurrent.go('/?id='+forkId,'#shift-0 input');
+ assert.equal(await concurrent.js('document.querySelector("#employee").value'),'Editing the copy');
  const {browserContextId:otContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:otContext,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const ot=await tab(otContext);await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});

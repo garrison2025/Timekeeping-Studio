@@ -88,7 +88,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     if(!locks?.request)throw new Error('Safe multi-tab saving is unavailable in this browser. You can still calculate and export, but local saving is disabled.');
     return locks.request(STORAGE_KEY,{mode:'exclusive'},action);
   };
-  const editorConflict=()=>new Error('This timesheet changed in another tab. This tab has not overwritten it. Keep a copy, then reload the saved card.');
+  const editorConflict=()=>Object.assign(new Error('This timesheet changed in another tab. This tab has not overwritten it. Save your edits as a separate card or download a private backup.'),{code:'CARD_CONFLICT'});
   const writeCard=(card,expectedRevision,expectedSnapshot=null)=>exclusive(()=>{
     const r=read(), prior=r.find(x=>x.id===card.id);
     if((prior?.rev??0)!==expectedRevision||(expectedSnapshot!==null&&JSON.stringify(prior)!==expectedSnapshot))
@@ -107,10 +107,12 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
       // A restored backup may reuse the same ID, revision and timestamp.
       return writeCard(card,card.rev,loaded===null?null:JSON.stringify(loaded));
     },
-    async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false){
+    async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false,reviewedSource=null){
+      // A restore may replace the source with the same ID, revision and timestamp.
+      const snapshot=reviewedSource===null?null:JSON.stringify(safeCard(reviewedSource));
       return exclusive(()=>{
         const cards=read(), source=cards.find(x=>x.id===sourceId);
-        if(!source||source.rev!==sourceRevision)throw new Error('The source card changed. Review the copy again.');
+        if(!source||source.rev!==sourceRevision||(snapshot!==null&&snapshot!==JSON.stringify(source)))throw new Error('The source card changed. Review the copy again.');
         const {candidate,shifts}=copyPlan(source,targetId,withUniformRate);
         if(!shifts.length)throw new Error('No complete worked shifts are available to copy.');
         if(cards.some(x=>x.id===targetId||(x.mode===candidate.mode&&x.start===candidate.start)))throw new Error('A card already exists for the target period. It was not changed.');
