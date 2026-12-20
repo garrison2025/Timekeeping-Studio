@@ -174,8 +174,41 @@ try{
  await overlap.js('document.querySelector("#advanced-shifts").open=true');
  await overlap.fill('#advanced-shifts [data-row="7"][data-key=date]',await overlap.js('document.querySelector("#period-start").value'));
  await overlap.fill('#shift-7 [data-key=in]','09:30');await overlap.fill('#shift-7 [data-key=out]','10:00');
- assert.match(await overlap.text('#problem-7'),/Overlaps another shift/);
+ assert.match(await overlap.text('#problem-7'),/Overlaps shift 1 by 30 minutes \(wall clock\)/);
  assert.equal(await overlap.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
+ const {browserContextId:t10Context}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const t10=await tab(t10Context);await t10.go('/','#shift-0 input');
+ await t10.fill('#period-start','2026-12-14');
+ await t10.fill('#shift-0 [data-key=in]','09:00');await t10.fill('#shift-0 [data-key=out]','12:00');
+ await t10.click('#advanced-shifts > summary');
+ await t10.fill('#advanced-shifts [data-row="1"][data-key=date]','2026-12-14');
+ await t10.fill('#shift-1 [data-key=in]','11:55');await t10.fill('#shift-1 [data-key=out]','14:00');
+ assert.equal(await t10.text('#problem-0'),'Overlaps shift 2 by 5 minutes (wall clock).');
+ assert.equal(await t10.text('#problem-1'),'Overlaps shift 1 by 5 minutes (wall clock).');
+ assert.doesNotMatch(await t10.text('#totals'),/Worked total/);
+ assert.equal(await t10.js('["0","1"].every(i=>{const field=document.querySelector("#shift-"+i+" [data-key=in]");return field.getAttribute("aria-invalid")==="true"&&field.getAttribute("aria-describedby")==="problem-"+i;}) && document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
+ await t10.fill('#shift-1 [data-key=in]','12:00');
+ assert.match(await t10.text('#totals'),/Worked total5:00.*5\.00/);
+ assert.equal(await t10.js('!document.querySelector("#csv").disabled&&!document.querySelector("#print").disabled&&!document.querySelector("#shift-0 [data-key=in]").hasAttribute("aria-invalid")'),true);
+ assert.equal(await t10.text('#problem-1'),'');
+ await cdp('Target.disposeBrowserContext',{browserContextId:t10Context});
+ const {browserContextId:t10ElapsedContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const t10Elapsed=await tab(t10ElapsedContext);await t10Elapsed.go('/','#shift-0 input');
+ await t10Elapsed.fill('#period-start','2026-11-01');
+ await t10Elapsed.click('.settings > summary');await t10Elapsed.fill('#time-mode','elapsed');
+ await t10Elapsed.click('#advanced-shifts > summary');await t10Elapsed.fill('#advanced-shifts [data-row="1"][data-key=date]','2026-11-01');
+ await t10Elapsed.fill('#shift-0 [data-key=in]','00:45');await t10Elapsed.fill('#shift-0 [data-key=out]','01:55');
+ await t10Elapsed.fill('#shift-1 [data-key=in]','01:50');await t10Elapsed.fill('#shift-1 [data-key=out]','02:10');
+ await t10Elapsed.fill('#advanced-shifts [data-row="0"][data-key=endFold]','earlier');
+ await t10Elapsed.fill('#advanced-shifts [data-row="1"][data-key=startFold]','earlier');
+ assert.equal(await t10Elapsed.text('#problem-0'),'Overlaps shift 2 by 5 minutes (elapsed time).');
+ assert.equal(await t10Elapsed.text('#problem-1'),'Overlaps shift 1 by 5 minutes (elapsed time).');
+ await t10Elapsed.fill('#advanced-shifts [data-row="1"][data-key=startFold]','later');
+ assert.equal(await t10Elapsed.text('#problem-0'),'');
+ assert.equal(await t10Elapsed.text('#problem-1'),'');
+ assert.match(await t10Elapsed.text('#totals'),/Worked total1:30.*1\.50/);
+ assert.equal(await t10Elapsed.js('!document.querySelector("#csv").disabled && !document.querySelector("#print").disabled'),true);
+ await cdp('Target.disposeBrowserContext',{browserContextId:t10ElapsedContext});
  await main.cmd('Page.bringToFront');await main.click('.sub:has(.names) > summary');await main.fill('#employee','=4+4 中文');
  await main.until('document.querySelector("#save-state").textContent.includes("revision 1")','automatic save');
  await main.click('.options > summary');await main.click('#hide-rate');
@@ -689,7 +722,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, mode-specific overlap messages and correction, partial workweek export warnings, nonexistent elapsed punch save protection, manual overtime CSV/PDF and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

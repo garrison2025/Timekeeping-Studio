@@ -186,7 +186,10 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   let prior;
   for (const item of list){
     if (prior && prior.end>item.start) {
-      errors.push({index:prior.index,message:'Overlaps another shift.'},{index:item.index,message:'Overlaps another shift.'});
+      const minutes=overlap(prior.start,prior.end,item.start,item.end);
+      const unit=mode==='elapsed'?'elapsed time':'wall clock';
+      const withShift=other=>'Overlaps shift '+(other.index+1)+' by '+minutes+' '+(minutes===1?'minute':'minutes')+' ('+unit+').';
+      errors.push({index:prior.index,message:withShift(item)},{index:item.index,message:withShift(prior)});
     }
     if (!prior || item.end>prior.end) prior=item;
   }

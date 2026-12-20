@@ -24,6 +24,37 @@ t('overnight overlapping next-day shift flagged on both, adjacent clean',()=>{
  assert.deepEqual(run([first,shift('2026-12-14','04:00','08:00')]).errors.map(e=>e.index),[0,1]);
  assert.equal(run([first,shift('2026-12-14','06:00','08:00')]).totalMinutes,600);
 });
+t('T10 reports exact positive overlap and counterpart without changing invalid totals',()=>{
+ const date='2026-12-14', first=shift(date,'09:00','12:00');
+ const collision=run([first,shift(date,'11:55','14:00')],{weekStart:date,periodDays:7});
+ assert.deepEqual([collision.valid,collision.totalMinutes,collision.grossCents],[false,null,null]);
+ assert.deepEqual(collision.errors,[
+  {index:0,message:'Overlaps shift 2 by 5 minutes (wall clock).'},
+  {index:1,message:'Overlaps shift 1 by 5 minutes (wall clock).'}
+ ]);
+ const nested=run([first,shift(date,'11:55','11:58')],{weekStart:date,periodDays:7});
+ assert.match(nested.errors[0].message,/by 3 minutes/);
+ const one=run([first,shift(date,'11:59','14:00')],{weekStart:date,periodDays:7});
+ assert.match(one.errors[0].message,/by 1 minute \(wall clock\)/);
+ const contiguous=run([first,shift(date,'12:00','14:00')],{weekStart:date,periodDays:7});
+ assert.deepEqual([contiguous.valid,contiguous.totalMinutes,contiguous.errors],[true,300,[]]);
+});
+t('overlap duration follows elapsed versus wall time across DST and does not invent an overlap from an invalid clock',()=>{
+ const date='2026-03-08';
+ const rows=[shift(date,'01:30','03:10'),shift(date,'01:55','03:30')];
+ const elapsed={weekStart:date,periodDays:7,mode:'elapsed',zone:'America/New_York'};
+ assert.match(run(rows,elapsed).errors[0].message,/by 15 minutes \(elapsed time\)/);
+ assert.match(run(rows,{...elapsed,mode:'wall'}).errors[0].message,/by 75 minutes \(wall clock\)/);
+ const impossible=run([rows[0],shift(date,'02:15','03:30')],elapsed);
+ assert.ok(impossible.errors.some(e=>e.message.includes('does not exist')));
+ assert.ok(impossible.errors.every(e=>!e.message.startsWith('Overlaps')));
+ const fall='2026-11-01', earlier=shift(fall,'00:45','01:55',{endFold:'earlier'});
+ const second=shift(fall,'01:50','02:10',{startFold:'earlier'});
+ const repeated=run([earlier,second],{...elapsed,weekStart:fall});
+ assert.match(repeated.errors[1].message,/by 5 minutes \(elapsed time\)/);
+ const separate=run([earlier,{...second,startFold:'later'}],{...elapsed,weekStart:fall});
+ assert.deepEqual([separate.valid,separate.totalMinutes,separate.errors],[true,90,[]]);
+});
 t('45+35 hours, independent federal overtime and paid leave not worked',()=>{
  const rows = Array.from({length:10},(_,i)=>shift(addDays(weekStart,(i<5?i:7+i-5)), '08:00',i<5?'17:00':'15:00'));
  rows.push({date:addDays(weekStart,13),kind:'leave',leaveMinutes:480,rate:'20'});
