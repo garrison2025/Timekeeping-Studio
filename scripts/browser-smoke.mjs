@@ -179,13 +179,14 @@ try{
  await saved.click('#backup');
  const backupPath=await capturedDownload(/^timekeeping-backup\.json$/);const backup=await readFile(backupPath,'utf8');
  assert.equal(JSON.parse(backup).records[0].employee,'=4+4 中文');
- const selectFile=async path=>{
-  const {root}=await saved.cmd('DOM.getDocument');
-  const {nodeId}=await saved.cmd('DOM.querySelector',{nodeId:root.nodeId,selector:'#restore-file'});
-  await saved.cmd('DOM.setFileInputFiles',{nodeId,files:[path]});
+ const selectFile=async (path,destination=saved)=>{
+  const {root}=await destination.cmd('DOM.getDocument');
+  const {nodeId}=await destination.cmd('DOM.querySelector',{nodeId:root.nodeId,selector:'#restore-file'});
+  await destination.cmd('DOM.setFileInputFiles',{nodeId,files:[path]});
  };
  await selectFile(backupPath);await saved.click('#restore-button');
  await saved.until('document.querySelector("dialog").open','restore confirmation');
+ assert.equal(await saved.text('#confirm-text'),'New cards to add: 0. Already present: 1. Conflicting cards left unchanged: 0. Existing cards to overwrite: 0.');
  await saved.click('dialog button[value=confirm]');
  await saved.until('document.querySelector("#library-message").textContent.includes("1 already present")','idempotent restore');
  const corrupted=join(temp,'broken.json');await writeFile(corrupted,'{ "format": ');
@@ -194,7 +195,36 @@ try{
  assert.equal(await saved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].employee'),'=4+4 中文');
  await main.go('/'+link,'#shift-0 input');
  const concurrent=await tab(ctx);await concurrent.go('/'+link,'#shift-0 input');
- await main.fill('#employee','Locally saved first');await main.until('document.querySelector("#save-state").textContent.includes("revision 3")','new main revision');
+ const addition=JSON.parse(backup);addition.records.push({...addition.records[0],id:'restore-demo-new-card',employee:'Only in synthetic backup'});
+ const mixedBackup=join(temp,'mixed-restore.json');await writeFile(mixedBackup,JSON.stringify(addition));
+ const savedBytes=await saved.js('localStorage.getItem("timekeeping-studio:v1")');
+ await saved.cmd('Page.bringToFront');await selectFile(mixedBackup);await saved.click('#restore-button');
+ await saved.until('document.querySelector("dialog").open','mixed restore preview');
+ assert.equal(await saved.text('#confirm-text'),'New cards to add: 1. Already present: 1. Conflicting cards left unchanged: 0. Existing cards to overwrite: 0.');
+ await saved.click('dialog button[value=cancel]');
+ assert.equal(await saved.js('localStorage.getItem("timekeeping-studio:v1")'),savedBytes);
+ await saved.click('#restore-button');
+ await saved.until('document.querySelector("dialog").open','restore review remains open after second click');
+ await main.cmd('Page.bringToFront');await main.fill('#employee','Locally saved first');await main.until('document.querySelector("#save-state").textContent.includes("revision 3")','new main revision');
+ const updatedBytes=await main.js('localStorage.getItem("timekeeping-studio:v1")');
+ await saved.cmd('Page.bringToFront');await saved.click('dialog button[value=confirm]');
+ await saved.until('document.querySelector("#library-message").textContent.includes("matching saved card changed")','stale restore safely rejected');
+ assert.equal(await saved.js('localStorage.getItem("timekeeping-studio:v1")'),updatedBytes);
+ await saved.click('#restore-button');
+ await saved.until('document.querySelector("dialog").open','re-review recalculates conflict count');
+ assert.equal(await saved.text('#confirm-text'),'New cards to add: 1. Already present: 0. Conflicting cards left unchanged: 1. Existing cards to overwrite: 0.');
+ await saved.click('dialog button[value=cancel]');
+ const {browserContextId:restoreContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const restoreTarget=await tab(restoreContext);await restoreTarget.go('/my-timesheets/','#restore-file');
+ await selectFile(mixedBackup,restoreTarget);await restoreTarget.click('#restore-button');
+ await restoreTarget.until('document.querySelector("dialog").open','clean profile restore review');
+ assert.equal(await restoreTarget.text('#confirm-text'),'New cards to add: 2. Already present: 0. Conflicting cards left unchanged: 0. Existing cards to overwrite: 0.');
+ assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),null);
+ await restoreTarget.click('dialog button[value=confirm]');
+ await restoreTarget.until('document.querySelector("#library-message").textContent.includes("2 added")','reviewed cards actually restored');
+ assert.equal(await restoreTarget.js('localStorage.getItem("timekeeping-studio:v1")'),JSON.stringify(addition));
+ await cdp('Target.disposeBrowserContext',{browserContextId:restoreContext});
+ await concurrent.cmd('Page.bringToFront');
  await concurrent.fill('#employee','Other tab unsaved');
  await concurrent.until('document.querySelector("#save-state").textContent.includes("has not overwritten")','same record concurrent protection');
  assert.equal(await main.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].employee'),'Locally saved first');
@@ -300,7 +330,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

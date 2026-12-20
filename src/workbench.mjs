@@ -376,20 +376,28 @@ export function startSaved(){
     }catch(e){notify(e.message);}
   });
   id('backup').addEventListener('click',()=>{try{saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
-  id('restore-file').addEventListener('change',()=>{
-    chosen=id('restore-file').files?.[0]||null;id('restore-button').disabled=!chosen;
+  const restoreButton=id('restore-button'), restoreFile=id('restore-file');
+  restoreFile.addEventListener('change',()=>{
+    chosen=restoreFile.files?.[0]||null;restoreButton.disabled=!chosen;
   });
-  id('restore-button').addEventListener('click',async()=>{
+  restoreButton.addEventListener('click',async()=>{
+    const file=chosen;
+    if(!file)return;
+    restoreButton.disabled=true;
     try{
-      if(!chosen)return;
-      if(chosen.size>2*1024*1024)throw new Error('The JSON backup exceeds 2 MiB. Existing cards were not changed.');
-      const incoming=await chosen.text();const count=store.inspectBackup(incoming).length;
-      dialog('Restore items from this backup?',count+' valid card(s) found. Only missing cards are added; existing cards are preserved.',async()=>{
-        const x=await store.restore(incoming);
+      if(file.size>2*1024*1024)throw new Error('The JSON backup exceeds 2 MiB. Existing cards were not changed.');
+      const incoming=await file.text();
+      if(file!==chosen)return;
+      const review=store.previewRestore(incoming);
+      const details='New cards to add: '+review.added+'. Already present: '+review.duplicates+
+        '. Conflicting cards left unchanged: '+review.conflicts+'. Existing cards to overwrite: 0.';
+      dialog('Restore items from this backup?',details,async()=>{
+        const x=await store.restore(review);
         notify('Restore complete: '+x.added+' added, '+x.duplicates+' already present, '+x.conflicts+' differing copies left unchanged.');
-        id('restore-file').value='';chosen=null;id('restore-button').disabled=true;
+        if(file===chosen){restoreFile.value='';chosen=null;restoreButton.disabled=true;}
       });
-    }catch(e){notify(e.message);}
+    }catch(e){if(file===chosen)notify(e.message);}
+    finally{if(file===chosen)restoreButton.disabled=false;}
   });
   window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)render();});render();
 }

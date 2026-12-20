@@ -55,7 +55,23 @@ const atomicSave=(s,list)=>{
   try{s.setItem(STORAGE_KEY,text);}catch{throw new Error('Browser storage is full or unavailable. The earlier saved data is unchanged; download a readable copy or try again.');}
 };
 
+function restoration(incoming,current){
+  const byId=new Map(current.map(card=>[card.id,card]));
+  const matched=[];
+  let added=0,duplicates=0,conflicts=0;
+  for(const card of incoming){
+    const prior=byId.get(card.id);
+    const before=prior===undefined?null:JSON.stringify(prior);
+    matched.push(before);
+    if(prior===undefined){byId.set(card.id,card);added++;}
+    else if(before===JSON.stringify(card))duplicates++;
+    else conflicts++;
+  }
+  return {byId,matched,counts:{added,duplicates,conflicts}};
+}
 export function createStore(storage, locks, now=()=>new Date().toISOString()) {
+  // A review is tied to one validated file and its exact matching local cards.
+  const restoreReviews=new WeakMap();
   const read=()=>{
     let item; try{item=storage.getItem(STORAGE_KEY);}catch{throw new Error('Browser storage is unavailable.');}
     if(item==null)return [];
@@ -94,20 +110,23 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         atomicSave(storage,r.filter(x=>x.id!==id));return true;
       });
     },
-    inspectBackup: parseEnvelope,
-    async restore(text){
-      // Parse and validate everything before touching the current store.
+    previewRestore(text){
       const incoming=parseEnvelope(text);
+      const {matched,counts}=restoration(incoming,read());
+      const review=Object.freeze(counts);
+      restoreReviews.set(review,{incoming,matched});
+      return review;
+    },
+    async restore(review){
+      const selection=restoreReviews.get(review);
+      if(!selection)throw new Error('Review this backup before restoring it.');
+      restoreReviews.delete(review);
       return exclusive(()=>{
-        const r=read(),map=new Map(r.map(card=>[card.id,card]));
-        let added=0,duplicates=0,conflicts=0;
-        for(const card of incoming){
-          if(!map.has(card.id)){map.set(card.id,card);added++;}
-          else if(JSON.stringify(map.get(card.id))===JSON.stringify(card))duplicates++;
-          else conflicts++;
-        }
-        if(added)atomicSave(storage,[...map.values()]);
-        return {added,duplicates,conflicts};
+        const current=restoration(selection.incoming,read());
+        if(current.matched.some((record,i)=>record!==selection.matched[i]))
+          throw new Error('A matching saved card changed. Review the restore again. No cards were added or overwritten.');
+        if(current.counts.added)atomicSave(storage,[...current.byId.values()]);
+        return current.counts;
       });
     }
   };

@@ -24,15 +24,42 @@ t('backup scope is versioned, atomic, idempotent and non-overwriting',async()=>{
  const card=await a.save(baseline,0);
  const before=f.bytes;
  for(const data of ['{','{"format":"Timekeeping Studio","version":0,"records":[]}', '{'+ 'q'.repeat(2100000),JSON.stringify({format:'Timekeeping Studio',version:1,records:[card,{invalid:true}]})]){
-  await assert.rejects(a.restore(data)); assert.equal(f.bytes,before);
+  assert.throws(()=>a.previewRestore(data)); assert.equal(f.bytes,before);
  }
- assert.deepEqual(await a.restore(before),{added:0,duplicates:1,conflicts:0});
+ assert.deepEqual(await a.restore(a.previewRestore(before)),{added:0,duplicates:1,conflicts:0});
  assert.equal(f.writes,1);
  await b.save({...baseline,company:'Local edit'},0);
- assert.deepEqual(await b.restore(before),{added:0,duplicates:0,conflicts:1});
+ assert.deepEqual(await b.restore(b.previewRestore(before)),{added:0,duplicates:0,conflicts:1});
  assert.equal(b.read()[0].company,'Local edit');
- assert.equal((await createStore(fake().io,fake().locks,safeClock).restore(before)).added,1);
+ const fresh=fake(), empty=createStore(fresh.io,fresh.locks,safeClock);
+ assert.equal((await empty.restore(empty.previewRestore(before))).added,1);
  f.full=true;await assert.rejects(a.save({...card,company:'quota'},1),/full/);assert.equal(f.bytes,before);
+});
+t('restore review counts are additive, exact, single use, and make no writes until confirmed',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock),b=createStore(f.io,f.locks,safeClock);
+ const duplicate=await a.save(baseline,0);
+ const conflict=await a.save({...baseline,id:'local-conflict',company:'Existing local company'},0);
+ const pending={...duplicate,id:'restored-new-card',company:'Incoming company'};
+ const file=JSON.stringify({format:'Timekeeping Studio',version:1,records:[duplicate,{...conflict,company:'Incoming different company'},pending]});
+ const started=f.bytes;
+ const aReview=a.previewRestore(file);
+ assert.deepEqual(aReview,{added:1,duplicates:1,conflicts:1});assert.equal(f.bytes,started);
+ await assert.rejects(b.restore(aReview),/Review this backup/);
+ // Content changes but the class and therefore all three counts remain the same.
+ const revised=await b.save({...conflict,company:'Edited locally again'},1), prior=f.bytes;
+ assert.deepEqual(a.previewRestore(file),aReview);
+ await assert.rejects(a.restore(aReview),/matching saved card changed/);assert.equal(f.bytes,prior);
+ await assert.rejects(a.restore(aReview),/Review this backup/);assert.equal(f.bytes,prior);
+ const freshReview=a.previewRestore(file);
+ // An unrelated ordinary save doesn't invalidate the approved file comparison.
+ const unrelated=await b.save({...baseline,id:'outside-the-file'},0);
+ assert.deepEqual(await a.restore(freshReview),{added:1,duplicates:1,conflicts:1});
+ assert.deepEqual(a.read(),[duplicate,revised,unrelated,pending]);
+ await assert.rejects(a.restore(freshReview),/Review this backup/);
+ const finished=f.bytes;
+ f.full=true;
+ const next=a.previewRestore(JSON.stringify({format:'Timekeeping Studio',version:1,records:[{...pending,id:'another-new-card'}]}));
+ await assert.rejects(a.restore(next),/full or unavailable/);assert.equal(f.bytes,finished);
 });
 t('no safe locking writes fail closed; clone shifts dates and removes signature; deletion guarded',async()=>{
  const f=fake(),unsafe=createStore(f.io,null,safeClock),a=createStore(f.io,f.locks,safeClock);
