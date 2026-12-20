@@ -47,6 +47,16 @@ function instantCandidates(civil,zone){
   const offsets = new Set([-2880,-1440,0,1440,2880].map(i=>zonedCivil(civil+i,zone)-(civil+i)));
   return [...offsets].map(offset=>civil-offset).filter(epoch=>zonedCivil(epoch,zone)===civil).sort((a,b)=>a-b);
 }
+// Report-only label for the occurrence the engine actually resolved.
+export function elapsedClockOccurrence(epoch,zone){
+  if(!Number.isSafeInteger(epoch))return null;
+  const civil=zonedCivil(epoch,zone), candidates=instantCandidates(civil,zone);
+  if(candidates.length!==2)return null;
+  const index=candidates.indexOf(epoch);
+  if(index<0)return null;
+  const offset=civil-epoch;
+  return {date:isoDay(Math.floor(civil/DAY)),label:(index===0?'first':'second')+' occurrence (UTC'+(offset<0?'-':'+')+clockLabel(Math.abs(offset))+')'};
+}
 const nonexistentClockMessage='This clock time does not exist in the selected time zone (daylight-saving change).';
 class NonexistentMealStartError extends RangeError {}
 function instant(civil, zone, fold, gapError) {

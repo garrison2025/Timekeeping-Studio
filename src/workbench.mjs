@@ -1,5 +1,5 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -136,13 +136,25 @@ function wordReport(c,result){
   (coverage?'\n'+coverage:'')+
   (c.notes?'\nNotes: '+c.notes:'');
 }
-function createCsv(c,result){
+export function createCsv(c,result){
+  const clockNotes=[];
   const optional= c.showProject?['Project / job / client']:[];
   const pay=c.hideRate?[]:['Hourly rate USD'];
   const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],['Week starts',c.weekAt],
     ['Date','Entry type','In','Out','Next day','Unpaid meal minutes','Paid rest minutes','Worked HH:MM','Worked decimal hours','Paid leave minutes',...optional,...pay]];
-  for(const {r,m} of sourceRows(c,result)){
+  for(const [index,{r,m}] of sourceRows(c,result).entries()){
     rows.push([r.date,m.leave?'Paid leave':'Worked',m.leave?'':r.in,m.leave?'':r.out,m.isOvernight?'Yes':'',m.leave?'':m.meal,m.leave?'':m.paidBreak,m.leave?'':hhmm(m.worked),m.leave?'':decimalHours(m.worked),m.leave?m.leaveMinutes:'',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[r.rate])]);
+    if(c.timeMode==='elapsed'&&!m.leave){
+      const labels=[];
+      for(const [label,value,fold,epoch] of [
+        ['In',r.in,r.startFold,m.start],['Out',r.out,r.endFold,m.end],['Meal start',r.mealStart,r.mealFold,m.mealStart],
+      ]){
+        if(fold!=='earlier'&&fold!=='later')continue;
+        const occurrence=elapsedClockOccurrence(epoch,c.zone);
+        if(occurrence)labels.push(label+' '+value+(occurrence.date!==r.date?' on '+occurrence.date:'')+': '+occurrence.label);
+      }
+      if(labels.length)clockNotes.push(['Repeated clock entry '+(index+1),r.date+' · '+labels.join('; ')]);
+    }
   }
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
@@ -151,6 +163,8 @@ function createCsv(c,result){
   // An optional final metadata pair, never a new field in the shift or week rows.
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
+  // Preserve the existing shift table and raw HH:MM cells for CSV imports.
+  rows.push(...clockNotes);
   return csvFromRows(rows);
 }
 function createPrint(c,result){
