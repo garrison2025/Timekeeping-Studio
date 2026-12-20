@@ -50,8 +50,22 @@ function instantCandidates(civil,zone){
 function instant(civil, zone, fold, gapError) {
   const candidates=instantCandidates(civil,zone);
   if (!candidates.length) throw gapError ? gapError() : new RangeError('This clock time does not exist in the selected time zone (daylight-saving change).');
-  if (candidates.length > 1 && !['earlier','later'].includes(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
+  if (candidates.length > 1 && !explicitFold(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
   return fold === 'later' ? candidates.at(-1) : candidates[0];
+}
+const explicitFold=fold=>fold==='earlier'||fold==='later';
+function punchDates(row,workDate,begin,stop,mode,zone){
+  const startCivil=workDate*DAY+begin, sameDateEnd=workDate*DAY+stop;
+  const nextDay=row.overnight===true;
+  // A civil-clock reversal (or equal display times) can occur within one
+  // dated repeated hour. Resolve that pair before inferring a new day.
+  const repeatedPair=mode==='elapsed'&&!nextDay&&(stop<=begin||(explicitFold(row.startFold)&&explicitFold(row.endFold)))&&
+    instantCandidates(startCivil,zone).length>1&&instantCandidates(sameDateEnd,zone).length>1;
+  const isOvernight=nextDay||(!repeatedPair&&stop<begin);
+  return {startCivil,endCivil:sameDateEnd+(isOvernight?DAY:0),repeatedPair,isOvernight};
+}
+function checkFoldOrder(start,end,context=''){
+  if(start>=end)fail(context+'The selected Out occurrence must be after In. Select the correct occurrences, or mark Overnight only if Out was on the next day.');
 }
 // Called only for a fresh editor save; keep backup, legacy read and draft recovery structural.
 export function assertDatedElapsedPunchesExist(card){
@@ -60,16 +74,22 @@ export function assertDatedElapsedPunchesExist(card){
   for(const [index,row] of card.rows.entries()){
     if(row.kind==='leave')continue;
     const begin=entered(row.in),end=entered(row.out);
-    const base=dayNumber(row.date)*DAY;
+    const workDate=dayNumber(row.date);
     const ensure=(minute,label)=>{
       if(!instantCandidates(minute,card.zone).length)
         fail('Shift '+(index+1)+': the '+label+' clock time does not exist in the selected time zone. Correct it before saving, or download an editable JSON copy.');
     };
-    if(begin!==null)ensure(base+begin,'In');
+    if(begin!==null)ensure(workDate*DAY+begin,'In');
     // With no valid start or a contradictory overnight option, the Out date
     // isn't known. Keep an ordinary incomplete draft rather than guessing it.
-    if(begin!==null && end!==null && !(row.overnight && end>begin))
-      ensure(base+end+(row.overnight||end<begin?DAY:0),'Out');
+    if(begin!==null && end!==null && !(row.overnight && end>begin)){
+      const dates=punchDates(row,workDate,begin,end,card.timeMode,card.zone);
+      ensure(dates.endCivil,'Out');
+      // Unselected occurrences are an incomplete draft; a fully selected
+      // reverse pair is definitively invalid and must not overwrite a save.
+      if(dates.repeatedPair&&explicitFold(row.startFold)&&explicitFold(row.endFold))
+        checkFoldOrder(instant(dates.startCivil,card.zone,row.startFold),instant(dates.endCivil,card.zone,row.endFold),'Shift '+(index+1)+': ');
+    }
   }
 }
 function boundaryTime(base, mode, zone) { return mode === 'elapsed' ? instant(base,zone,'earlier') : base; }
@@ -128,12 +148,12 @@ function normalization(row, config) {
   }
   if (!row.in || !row.out) fail('Enter both In and Out, or clear the shift completely.');
   const begin = clock(row.in), stop = clock(row.out);
-  if (begin === stop && !row.overnight) fail('Equal times have no duration. Check Overnight only for a real 24-hour shift.');
   if (stop > begin && row.overnight) fail('Overnight end must be no later than its start on the clock (maximum one day).');
-  const isOvernight = row.overnight === true || stop < begin;
-  const sWall = workDate*DAY+begin, eWall=workDate*DAY+stop+(isOvernight?DAY:0);
+  const {startCivil,endCivil,isOvernight,repeatedPair}=punchDates(row,workDate,begin,stop,config.mode,config.zone);
+  if (begin === stop && !isOvernight && !repeatedPair) fail('Equal times have no duration. Check Overnight only for a real 24-hour shift.');
   const conv = (v, fold) => config.mode === 'elapsed' ? instant(v,config.zone,fold) : v;
-  const start=conv(sWall,row.startFold), end=conv(eWall,row.endFold);
+  const start=conv(startCivil,row.startFold), end=conv(endCivil,row.endFold);
+  if(repeatedPair)checkFoldOrder(start,end);
   if (start >= end || end-start>DAY+120) fail('Check the overnight or daylight-saving time selection.');
   const meal=integer(row.meal === '' || row.meal==null ? 0 : row.meal,'Unpaid meal minutes',DAY);
   const paidBreak=integer(row.paidBreak === '' || row.paidBreak==null ? 0 : row.paidBreak,'Paid rest minutes',DAY);

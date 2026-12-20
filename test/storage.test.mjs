@@ -209,3 +209,25 @@ t('100 rows survive persistence and a 101st row cannot corrupt the save',async()
  await assert.rejects(store.save({...saved,rows:[...rows,rows[0]]},1),/too many/);
  assert.equal(f.bytes,before);
 });
+
+t('fresh elapsed saves use the same fold chronology while legacy reads remain structural',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock),day='2026-11-01';
+ const basic={...dstFixture,id:'fold-order-proof',start:day};
+ const forward={date:day,in:'01:45',out:'01:15',startFold:'earlier',endFold:'later'};
+ const valid=await s.save({...basic,rows:[forward]},0);
+ assert.equal(valid.rev,1);assert.equal(valid.rows[0].endFold,'later');
+ const old=f.bytes,reverse={...forward,startFold:'later',endFold:'earlier'};
+ for(const row of [reverse,{...reverse,in:'01:15',out:'01:45'}])
+  await assert.rejects(s.save({...valid,rows:[row]},1),/Shift 1: The selected Out occurrence must be after In/);
+ assert.equal(f.writes,1);assert.equal(f.bytes,old);
+ const recover=JSON.parse(editableBackupCopy({...valid,rows:[reverse]},'dst-fold-recovery',safeClock()));
+ assert.equal(recover.records[0].rows[0].endFold,'earlier');assert.equal(f.writes,1);
+ const incomplete=await s.save({...basic,id:'fold-order-incomplete',rows:[{...reverse,endFold:''}]},0);
+ assert.equal(incomplete.rows[0].endFold,'');
+ const nextDay=await s.save({...valid,rows:[{...reverse,overnight:true}]},1);
+ assert.equal(nextDay.rev,2);assert.equal(nextDay.rows[0].overnight,true);
+ const archived={...valid,id:'fold-order-historical',rows:[reverse]};
+ const original=JSON.stringify({format:'Timekeeping Studio',version:1,records:[archived]});
+ assert.deepEqual(await s.restore(s.previewRestore(original)),{added:1,duplicates:0,conflicts:0});
+ assert.equal(s.read().find(row=>row.id==='fold-order-historical').rows[0].endFold,'earlier');
+});

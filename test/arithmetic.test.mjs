@@ -266,3 +266,33 @@ t('extra biweekly payday requires a choice even when the balance is from Decembe
  assert.equal(ptoProjection({...x,extraPay:'skip'}).accrued,0);
  assert.equal(ptoProjection({...x,extraPay:'credit'}).accrued,400);
 });
+
+t('date and explicit fold order disambiguate reversed or equal wall-clock punches without implicit rollover',()=>{
+ const day='2026-11-01', opts={weekStart:'2026-10-26',periodDays:7,mode:'elapsed',zone:'America/New_York'};
+ const forward={startFold:'earlier',endFold:'later'},reverse={startFold:'later',endFold:'earlier'};
+ const min=r=>r.lines.map(x=>[x.isOvernight,new Date(x.start*60000).toISOString(),new Date(x.end*60000).toISOString()]);
+ const backwards=run([shift(day,'01:45','01:15',forward)],opts);
+ assert.equal(backwards.totalMinutes,30);assert.equal(backwards.grossCents,1000);
+ assert.deepEqual(min(backwards),[[false,'2026-11-01T05:45:00.000Z','2026-11-01T06:15:00.000Z']]);
+ const equal=run([shift(day,'01:30','01:30',forward)],opts);
+ assert.equal(equal.totalMinutes,60);assert.deepEqual(min(equal),[[false,'2026-11-01T05:30:00.000Z','2026-11-01T06:30:00.000Z']]);
+ for(const [a,b] of [['01:45','01:15'],['01:30','01:30'],['01:15','01:45']]){
+  const wrong=run([shift(day,a,b,reverse)],opts);
+  assert.equal(wrong.valid,false);assert.equal(wrong.totalMinutes,null);assert.equal(wrong.grossCents,null);
+  assert.match(wrong.errors[0].message,/selected Out occurrence must be after In/);
+  const unresolved=run([shift(day,a,b,{startFold:'earlier'})],opts);
+  assert.equal(unresolved.valid,false);assert.equal(unresolved.totalMinutes,null);
+  assert.match(unresolved.errors[0].message,/hour occurs twice/);
+ }
+ const meal=run([shift(day,'01:45','01:15',{...forward,meal:'10',mealStart:'01:00',mealFold:'later'})],opts);
+ assert.equal(meal.totalMinutes,20);
+ const badMeal=run([shift(day,'01:45','01:15',{...forward,meal:'10',mealStart:'01:00',mealFold:'earlier'})],opts);
+ assert.equal(badMeal.valid,false);assert.match(badMeal.errors[0].message,/unpaid meal must lie within/i);
+ const intentional=run([shift(day,'01:30','01:30',{...forward,overnight:true})],opts);
+ assert.equal(intentional.totalMinutes,1500);assert.deepEqual(min(intentional),[[true,'2026-11-01T05:30:00.000Z','2026-11-02T06:30:00.000Z']]);
+ const ordinary=run([shift('2026-10-30','22:00','06:00')],opts);
+ assert.equal(ordinary.totalMinutes,480);assert.equal(ordinary.lines[0].isOvernight,true);
+ const wall=run([shift(day,'01:45','01:15',forward)],{...opts,mode:'wall'});
+ assert.equal(wall.totalMinutes,1410);assert.equal(wall.lines[0].isOvernight,true);
+ assert.equal(run([shift(day,'01:30','01:30',forward)],{...opts,mode:'wall'}).valid,false);
+});
