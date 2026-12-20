@@ -1,3 +1,4 @@
+import {mountBiweeklyPreview} from './biweekly-preview.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -236,6 +237,7 @@ export function startWorkbench(bi){
   const formArea=id('shifts'), rescue=id('rescue-card');
   const editor=formArea.closest('.workbench');
   const menu=id('deliver');
+  const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>state):null;
   document.addEventListener('click',e=>{
     if(menu.open&&!menu.contains(e.target))menu.open=false;
   });
@@ -282,6 +284,7 @@ export function startWorkbench(bi){
     calculate();
   }
   function calculate(){
+    workweekPreview?.sourceChanged(state.zone);
     let anchorMessage='';
     try {
       result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode]});

@@ -291,3 +291,8 @@
  .preferences .sub summary{font-size:.8rem!important}
  body:has(.workbench) main>.guide{display:block;padding:1rem}
 }
+
+@media print{#independent-week-preview{display:none!important}}
+
+#independent-week-preview fieldset{min-inline-size:0;margin-inline:0}
+#independent-week-preview select[aria-invalid=true]{border:2px solid var(--bad)}

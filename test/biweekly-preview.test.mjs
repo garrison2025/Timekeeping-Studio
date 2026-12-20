@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {biweeklyPreviewModel,mountBiweeklyPreview} from '../src/biweekly-preview.mjs';
+import {timecard} from '../src/core/time.mjs';
+
+const make=()=>({
+  mode:'biweekly', timeMode:'elapsed',zone:'America/New_York',start:'2026-12-09',weekAt:'06:00',
+  hideRate:false,federalOvertime:true,employee:'unexportable name',notes:'PRIVATE free-text',
+  rows:[
+    {date:'2026-12-09',in:'06:00',out:'14:00',rate:'20.00',project:'private project'},
+    {date:'2026-12-15',in:'05:30',out:'07:00',rate:'30.00'},
+    {date:'2026-12-16',kind:'leave',leaveMinutes:'60',rate:'18.00'},
+  ],
+});
+const options={anchorDate:'2026-12-08',anchorTime:'06:00',occurrence:'',from:'2026-12-08',through:'2026-12-21',payday:'2026-12-24'};
+
+test('the selected view filters whole groups, never punches, recorded bounds or actual wage calculation',()=>{
+  const card=make(), original=structuredClone(card);
+  const full=biweeklyPreviewModel(card,options), narrow=biweeklyPreviewModel(card,{...options,from:'2026-12-16',through:'2026-12-16',payday:'2026-12-31'});
+  assert.deepEqual(full.weeks.map(w=>[w.date,w.worked,w.leave,w.gross,w.partial]),[
+    ['2026-12-08',510,0,17500,true], ['2026-12-15',60,60,4800,false]]);
+  assert.deepEqual(narrow.weeks,[full.weeks[1]]);
+  assert.equal(narrow.outsideRecordedRange,false);
+  assert.equal(full.outsideRecordedRange,true);
+  assert.equal(narrow.payday,'2026-12-31');
+  assert.deepEqual(card,original);
+  assert.equal(full.recordedFrom,'2026-12-09');
+  assert.equal(full.recordedThrough,'2026-12-22');
+  const after=biweeklyPreviewModel(card,{...options,from:'2027-01-01',through:'2027-01-07'});
+  assert.deepEqual(after.weeks,[]);
+  assert.equal(after.outsideRecordedRange,true);
+});
+test('same original calculation after preview, privacy, explicit mode and valid date/anchor error boundaries',()=>{
+  const card=make(), liveOpts={weekStart:card.start,weekAt:card.weekAt,mode:card.timeMode,zone:card.zone,federalOvertime:true,periodDays:14};
+  const before=timecard(card.rows,liveOpts);
+  card.hideRate=true;
+  const result=biweeklyPreviewModel(card,options);
+  for(const week of result.weeks)assert.equal(Object.hasOwn(week,'gross'),false);
+  assert.doesNotMatch(JSON.stringify(result),/unexportable|private project|free-text|17500/);
+  const off=biweeklyPreviewModel({...card,federalOvertime:false},options);
+  assert.equal(off.weeks[0].partial,true);
+  assert.equal(Object.hasOwn(off.weeks[0],'overtime'),false);
+  assert.deepEqual(timecard(card.rows,liveOpts),before);
+  assert.throws(()=>biweeklyPreviewModel({...card,timeMode:'wall'},options),/already set to Elapsed/);
+  assert.throws(()=>biweeklyPreviewModel(card,{...options,occurrence:'later'}),/only once/);
+  assert.throws(()=>biweeklyPreviewModel(card,{...options,anchorDate:'2026-03-08',anchorTime:'02:30'}),/does not exist/);
+  assert.throws(()=>biweeklyPreviewModel(card,{...options,from:'2026-12-31'}),/ordered viewing range/);
+  assert.throws(()=>biweeklyPreviewModel(card,{...options,payday:'2026-02-30'}),/valid calendar date/);
+  const broken={...card,rows:[{date:'2026-12-09',project:'not a blank row'}]};
+  assert.throws(()=>biweeklyPreviewModel(broken,options),/Some recorded shifts/);
+  const unpaid={...card,rows:[{date:'2026-12-15',in:'05:30',out:'07:00',meal:'15',rate:'30.00'}]};
+  assert.throws(()=>biweeklyPreviewModel(unpaid,options),/meal placement/);
+});
+
+class Element extends EventTarget {
+  constructor(){super();this.textContent='';this.value='';this.childNodes=[];this.focused=false;this.attributes=new Map();this.hidden=false;this.id='';}
+  append(...children){this.childNodes.push(...children);}
+  replaceChildren(){this.childNodes=[];}
+  focus(){this.focused=true;}
+  getAttribute(k){return this.attributes.get(k)??null;}
+  setAttribute(k,v){this.attributes.set(k,v);}
+  removeAttribute(k){this.attributes.delete(k);}
+  lines(){return [this.textContent,...this.childNodes.flatMap(x=>x.lines())].filter(Boolean).join('\n');}
+}
+test('real candidate event wiring: explicit action, stale clearing, invalid/clear/retry and hidden pay',()=>{
+  let card=make();
+  const read=Object.freeze(structuredClone(card));
+  const nodes=new Map(Object.keys({...options,run:'',clear:'',status:'',output:'',zone:'',fieldError:''}).map(k=>[k,new Element()]));
+  const panel=Object.assign(new Element(),{hidden:true, ownerDocument:{createElement:()=>new Element()},
+    querySelector:s=>nodes.get(s.match(/"([^"]+)"/)[1])});
+  const get=k=>nodes.get(k), click=k=>get(k).dispatchEvent(new Event('click')), fill=controls=>{
+    for(const [k,v] of Object.entries(controls))get(k).value=v;
+    panel.dispatchEvent(new Event('input'));
+  };
+  get('fieldError').id='independent-week-field-error';
+  const preview=mountBiweeklyPreview(panel,()=>card);
+  assert.equal(panel.hidden,false);
+  assert.equal(mountBiweeklyPreview(null,()=>{throw Error('unexpected read');}),null);
+  preview.sourceChanged(card.zone);
+  assert.equal(get('zone').textContent,card.zone);
+  fill(options);
+  assert.equal(get('output').lines(),'');
+  click('run');
+  assert.match(get('output').lines(),/Dec|2026-12-08/);
+  assert.match(get('output').lines(),/worked 8:30.*gross estimate \$175\.00.*partial workweek/);
+  assert.match(get('output').lines(),/2026-12-24/);
+  fill({payday:'2026-12-28'});
+  assert.equal(get('output').lines(),'');
+  click('run');
+  assert.match(get('output').lines(),/2026-12-28/);
+  assert.match(get('output').lines(),/\$175\.00/);
+  card={...card,hideRate:true};
+  preview.sourceChanged(card.zone);
+  assert.equal(get('output').lines(),'');
+  click('run');
+  assert.doesNotMatch(get('output').lines(),/\$|gross estimate|private/);
+  fill({anchorTime:'99:99'});
+  click('run');
+  assert.equal(get('output').lines(),'');
+  assert.match(get('fieldError').textContent,/real 24-hour time/);
+  assert.equal(get('status').textContent,'');
+  assert.equal(get('anchorTime').getAttribute('aria-invalid'),'true');
+  assert.equal(get('anchorTime').getAttribute('aria-describedby'),'independent-week-field-error');
+  assert.equal(get('anchorTime').focused,true);
+  fill({anchorTime:'06:00'});
+  assert.equal(get('anchorTime').getAttribute('aria-invalid'),null);
+  assert.equal(get('anchorTime').getAttribute('aria-describedby'),null);
+  assert.equal(get('fieldError').hidden,true);
+  click('run');
+  assert.match(get('output').lines(),/8:30/);
+  click('clear');
+  assert.equal(get('output').lines(),'');
+  assert.equal(get('anchorDate').value,'');
+  assert.equal(get('anchorDate').focused,true);
+  assert.deepEqual({...card,hideRate:false},read);
+});
+
+test('errors focus only the affected control, preserve existing descriptions and leave source issues unmarked',()=>{
+  let card=make(),active=null;
+  const names=['anchorDate','anchorTime','occurrence','from','through','payday','zone','run','clear','fieldError','output','status'];
+  const nodes=Object.fromEntries(names.map(k=>[k,Object.assign(new Element(),{focus(){active=k;}})]));
+  nodes.fieldError.id='independent-week-field-error';
+  const panel=Object.assign(new Element(),{ownerDocument:{createElement:()=>new Element()},
+    querySelector:selector=>nodes[selector.match(/"([^"]+)"/)[1]]});
+  const api=mountBiweeklyPreview(panel,()=>card);
+  const update=(values)=>{for(const [k,v] of Object.entries(values))nodes[k].value=v;panel.dispatchEvent(new Event('input'));};
+  const press=k=>{nodes[k].focus();nodes[k].dispatchEvent(new Event('click'));};
+  const check=(k,message)=>{
+    press('run');
+    assert.equal(active,k);
+    for(const f of names)assert.equal(nodes[f].getAttribute('aria-invalid'),f===k?'true':null);
+    assert.equal(nodes.fieldError.hidden,false);
+    assert.match(nodes.fieldError.textContent,message);
+    assert.equal(nodes.status.textContent,'');
+    assert.equal(nodes.output.childNodes.length,0);
+  };
+  update({...options,anchorDate:''});check('anchorDate',/Workweek start date/);
+  update({...options,through:'2026-12-01'});check('through',/ordered viewing range/);
+  update({...options,payday:'2026-02-30'});check('payday',/Pay date label/);
+  update({...options,anchorDate:'2026-03-08',anchorTime:'02:30'});check('anchorTime',/does not exist/);
+  nodes.occurrence.setAttribute('aria-describedby','existing-hint');
+  update({...options,anchorDate:'2026-11-01',anchorTime:'01:30',occurrence:''});
+  check('occurrence',/first or second/);
+  assert.equal(nodes.occurrence.getAttribute('aria-describedby'),'existing-hint independent-week-field-error');
+  update({occurrence:'later'});
+  assert.equal(nodes.occurrence.getAttribute('aria-invalid'),null);
+  assert.equal(nodes.occurrence.getAttribute('aria-describedby'),'existing-hint');
+  assert.equal(nodes.fieldError.hidden,true);
+  press('run');
+  assert.match(nodes.status.textContent,/Preview updated/);
+  assert.equal(active,'run');
+  update({...options,anchorDate:''});check('anchorDate',/Workweek start date/);
+  api.sourceChanged(card.zone);
+  assert.equal(nodes.anchorDate.getAttribute('aria-invalid'),null);
+  assert.equal(nodes.fieldError.hidden,true);
+  card={...card,timeMode:'wall'};
+  update(options);press('run');
+  assert.equal(active,'run');
+  assert.equal(nodes.fieldError.hidden,true);
+  assert.match(nodes.status.textContent,/already set to Elapsed/);
+  press('clear');assert.equal(active,'anchorDate');assert.equal(nodes.anchorDate.value,'');
+});

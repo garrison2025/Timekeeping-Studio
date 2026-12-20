@@ -213,12 +213,22 @@ function partialWorkweekCoverage(weeks,firstDate,periodDays,mode,zone){
     return beforeCard||afterCard?[{index,startDate,startClock,beforeCard,afterCard}]:[];
   });
 }
-export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null}={}) {
+export class PolicyAnchorOccurrenceError extends RangeError {}
+function reviewedPolicyAnchor(policy,mode,zone,periodDays){
+  if(!policy||Array.isArray(policy)||typeof policy!=='object'||mode!=='elapsed'||policy.zone!==zone||periodDays===null)
+    fail('An independent anchor requires an already-Elapsed source in the same IANA zone and a fixed recorded range.');
+  const candidates=instantCandidates(dayNumber(policy.date)*DAY+clock(policy.time),zone);
+  if(!candidates.length)throw new NonexistentWeekAnchorError();
+  if(candidates.length>1&&!explicitFold(policy.occurrence))throw new PolicyAnchorOccurrenceError('Choose the first or second occurrence for the fixed workweek anchor.');
+  if(candidates.length===1&&policy.occurrence!=null)throw new PolicyAnchorOccurrenceError('This fixed workweek anchor occurs only once; clear the occurrence choice.');
+  return policy.occurrence==='later'?candidates.at(-1):candidates[0];
+}
+export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined}={}) {
   if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
-  const anchor = fixedWeekAnchor(firstDate,weekAt,mode,zone);
+  const anchor = policyAnchor===undefined?fixedWeekAnchor(firstDate,weekAt,mode,zone):reviewedPolicyAnchor(policyAnchor,mode,zone,periodDays);
   const cfg={mode,zone}, errors=[], lines=[];
   rows.forEach((row,index)=>{
     if (!row || typeof row !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
@@ -290,4 +300,11 @@ export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,complete
   if(remainingPaid+remainingMeal>DAY) fail('Remaining paid time plus upcoming unpaid breaks cannot exceed 24 hours.');
   const result=reference+remainingPaid+remainingMeal;
   return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall',targetMet,remainingPaid,remainingMeal};
+}
+
+// Preview-only display bounds; the calculator retains its recorded-period bounds.
+export function previewDayWindow(firstDay,lastDay,zone){
+  const from=boundaryTime(firstDay*DAY,'elapsed',zone),to=boundaryTime((lastDay+1)*DAY,'elapsed',zone);
+  if(to<=from)fail('Viewing days do not form a valid elapsed range in this time zone.');
+  return {from,to};
 }
