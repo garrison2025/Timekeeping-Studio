@@ -197,6 +197,41 @@ t('copy fails closed for missing shifts, quota, and unavailable local locking',a
  await assert.rejects(a.copyNext(ready.id,2,'new-period-a'),/full or unavailable/);
  assert.equal(f.bytes,original);
 });
+t('a shifted elapsed copy never writes a nonexistent punch, meal or week anchor',async()=>{
+ const samples=[
+  [{in:'02:30',out:'04:30'},'00:00',/In clock time does not exist/],
+  [{in:'01:30',out:'02:30'},'00:00',/Out clock time does not exist/],
+  [{in:'01:30',out:'04:30',meal:'30',mealStart:'02:30'},'00:00',/Meal start clock time does not exist/],
+  [{in:'08:00',out:'12:00'},'02:30',/fixed workweek start time does not exist/],
+ ];
+ for(const [punches,weekAt,expected] of samples){
+  const f=fake(),s=createStore(f.io,f.locks,safeClock);
+  const start='2026-03-01',dest='2026-03-08',copyId='next-spring-fixture';
+  const source=await s.save({...baseline,start,weekAt,timeMode:'elapsed',rows:[{date:start,...punches}]},0);
+  const plan=copyPlan(source,copyId);
+  assert.equal(plan.candidate.start,dest);
+  const before=f.bytes,writes=f.writes;
+  await assert.rejects(s.save(plan.candidate,0),expected);
+  await assert.rejects(s.copyNext(source.id,source.rev,copyId),e=>e.message.includes(dest)&&/was not created/.test(e.message)&&expected.test(e.message));
+  assert.equal(f.writes,writes);assert.equal(f.bytes,before);assert.deepEqual(s.read(),[source]);
+  const corrected=await s.save({...source,weekAt:'00:00',rows:[{date:start,in:'03:30',out:'05:30'}]},source.rev);
+  const next=await s.copyNext(corrected.id,corrected.rev,copyId);
+  assert.equal(next.start,dest);assert.equal(next.rev,1);assert.equal(s.read().length,2);
+ }
+});
+
+t('copy still allows wall-clock entries and recoverable elapsed repeated hours',async()=>{
+ const f=fake(),s=createStore(f.io,f.locks,safeClock);
+ const spring='2026-03-01',fall='2026-10-25';
+ const wall=await s.save({...baseline,start:spring,weekAt:'02:30',rows:[{date:spring,in:'02:30',out:'04:30'}]},0);
+ const wallCopy=await s.copyNext(wall.id,wall.rev,'copy-wall-fixture');
+ assert.equal(wallCopy.start,'2026-03-08');assert.equal(wallCopy.rows[0].in,'02:30');
+ const elapsed=await s.save({...baseline,id:'other-source-fixture',start:fall,timeMode:'elapsed',rows:[{date:fall,in:'01:30',out:'03:30'}]},0);
+ const elapsedCopy=await s.copyNext(elapsed.id,elapsed.rev,'copy-fold-fixture');
+ assert.equal(elapsedCopy.start,'2026-11-01');assert.equal(elapsedCopy.rows[0].in,'01:30');
+ assert.equal(elapsedCopy.rows[0].startFold,'');
+});
+
 t('copy cannot create a target beyond the supported editor period',()=>{
  const source={...previousPeriod,start:'2099-12-12',rows:[{date:'2099-12-12',in:'08:00',out:'16:00'}]};
  assert.throws(()=>copyPlan(source,'new-period-a'),/latest supported start date/);

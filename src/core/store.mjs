@@ -108,6 +108,14 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         if(!shifts.length)throw new Error('No complete worked shifts are available to copy.');
         if(cards.some(x=>x.id===targetId||(x.mode===candidate.mode&&x.start===candidate.start)))throw new Error('A card already exists for the target period. It was not changed.');
         const saved=safeCard({...candidate,rev:1,updated:now()});
+        // Moving valid source punches to new dates can land in a DST gap.
+        // Apply the same dated checks as editor save; keep legacy reads structural.
+        try{
+          assertDatedElapsedPunchesExist(saved);
+          assertElapsedWeekAnchorExists(saved);
+        }catch(error){
+          throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
+        }
         atomicSave(storage,[...cards,saved]);
         return saved;
       });
