@@ -152,6 +152,21 @@ try{
  await main.tabKey();assert.equal(await main.js('document.activeElement.dataset.row+":"+document.activeElement.dataset.key'),'1:in');
  await main.js('document.querySelector("#clock-out").open=true;document.querySelector("#clockform").requestSubmit()');
  assert.match(await main.text('#clock-result'),/06:30 the next day/);
+ const clockFill=(field,value)=>main.fill('#clockform [name="'+field+'"]',value);
+ const clockSubmit=()=>main.click('#clockform button[type=submit]');
+ await clockFill('start','08:00');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/Clock out at 16:30.*Paid work remaining: 8:00.*0:30/);
+ await clockFill('start','12:00');await clockFill('completed','240');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/Clock out at 16:30.*Paid work remaining: 4:00.*0:30/);
+ await clockFill('start','12:30');await clockFill('meal','0');
+ assert.equal(await main.text('#clock-result'),'','changing an input clears the previous estimate');
+ await clockSubmit();assert.match(await main.text('#clock-result'),/Clock out at 16:30.*Paid work remaining: 4:00.*0:00/);
+ await clockFill('start','23:45');await clockFill('completed','450');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/Clock out at 00:15 the next day.*Paid work remaining: 0:30/);
+ await clockFill('completed','480');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/already met.*No additional time/);
+ await clockFill('hours','24');await clockFill('completed','1');await clockFill('meal','2');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/cannot exceed 24 hours/);
  await main.click('#example-overnight');
  assert.match(await main.text('#totals'),/8:30.*8\.50/);
  const {browserContextId:overlapContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});const overlap=await tab(overlapContext);await overlap.go('/','#shift-0 input');await overlap.click('#examples > summary');await overlap.click('#example-standard');
@@ -401,7 +416,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

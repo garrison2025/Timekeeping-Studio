@@ -358,11 +358,19 @@ export function startWorkbench(bi){
     exportMsg('Asked your email app to open a blank draft. No card details were included or sent.');
   });
   reflect();if(loaded.notice)status(loaded.notice);
-  if(id('clockform')){
-    id('clockform').addEventListener('submit',event=>{
-      event.preventDefault();const fields=new FormData(event.target);const answer=id('clock-result');
-      try{const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),mealMinutes:fields.get('meal')});answer.textContent='Clock out at '+out.time+(out.nextDay?' the next day.':'.');}
-      catch(e){answer.textContent=e.message;}
+  const clockForm=id('clockform');
+  if(clockForm){
+    const answer=id('clock-result');
+    clockForm.addEventListener('input',()=>{answer.textContent='';});
+    clockForm.addEventListener('submit',event=>{
+      event.preventDefault();const fields=new FormData(clockForm);
+      try{
+        const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
+          completedMinutes:fields.get('completed'),mealMinutes:fields.get('meal')});
+        answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
+          'Clock out at '+out.time+(out.nextDay?' the next day.':'.')+
+          ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';
+      }catch(e){answer.textContent=e.message;}
     });
     id('minute-chart').innerHTML='<table><thead><tr><th scope="col">Minutes</th><th scope="col">Exact</th><th scope="col">5 min</th><th scope="col">6 min</th><th scope="col">15 min</th></tr></thead><tbody>'+
       Array.from({length:60},(_,n)=>'<tr><th scope="row">'+(n+1)+'</th>'+[1,5,6,15].map(x=>'<td>'+decimalHours(suggestRounding(n+1,x).rounded)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';

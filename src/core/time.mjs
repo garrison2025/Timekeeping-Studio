@@ -161,10 +161,16 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   if(errors.length) return {valid:false,errors,lines,weeks:[],totalMinutes:null,leaveMinutes:null,grossCents:null};
   return {valid:true,errors,lines,weeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
 }
-export function clockOut({start,targetHours,targetMinutes,mealMinutes=0}) {
+export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,completedMinutes=0}) {
   const target=integer(targetHours,'Target hours',24)*60+integer(targetMinutes,'Target minutes',59);
-  const meal=integer(mealMinutes,'Unpaid meal minutes',1440);
-  if(target<1 || target+meal>DAY) fail('Target paid time plus unpaid meal must be 1–1,440 minutes.');
-  const result=clock(start)+target+meal;
-  return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall'};
+  const completed=integer(completedMinutes,'Paid minutes already worked',DAY);
+  const meal=integer(mealMinutes,'Unpaid break minutes still ahead',DAY);
+  if(target<1 || target>DAY) fail('The paid target must be 1–1,440 minutes.');
+  const reference=clock(start);
+  const remainingPaid=Math.max(0,target-completed);
+  const targetMet=remainingPaid===0;
+  const remainingMeal=targetMet?0:meal;
+  if(remainingPaid+remainingMeal>DAY) fail('Remaining paid time plus upcoming unpaid breaks cannot exceed 24 hours.');
+  const result=reference+remainingPaid+remainingMeal;
+  return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall',targetMet,remainingPaid,remainingMeal};
 }

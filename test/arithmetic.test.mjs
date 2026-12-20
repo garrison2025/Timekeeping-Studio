@@ -57,9 +57,31 @@ t('New York DST transitions, impossible times and duplicate hour explicitly hand
  assert.equal(season.weeks[0].index,0);assert.equal(season.weeks[1].startClock,'01:00');
 });
 t('Clock out wall calculation, day rollover, exact minutes remain original',()=>{
- assert.deepEqual(clockOut({start:'22:00',targetHours:'8',targetMinutes:'0',mealMinutes:'30'}),{time:'06:30',nextDay:true,minutes:1830,mode:'wall'});
+ assert.deepEqual(clockOut({start:'22:00',targetHours:'8',targetMinutes:'0',mealMinutes:'30'}),
+  {time:'06:30',nextDay:true,minutes:1830,mode:'wall',targetMet:false,remainingPaid:480,remainingMeal:30});
+ assert.equal(clockOut({start:'08:00',targetHours:'8',targetMinutes:'0',mealMinutes:'30'}).time,'16:30');
  assert.throws(()=>clockOut({start:'12:00',targetHours:'24',targetMinutes:'1'}));
  assert.deepEqual(suggestRounding(495,6),{rounded:498,delta:3});
+});
+t('Clock Out subtracts completed paid minutes and counts only unpaid breaks still ahead',()=>{
+ const goal={targetHours:'8',targetMinutes:'0',completedMinutes:'240'};
+ const beforeLunch=clockOut({...goal,start:'12:00',mealMinutes:'30'});
+ assert.deepEqual(beforeLunch,{time:'16:30',nextDay:false,minutes:990,mode:'wall',targetMet:false,remainingPaid:240,remainingMeal:30});
+ const afterLunch=clockOut({...goal,start:'12:30',mealMinutes:'0'});
+ assert.deepEqual(afterLunch,{...beforeLunch,remainingMeal:0});
+ const overnight=clockOut({...goal,start:'23:45',completedMinutes:'450',mealMinutes:'0'});
+ assert.deepEqual([overnight.time,overnight.nextDay,overnight.remainingPaid],['00:15',true,30]);
+});
+t('Clock Out never sends a completed target backward or adds an already-irrelevant future break',()=>{
+ const goal={start:'16:30',targetHours:'8',targetMinutes:'0',mealMinutes:'30'};
+ for(const completedMinutes of ['480','500']){
+  const met=clockOut({...goal,completedMinutes});
+  assert.deepEqual([met.targetMet,met.time,met.remainingPaid,met.remainingMeal],[true,'16:30',0,0]);
+ }
+ assert.throws(()=>clockOut({...goal,completedMinutes:'-1'}),/Paid minutes already worked/);
+ assert.throws(()=>clockOut({...goal,completedMinutes:'1.5'}),/Paid minutes already worked/);
+ assert.throws(()=>clockOut({start:'08:00',targetHours:'24',targetMinutes:'0',completedMinutes:'1',mealMinutes:'2'}),/cannot exceed 24 hours/);
+ assert.throws(()=>clockOut({...goal,start:'24:00',completedMinutes:'480'}),/real 24-hour time/);
 });
 t('manual premium statuses are isolated and one total is rounded',()=>{
  const rows=[{date:weekStart,hours:3,minutes:0,rate:'20.00',multiplier:10},{date:weekStart,hours:2,minutes:0,rate:'20.00',multiplier:15},{date:weekStart,hours:1,minutes:0,rate:'20.00',multiplier:20}];
