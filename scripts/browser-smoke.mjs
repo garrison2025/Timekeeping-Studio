@@ -104,6 +104,11 @@ try{
  await main.go('/','#shift-0 input');
  assert.equal(await main.js('document.querySelector(\'meta[name=robots]\').content'),'noindex, follow');
  assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true);
+ const originalStart=await main.js('document.querySelector("#period-start").value');
+ await main.click('#next-period');
+ assert.notEqual(await main.js('document.querySelector("#period-start").value'),originalStart);
+ await main.click('#prev-period');
+ assert.equal(await main.js('document.querySelector("#period-start").value'),originalStart);
  // Real hit targets after animated layout, including both outside edges.
  for(const width of [1280,1024,768,390,320]){
   await main.cmd('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<800});
@@ -221,7 +226,8 @@ try{
  await sharing.click('#confirm-pay-copy');
  await sharing.until('document.querySelector("#export-msg").textContent.includes("Summary copied")','paid-copy confirmed');
  assert.deepEqual(await sharing.js('window.shareProof.copy'),[preview]);
- await sharing.click('.options > summary');await sharing.click('#hide-rate');
+ await sharing.click('.options > summary');await sharing.click('#privacy-switch');
+ assert.equal(await sharing.js('document.querySelector("#hide-rate").checked && document.querySelector("#privacy-switch").ariaPressed==="true"'),true);
  await sharing.click('#copy-summary');
  assert.equal(await sharing.js('document.querySelector("#pay-copy-review").open'),false);
  const [_,hoursOnly]=await sharing.js('window.shareProof.copy');assert.match(hoursOnly,/37:30.*37\.50/);assert.doesNotMatch(hoursOnly,/\$750\.00|Estimated gross/);
