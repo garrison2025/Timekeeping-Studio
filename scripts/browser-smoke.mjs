@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assertPrintedShiftTable} from './print-witness.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -166,22 +167,66 @@ try{
  const screenshot=await bi.cmd('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(join(artifacts,'timekeeping-biweekly-390.png'),Buffer.from(screenshot.data,'base64'));
  await bi.click('.sub:has(.names) > summary');await bi.fill('#signature','FICTIONAL-SUPERVISOR-END');
- await bi.fill('#notes',Array.from({length:32},(_,i)=>'Fictional dispatch note '+(i+1)+': verify equipment, dates and duties before applying a regular shift.').join('\n')+'\nEND-OF-FICTIONAL-NOTES');
- // 35 appended contiguous 10-minute shifts on the second Sunday to force repeated table headings through a page break.
- await bi.js('(()=>{for(let n=0;n<35;n++){document.querySelector("#add-shift").click();const last=[...document.querySelectorAll(".shift.quick")].at(-1);for(const [key,min] of [["in",n*10],["out",(n+1)*10]]){const f=last.querySelector("[data-key="+key+"]");f.value=String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0");f.dispatchEvent(new Event("input",{bubbles:true}));}}return true;})()');
+ const unbroken='NOTEWRAPBEGIN'+'syntheticlongworkingnote'.repeat(11)+'NOTEWRAPEND';
+ await bi.fill('#notes',Array.from({length:32},(_,i)=>'Fictional dispatch note '+(i+1)+': verify equipment, dates and duties before applying a regular shift.').join('\n')+'\n'+unbroken+'\nEND-OF-FICTIONAL-NOTES');
+ await bi.click('.options > summary');await bi.click('#show-project');
+ await bi.click('#advanced-shifts > summary');
+ const projectText='PROJECTWRAPBEGIN fictional greenhouse inspection and equipment handover where the label must wrap PROJECTWRAPEND';
+ await bi.fill('#advanced-shifts [data-row="0"][data-key=project]',projectText);
+ // 34 contiguous 10-minute shifts and one overnight start on the second Sunday;
+ // both page sizes must fit dates, clock punches, and the next-day annotation.
+ await bi.js('(()=>{for(let n=0;n<35;n++){document.querySelector("#add-shift").click();const last=[...document.querySelectorAll(".shift.quick")].at(-1);for(const [key,min] of (n===34?[["in",22*60],["out",6*60+30]]:[["in",n*10],["out",(n+1)*10]])){const f=last.querySelector("[data-key="+key+"]");f.value=String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0");f.dispatchEvent(new Event("input",{bubbles:true}));}}return true;})()');
  assert.equal(await bi.js('document.querySelectorAll(".shift.quick").length'),49);
+ const expectedPrintedRows=[7,8,9,10,11,14,15,16,17,18].map(day=>'2026-12-'+String(day).padStart(2,'0')+'|08:00|'+(day<14?'17:30':'15:30'));
+ const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ for(let i=0;i<34;i++)expectedPrintedRows.push('2026-12-20|'+hhmm(i*10)+'|'+hhmm((i+1)*10));
+ expectedPrintedRows.push('2026-12-20|22:00|06:30');
+ console.log('Real Chrome print engine: '+version.product);
  for(const [tag,width,height] of [['letter',8.5,11],['a4',8.2677,11.6929]]){
   const result=await bi.cmd('Page.printToPDF',{paperWidth:width,paperHeight:height,printBackground:true,preferCSSPageSize:false});
   const where=join(artifacts,'timesheet-multipage-'+tag+'.pdf');await writeFile(where,Buffer.from(result.data,'base64'));
   const pdfText=spawnSync('pdftotext',['-layout',where,'-'],{encoding:'utf8'});assert.equal(pdfText.status,0,'pdftotext required');
-  const pages=pdfText.stdout.split('\f').filter(x=>x.trim());
-  assert.ok(pages.length>=2);assert.ok(pages.filter(x=>/Paid leave.*Hourly rate/.test(x)).length>=2,'repeated hours table heading');
+  let pages;
+  try { pages=assertPrintedShiftTable(pdfText.stdout,expectedPrintedRows,tag); }
+  catch(error) {
+   // Preserve local inspection evidence even if the CI temp profile is removed.
+   // This browser test uses only generated fictional documents, not user data.
+   const raw=spawnSync('pdftotext',['-raw',where,'-'],{encoding:'utf8'});
+   const info=spawnSync('pdfinfo',[where],{encoding:'utf8'});
+   const head=text=>text.split('\f').filter(x=>x.trim()).map(p=>p.split('\n').filter(line=>line.trim()).slice(0,12));
+   console.error(tag+' print diagnostics:',JSON.stringify({size:info.stdout?.split('\n').filter(x=>/^Pages:|^Page size:/.test(x)),layout:head(pdfText.stdout),raw:head(raw.stdout||''),report:await bi.js('({heading:document.querySelector("#print-report h1")?.textContent,rows:document.querySelectorAll("#print-report tbody tr").length})')}));
+   throw error;
+  }
   const totalsPage=pages.filter(x=>x.includes('Period totals'));assert.equal(totalsPage.length,1);
   assert.ok(totalsPage[0].includes('2026-12-07 00:00')&&totalsPage[0].includes('2026-12-14 00:00'),'both week totals on the same page');
   assert.match(pages.at(-1),/FICTIONAL-SUPERVISOR-END/);
-  assert.ok(pages.some(p=>p.includes('END-OF-FICTIONAL-NOTES')));
-  assert.ok(!pages.join('').includes('Timekeeping Studio'),'no promotional host mark in export');
-  console.log(tag+' actual Chromium print '+pages.length+' pages, repeated table heading, complete notes, intact signature');
+  const printed=pages.join('\n');
+  assert.match(printed,/22:00\s+06:30\s+\(\+1 day\)/,tag+': intact overnight clock punches and next-day annotation');
+  assert.ok(printed.replace(/\s/g,'').includes(unbroken)&&printed.includes('END-OF-FICTIONAL-NOTES'),tag+': long unbroken notes wrap without lost text');
+  assert.ok(!printed.includes('Timekeeping Studio'),'no promotional host mark in export');
+  const bbox=spawnSync('pdftotext',['-bbox',where,'-'],{encoding:'utf8'});assert.equal(bbox.status,0);
+  const physical=[...bbox.stdout.matchAll(/<page width="([\d.]+)" height="([\d.]+)">([\s\S]*?)<\/page>/g)];
+  assert.equal(physical.length,pages.length,tag+': physical page count');
+  for(const [,w,h,markup] of physical){
+   assert.ok(Math.abs(+w-width*72)<1.75&&Math.abs(+h-height*72)<1.75,tag+': expected physical paper size');
+   const words=[...markup.matchAll(/xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)"/g)];
+   assert.ok(words.length>0&&words.every(([,xmin,ymin,xmax,ymax])=>+xmin>=0&&+ymin>=0&&+xmax<=+w+.5&&+ymax<=+h+.5),tag+': printed text remains inside paper');
+  }
+  // The project is a flexible column and may wrap inside a long unbroken
+  // word. Inspect its actual region so adjacent numeric text cannot mask loss.
+  const firstWords=[...physical[0][3].matchAll(/<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)">([^<]*)<\/word>/g)]
+    .map(([,x,y,,,word])=>({x:+x,y:+y,word}));
+  const projectHeading=firstWords.find(w=>w.word==='Project'),rateHeading=firstWords.find(w=>w.word==='Hourly');
+  const row1=firstWords.find(w=>w.word==='2026-12-07'&&w.y>(projectHeading?.y??Infinity));
+  const row2=firstWords.find(w=>w.word==='2026-12-08'&&w.y>(row1?.y??Infinity));
+  const firstRate=firstWords.find(w=>w.word==='$20.00'&&Math.abs(w.y-(row1?.y??Infinity))<2);
+  assert.ok(projectHeading&&rateHeading&&row1&&row2&&firstRate,tag+': positioned printed project, rate and first two dates');
+  // Body-rate and header glyph insets differ slightly. Use both to locate
+  // the neighboring column instead of treating its first currency as project.
+  const projectRight=Math.min(rateHeading.x,firstRate.x)-.25;
+  const projectWords=firstWords.filter(w=>w.x>=projectHeading.x-.5&&w.x<projectRight&&w.y>=row1.y-.5&&w.y<row2.y-.5).map(w=>w.word).join('');
+  assert.equal(projectWords,projectText.replace(/\s/g,''),tag+': full long project text inside its own printed column');
+  console.log(tag+' actual Chromium print '+pages.length+' pages, 45 exact ordered rows, each data-page heading, overnight, long notes and signature inside paper');
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
