@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {assertPrintedShiftTable} from './print-witness.mjs';
+import {openChromeHarness} from './chrome-transport.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -16,25 +17,12 @@ const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,P
 const serverLog=await once(server.stdout,'data');
 const base=String(serverLog[0]).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
 assert.ok(base,'local static site started');
-const child=spawn(chromeBin,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--remote-debugging-pipe','--user-data-dir='+join(temp,'profile'),'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
-let serial=0,pending=new Map(),tail=Buffer.alloc(0),debug=[];
-child.stdio[4].on('data',data=>{
- tail=Buffer.concat([tail,data]);let split;
- while((split=tail.indexOf(0))>=0){
-  const raw=tail.subarray(0,split);tail=tail.subarray(split+1);
-  const message=JSON.parse(raw.toString('utf8'));
-  if(message.id){const op=pending.get(message.id);pending.delete(message.id);if(op)message.error?op.reject(new Error(message.error.message)):op.resolve(message.result);}
-  else if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
-  else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
- }
-});
-const network=[];
-function cdp(method,params={},sessionId){
- const mid=++serial;
- return new Promise((resolve,reject)=>{
-  pending.set(mid,{resolve,reject});child.stdio[3].write(JSON.stringify({id:mid,method,params,...(sessionId?{sessionId}:{})})+'\0');
-  const timer=setTimeout(()=>{if(pending.delete(mid))reject(new Error(method+' timeout'));},8000);timer.unref();
- });
+const network=[],debug=[];
+let chrome;
+const cdp=(...args)=>chrome.cdp(...args);
+function observe(message){
+ if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
+ else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
 }
 async function tab(browserContextId){
  const {targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId});
@@ -66,7 +54,8 @@ async function tab(browserContextId){
  return {go,js,until,fill,click,text,tabKey,cmd};
 }
 try{
- const version=await cdp('Browser.getVersion');
+ chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
+ const {version}=chrome;
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const main=await tab(ctx);
@@ -314,7 +303,7 @@ try{
  console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, overtime/PTO, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, backup restore/quota model, live stale-tab protect, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
- try{await cdp('Browser.close');}catch{}
- child.kill();server.kill();await hold(200);
+ if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}
+ server.kill();await hold(200);
  await rm(temp,{recursive:true,force:true,maxRetries:3,retryDelay:200});
 }
