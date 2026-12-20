@@ -150,7 +150,67 @@ function createPrint(c,result){
     '</section>'+(c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
+const monthDay=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+
+// Enhance only complete, consecutive sets of seven. Split, moved or extra
+// shifts always keep their original row number and native input elements.
+function foldWeek(area,card,openDays){
+  for(let start=0;start<count[card.mode];start+=7){
+    const week=card.rows.slice(start,start+7);
+    if(week.length!==7||week.some((r,j)=>dayNumber(r.date)!==dayNumber(card.start)+start+j))continue;
+    const deck=document.createElement('div');
+    deck.className='fold-week';
+    deck.setAttribute('role','group');
+    deck.setAttribute('aria-label','Seven days from '+week[0].date);
+    const slot=start/7;
+    const first=id('shift-'+start);
+    first.before(deck);
+    if(card.mode==='biweekly'){
+      const title=document.createElement('h3');
+      title.className='fold-heading';
+      title.textContent='Week '+(slot+1);
+      deck.before(title);
+    }
+    const select=j=>{
+      openDays[slot]=j;
+      Array.from(deck.children).forEach((item,k)=>{
+        const on=k===j;
+        item.classList.toggle('chosen',on);
+        item.querySelector('.fold-day').setAttribute('aria-expanded',String(on));
+        item.querySelectorAll('input').forEach(input=>input.tabIndex=on?0:-1);
+      });
+    };
+    week.forEach((r,j)=>{
+      const row=id('shift-'+(start+j)),date=new Date(dayNumber(r.date)*86400000);
+      const button=document.createElement('button'),fields=document.createElement('div');
+      button.type='button';button.className='fold-day';
+      fields.className='fold-inputs';fields.id='entry-'+(start+j);
+      button.setAttribute('aria-controls',fields.id);
+      button.innerHTML='<span>'+weekday.format(date)+'<small>'+monthDay.format(date)+'</small></span><b></b>';
+      row.firstElementChild.replaceWith(button);
+      fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
+      row.append(fields);deck.append(row);
+      row.style.setProperty('--angle',(3-j)*1.25+'deg');
+      row.style.setProperty('--rise',Math.abs(j-3)*4+'px');
+      button.onclick=()=>select(j);
+      row.addEventListener('focusin',e=>{
+        if(e.target.matches('input')&&!row.classList.contains('chosen'))select(j);
+      });
+      button.onkeydown=e=>{
+        const delta={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];
+        if(!delta)return;
+        e.preventDefault();
+        const next=(j+delta+7)%7;
+        select(next);deck.children[next].querySelector('button').focus({preventScroll:true});
+      };
+    });
+    const current=week.findIndex(r=>r.date===today());
+    select(openDays[slot]??(current<0?0:current));
+  }
+}
+
 export function startWorkbench(bi){
+  const openDays=[];
   const store=localTimeStore();
   const loaded=loadedState(store,bi?'biweekly':'weekly');
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
@@ -183,6 +243,7 @@ export function startWorkbench(bi){
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
     busyFields.forEach(k=>{id(k).value=state[k];});
     formArea.innerHTML=state.rows.map(shortRow).join('')+'<details class="sub" id="advanced-shifts"><summary>Shift details: extra dates, pay rates, paid rest, meal placement and day rollover</summary>'+state.rows.map((r,i)=>optionRow(r,i,state)).join('')+'</details>';
+    foldWeek(formArea,state,openDays);
     if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)formArea.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
@@ -205,6 +266,11 @@ export function startWorkbench(bi){
       group.classList.toggle('invalid',!!err);
       group.querySelectorAll('input').forEach(el=>{if(err)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');});
       id('problem-'+i).textContent=err||'';
+      const badge=group.querySelector('.fold-day b');
+      if(badge){
+        const n=entry?.leave?entry.leaveMinutes:entry?.worked;
+        badge.textContent=err?'Check':n==null?'+':(entry.leave?'PTO ':'')+(n%60?hhmm(n):n/60+'h');
+      }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
     const resultBox=id('totals');
@@ -294,6 +360,7 @@ export function startWorkbench(bi){
     update(true);id('advanced-shifts').querySelector('summary').focus();
   });
   formArea.addEventListener('keydown',e=>{
+    if(!e.target.matches('input'))return;
     const k=e.target.dataset.key, index=+e.target.dataset.row;
     if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey||!e.target.closest('.quick'))return;
     const nextKey=e.shiftKey?({out:'in',meal:'out'}[k]):({in:'out',out:'meal'}[k]);
