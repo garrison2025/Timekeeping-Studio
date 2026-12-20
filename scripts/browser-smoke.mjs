@@ -346,6 +346,50 @@ try{
  assert.equal((await dstSave.js(savedDst)).id,JSON.parse(validDstBytes).records[0].id);
  assert.equal(await dstSave.js('document.querySelector("#rescue-card").hidden && !document.querySelector("#csv").disabled'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:dstSaveCtx});
+ // Applying Monday never erases pre-entered details or adds a second shift to a date.
+ const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
+ await monday.fill('#period-start','2026-12-14');
+ await monday.click('.options > summary');await monday.click('#show-project');
+ await monday.click('#advanced-shifts > summary');
+ const field=(row,key)=>'[data-row="'+row+'"][data-key="'+key+'"]';
+ const put=(row,key,value)=>monday.fill(field(row,key),value);
+ const rowAccess=`(()=>[...document.querySelectorAll('#advanced-shifts [data-key=date]')].map(date=>{
+   const values=Object.fromEntries([...document.querySelectorAll('[data-row="'+date.dataset.row+'"][data-key]')]
+     .map(el=>[el.dataset.key,el.type==='checkbox'?el.checked:el.value]));
+   return values;
+ }))()`;
+ await put(0,'in','09:00');await put(0,'out','17:00');await put(0,'meal','30');
+ await put(0,'project','FICTIONAL-MONDAY');await put(0,'rate','20');
+ await put(1,'project','FICTIONAL-TUESDAY-ALREADY-SET');await put(1,'rate','35');await put(1,'meal','0');
+ await put(3,'in','10:00');await put(3,'out','14:00');
+ await monday.click('#add-shift');await put(7,'date','2026-12-17');
+ await monday.click('#add-shift');await put(8,'date','2026-12-18');
+ const before=await monday.js(rowAccess);
+ for(const i of [2,4,8])assert.deepEqual([before[i].in,before[i].meal,before[i].rate,before[i].project,before[i].kind,before[i].overnight],['','','','','work',false]);
+ await monday.click('#apply-monday');
+ assert.match(await monday.text('#export-msg'),/filled 2 untouched weekday rows/);
+ const after=await monday.js(rowAccess);
+ assert.deepEqual(after.map(row=>row.date),before.map(row=>row.date),'scheduled dates remain unchanged');
+ for(const i of [0,1,3,5,6,7,8])assert.deepEqual(after[i],before[i],'existing or extra row '+i+' remains unchanged');
+ assert.deepEqual([after[1].in,after[1].meal,after[1].rate,after[1].project],['','0','35','FICTIONAL-TUESDAY-ALREADY-SET']);
+ for(const i of [2,4])assert.deepEqual(after[i],{...before[0],date:before[i].date},'one Monday shift copied into untouched date '+before[i].date);
+ await monday.click('#apply-monday');
+ assert.match(await monday.text('#export-msg'),/No untouched Tuesday–Friday rows/);
+ assert.deepEqual(await monday.js(rowAccess),after,'applying again is a no-op');
+ await monday.until('JSON.parse(localStorage.getItem("timekeeping-studio:v1"))?.records[0]?.rows[4]?.in==="09:00"','two Monday copies saved locally');
+ const storedMonday=await monday.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows');
+ assert.deepEqual([storedMonday[1].meal,storedMonday[1].rate,storedMonday[1].project,storedMonday[7].in,storedMonday[8].in],['0','35','FICTIONAL-TUESDAY-ALREADY-SET','','']);
+ await cdp('Target.disposeBrowserContext',{browserContextId:mondayCtx});
+ const {browserContextId:zeroMealCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const zeroMeal=await tab(zeroMealCtx);await zeroMeal.go('/','#shift-0 input');
+ await zeroMeal.fill('#period-start','2026-12-14');
+ await zeroMeal.fill(field(0,'in'),'09:00');await zeroMeal.fill(field(0,'out'),'17:00');await zeroMeal.fill(field(0,'meal'),'30');
+ await zeroMeal.fill(field(1,'meal'),'0');
+ await zeroMeal.click('#apply-monday');
+ assert.match(await zeroMeal.text('#export-msg'),/filled 3 untouched weekday rows/);
+ assert.deepEqual(await zeroMeal.js(`[document.querySelector('#shift-1 [data-key=in]').value,document.querySelector('#shift-1 [data-key=meal]').value,document.querySelector('#shift-2 [data-key=in]').value]`),['','0','09:00'],'explicit zero alone is a detail; genuinely blank Wednesday still fills');
+ await cdp('Target.disposeBrowserContext',{browserContextId:zeroMealCtx});
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
@@ -573,7 +617,7 @@ try{
  }
  assert.deepEqual(network.filter(url=>url&&!url.startsWith(base+'/')&&!url.startsWith('data:')&&!url.startsWith('blob:')),[]);
  assert.deepEqual(debug,[]);
- console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, overtime and dated/undated PTO chronology, subject-only mail and pay preview, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
+ console.log(version.product+': 320/390 layout, keyboard, Daily/Weekly/Biweekly, start/partway Clock Out, exact and optional punch simulation, partial workweek export warnings, nonexistent elapsed punch save protection, overtime and dated/undated PTO chronology, subject-only mail and pay preview, safe Apply Monday with prefilled dates/explicit zero/extra blanks, both copy-period previews, optional recurring rate and no-overwrite, four static PDF downloads, CSV, reviewed backup restore/cancel/stale-match, quota and stale-tab local rescue, true unsaved beforeunload, copy and deletion passed without off-origin page requests.');
 }catch(error){console.error(error);process.exitCode=1;}
 finally{
  if(chrome){try{await cdp('Browser.close');}catch{}await chrome.stop();}

@@ -304,11 +304,18 @@ export function startWorkbench(bi){
   id('apply-monday').addEventListener('click',()=>{
     const first=state.rows.slice(0,7).find(r=>new Date(dayNumber(r.date)*86400000).getUTCDay()===1&&r.in&&r.out&&r.kind==='work');
     if(!first){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
-    const days=new Set([1,2,3,4].map(d=>addDays(first.date,d)));
-    const targets=state.rows.filter(r=>days.has(r.date) && !r.in&&!r.out&&r.kind==='work');
-    if(!targets.length){exportMsg('No empty Tuesday–Friday rows in this workweek. Existing shifts were not changed.');return;}
+    const fields=['in','out','meal','mealStart','paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
+    // Blank work rows use empty strings, not zero. A typed zero still counts as a detail.
+    const untouched=r=>r.kind==='work'&&r.overnight!==true&&fields.every(k=>r[k]==null||r[k]==='');
+    const targets=[];
+    for(let weekday=1;weekday<=4;weekday++){
+      const date=addDays(first.date,weekday), dayRows=state.rows.filter(r=>r.date===date);
+      // One copy at most, and none on a date with any pre-entered shift or detail.
+      if(dayRows.length && dayRows.every(untouched))targets.push(dayRows[0]);
+    }
+    if(!targets.length){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
     for(const row of targets){const d=row.date;Object.assign(row,first,{date:d});}
-    update(true);exportMsg('Filled '+targets.length+' empty weekday rows. Existing shifts were preserved.');
+    update(true);exportMsg('Monday filled '+targets.length+' untouched weekday '+(targets.length===1?'row':'rows')+'. Dates with existing details were not changed.');
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){
