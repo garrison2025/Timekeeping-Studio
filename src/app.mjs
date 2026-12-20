@@ -1,6 +1,6 @@
 import {startWorkbench,startSaved} from './workbench.mjs?v=week23';
 import {addDays,hhmm,money} from './core/time.mjs';
-import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
+import {overtimeWorksheet,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -92,10 +92,28 @@ function startPto(){
     }
     const open=['weekly','biweekly'].includes(mode);id('next-pay').hidden=!open;form.elements.nextPayDate.required=open;}
   freq();id('frequency').addEventListener('change',freq);
-  form.addEventListener('input',()=>{id('ledger').replaceChildren();out.textContent='';});
+  const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
+  const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
+  function checkOpening(force=false){
+    opening.min=policy.value==='warn'?'-99999.99':'0';
+    let message='';
+    if(force||opening.value!==''||opening.validity.badInput){
+      try{ptoOpeningBalance(opening.value,policy.value);}catch(error){message=error.message;}
+    }
+    if(openingError.textContent!==message)openingError.textContent=message;
+    openingError.hidden=!message;
+    if(message){opening.setAttribute('aria-invalid','true');opening.setAttribute('aria-describedby',openingError.id);}
+    else{opening.removeAttribute('aria-invalid');opening.removeAttribute('aria-describedby');}
+    return !message;
+  }
+  checkOpening();
+  form.addEventListener('input',event=>{clearProjection();if(event.target===opening||event.target===policy)checkOpening();});
+  policy.addEventListener('change',()=>{clearProjection();checkOpening();});
+  opening.addEventListener('invalid',()=>{clearProjection();checkOpening(true);});
   function calc(){
     const ledger=id('ledger');
     ledger.replaceChildren();
+    if(!checkOpening(true)){out.textContent='';opening.focus();return;}
     try{const data=ptoProjection(Object.fromEntries(new FormData(form)));const hours=c=>(c/100).toFixed(2)+' h';
       if(data.ledger.length){
         const columns=['opening','expired','added','skipped','used','closing'];

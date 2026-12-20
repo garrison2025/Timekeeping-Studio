@@ -29,6 +29,18 @@ export function overtimeWorksheet(rows) {
   return {valid:!errors.length,errors,lines,minutes:errors.length?null:worked,cents:errors.length?null:Number((scaled+300n)/600n)};
 }
 
+// The opening snapshot can already include a deficit; later debits still follow the selected policy.
+export function ptoOpeningBalance(value,negativePolicy){
+  const match=/^(-?)(\d{1,5}(?:\.\d{1,2})?)$/.exec(String(value??''));
+  if(!match)throw new RangeError('Enter a current balance from '+(negativePolicy==='warn'?'−99,999.99':'0')+' to 99,999.99 hours, with at most two decimal places.');
+  const magnitude=rateCents(match[2]);
+  if(match[1]&&magnitude){
+    if(negativePolicy!=='warn')throw new RangeError('Choose Show shortfall to start from a negative balance, or enter a nonnegative balance.');
+    return -magnitude;
+  }
+  return magnitude;
+}
+
 const daysPeriod={weekly:7,biweekly:14}, count={weekly:52,biweekly:26,semimonthly:24,monthly:12,annual:1,hourly:10000};
 const lastOfMonth=(year,month)=>Math.trunc(Date.UTC(year,month,0)/86400000);
 export function ptoProjection(input) {
@@ -37,7 +49,7 @@ export function ptoProjection(input) {
   if(project<asOf||project-asOf>366*10)throw new RangeError('Projection must be on or after the balance date and within ten years.');
   const frequency=input.frequency;
   if(!Object.hasOwn(count,frequency))throw new RangeError('Choose a supported pay frequency.');
-  const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):asHundred(input.annual,'Annual allowance'), start=asHundred(input.balance,'Current balance'), used=asHundred(input.used||'0','Additional PTO used');
+  const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):asHundred(input.annual,'Annual allowance'), start=ptoOpeningBalance(input.balance,input.negative), used=asHundred(input.used||'0','Additional PTO used');
   const useDay=input.usedDate===''||input.usedDate==null?null:dayNumber(input.usedDate);
   if(useDay!=null){
     if(useDay<asOf)throw new RangeError('This use date is before the opening balance. Earlier use should already be included in that balance.');

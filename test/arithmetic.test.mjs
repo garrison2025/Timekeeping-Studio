@@ -1,7 +1,7 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
 import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel, NonexistentWeekAnchorError} from '../src/core/time.mjs';
-import {overtimeWorksheet, ptoProjection} from '../src/core/forms.mjs';
+import {overtimeWorksheet, ptoProjection,ptoOpeningBalance} from '../src/core/forms.mjs';
 import {csvFromRows} from '../src/core/export.mjs';
 const weekStart='2026-12-13';
 const run=(rows,o={})=>timecard(rows,{weekStart,...o});
@@ -253,6 +253,35 @@ t('custom year applies carry, grant, ceiling and use in order',()=>{
  const p=ptoProjection(policy);
  assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
  assert.equal(p.days,9);
+});
+t('PTO can resume an allowed negative opening without replaying older use or losing carryover expiry',()=>{
+ const b={hireDate:'2025-01-01',balanceDate:'2026-12-14',balance:'2',projectDate:'2026-12-16',usedDate:'2026-12-15',used:'4',
+  negative:'warn',frequency:'monthly',annual:'96',max:'10',carry:'5',resetMonth:'1'};
+ const snapshot=ptoProjection(b);assert.equal(snapshot.hundredths,-200);assert.equal(snapshot.shortfall,true);
+ const uninterrupted=ptoProjection({...b,projectDate:'2027-01-01'});
+ const restart={...b,balanceDate:'2026-12-16',balance:'-2.00',projectDate:'2027-01-01',used:'0',usedDate:''};
+ const resumed=ptoProjection(restart);
+ assert.deepEqual(resumed.ledger,uninterrupted.ledger.slice(1));
+ assert.deepEqual(resumed.ledger.map(r=>[r.date,r.opening,r.added,r.expired,r.used,r.closing]),
+  [['2026-12-31',-200,800,0,0,600],['2027-01-01',600,0,100,0,500]]);
+ assert.deepEqual([resumed.hundredths,resumed.carryLost,resumed.shortfall,resumed.undatedUsed],[500,100,false,0]);
+ assert.throws(()=>ptoProjection({...restart,negative:'block'}),/Choose Show shortfall/);
+ assert.throws(()=>ptoProjection({...restart,negative:undefined}),/Choose Show shortfall/);
+ assert.throws(()=>ptoProjection({...b,negative:'block'}),/exceeds the available balance on 2026-12-15/);
+ assert.equal(ptoProjection({...restart,balance:'0'}).ledger[0].closing,800);
+ assert.equal(ptoProjection({...restart,balance:'2'}).ledger[0].closing,1000);
+});
+t('only the opening balance accepts explicit bounded signed hundredths in Show shortfall',()=>{
+ for(const v of [undefined,null,'','-','NaN','Infinity',Infinity,'-100000','100000','-1.001','1e3','-1e3','+2','--2',' 1'])
+  assert.throws(()=>ptoOpeningBalance(v,'warn'),/Enter a current balance/);
+ assert.equal(ptoOpeningBalance('-99999.99','warn'),-9999999);
+ assert.equal(ptoOpeningBalance('99999.99','block'),9999999);
+ assert.equal(ptoOpeningBalance('-0.00','block'),0);
+ assert.equal(ptoOpeningBalance('-0.01','warn'),-1);
+ assert.throws(()=>ptoOpeningBalance('-0.01','block'),/Choose Show shortfall/);
+ assert.throws(()=>ptoProjection({...policy,annual:'-1'}),/Annual allowance/);
+ assert.throws(()=>ptoProjection({...policy,used:'-1'}),/Additional PTO used/);
+ assert.throws(()=>ptoProjection({...policy,carry:'-1'}),/Annual carryover/);
 });
 t('hourly accrual keeps fractional credits, observes waiting days and refuses duplicate work dates',()=>{
  const x={...policy,balance:'0',used:'0',usedDate:'',hireDate:'2026-03-31',waitDays:'2',frequency:'hourly',hourlyRate:'4',workLog:'2026-04-01 8\n2026-04-02 7.50'};
