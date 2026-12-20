@@ -179,7 +179,17 @@ try{
   const result=await bi.cmd('Page.printToPDF',{paperWidth:width,paperHeight:height,printBackground:true,preferCSSPageSize:false});
   const where=join(artifacts,'timesheet-multipage-'+tag+'.pdf');await writeFile(where,Buffer.from(result.data,'base64'));
   const pdfText=spawnSync('pdftotext',['-layout',where,'-'],{encoding:'utf8'});assert.equal(pdfText.status,0,'pdftotext required');
-  const pages=assertPrintedShiftTable(pdfText.stdout,expectedPrintedRows,tag);
+  let pages;
+  try { pages=assertPrintedShiftTable(pdfText.stdout,expectedPrintedRows,tag); }
+  catch(error) {
+   // Preserve local inspection evidence even if the CI temp profile is removed.
+   // This browser test uses only generated fictional documents, not user data.
+   const raw=spawnSync('pdftotext',['-raw',where,'-'],{encoding:'utf8'});
+   const info=spawnSync('pdfinfo',[where],{encoding:'utf8'});
+   const head=text=>text.split('\f').filter(x=>x.trim()).map(p=>p.split('\n').filter(line=>line.trim()).slice(0,12));
+   console.error(tag+' print diagnostics:',JSON.stringify({size:info.stdout?.split('\n').filter(x=>/^Pages:|^Page size:/.test(x)),layout:head(pdfText.stdout),raw:head(raw.stdout||''),report:await bi.js('({heading:document.querySelector("#print-report h1")?.textContent,rows:document.querySelectorAll("#print-report tbody tr").length})')}));
+   throw error;
+  }
   const totalsPage=pages.filter(x=>x.includes('Period totals'));assert.equal(totalsPage.length,1);
   assert.ok(totalsPage[0].includes('2026-12-07 00:00')&&totalsPage[0].includes('2026-12-14 00:00'),'both week totals on the same page');
   assert.match(pages.at(-1),/FICTIONAL-SUPERVISOR-END/);
