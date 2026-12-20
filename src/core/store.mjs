@@ -120,11 +120,13 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         return saved;
       });
     },
-    async remove(id,expectedRevision){
+    async remove(reviewedCard){
+      const reviewed=safeCard(reviewedCard), snapshot=JSON.stringify(reviewed);
       return exclusive(()=>{
-        const r=read(),old=r.find(x=>x.id===id);
-        if(!old||old.rev!==expectedRevision)throw new Error('The saved card changed; refresh the list before removing it.');
-        atomicSave(storage,r.filter(x=>x.id!==id));return true;
+        const r=read(),old=r.find(x=>x.id===reviewed.id);
+        // A different restored card can reuse both the ID and revision.
+        if(!old||JSON.stringify(old)!==snapshot)throw new Error('The saved card changed. Nothing was removed; review the current card before trying again.');
+        atomicSave(storage,r.filter(x=>x.id!==reviewed.id));return true;
       });
     },
     previewRestore(text){

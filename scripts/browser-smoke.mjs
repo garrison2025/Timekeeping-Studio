@@ -5,6 +5,7 @@ import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
 import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
+import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,readFile,readdir,rm,writeFile,mkdir,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -80,6 +81,12 @@ try{
   await assertCopyRejectsNonexistentElapsedTarget(await tab(copyGapContext));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:copyGapContext});
+ }
+ const {browserContextId:archiveDeleteContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  await assertArchiveDeleteChecksRestoredSnapshot(await tab(archiveDeleteContext),await tab(archiveDeleteContext),join(temp,'archive-delete-synthetic-restore.json'));
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:archiveDeleteContext});
  }
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});

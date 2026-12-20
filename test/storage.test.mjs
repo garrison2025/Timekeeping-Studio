@@ -144,8 +144,29 @@ t('no safe locking writes fail closed; clone shifts dates and removes signature;
  const card=await a.save(baseline,0);
  const copy=copyPrior(card,'local-test-c');
  assert.equal(copy.start,'2026-12-20');assert.equal(copy.rows[0].date,'2026-12-20');assert.equal(copy.signature,'');assert.equal(copy.rev,0);
- await assert.rejects(a.remove(card.id,0),/changed/);assert.equal(a.read().length,1);
- await a.remove(card.id,1);assert.equal(a.read().length,0);
+ await assert.rejects(unsafe.remove(card),/multi-tab/);assert.equal(a.read().length,1);
+ await assert.rejects(a.remove({...card,rev:2}),/changed/);assert.equal(a.read().length,1);
+ await a.remove(card);assert.equal(a.read().length,0);
+});
+
+t('archive deletion cannot remove a restored card with the same ID, revision and timestamp but different entries',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock),b=createStore(f.io,f.locks,safeClock);
+ const original=await a.save(baseline,0);
+ const reviewed=a.read()[0];
+ await b.remove(original);
+ const restored={...reviewed,rows:[{...reviewed.rows[0],out:'16:00'}]};
+ const text=JSON.stringify({format:'Timekeeping Studio',version:1,records:[restored]});
+ assert.deepEqual(await b.restore(b.previewRestore(text)),{added:1,duplicates:0,conflicts:0});
+ await b.save({...baseline,id:'unrelated-fixture'},0);
+ const before=f.bytes,writes=f.writes;
+ await assert.rejects(a.remove(reviewed),/Nothing was removed; review the current card/);
+ assert.equal(f.writes,writes);assert.equal(f.bytes,before);
+ assert.equal(a.read().find(x=>x.id===reviewed.id).rows[0].out,'16:00');
+ const current=a.read().find(x=>x.id===reviewed.id);
+ await b.save({...a.read().find(x=>x.id==='unrelated-fixture'),notes:'Other card changed after review'},1);
+ await a.remove(current);
+ assert.deepEqual(b.read().map(x=>x.id),['unrelated-fixture']);
+ assert.equal(b.read()[0].notes,'Other card changed after review');
 });
 
 const previousPeriod={...baseline,start:'2026-12-07',notes:'One-off fixture',signature:'Fictional signature',employee:'Fictional worker',department:'One shift project',rows:[

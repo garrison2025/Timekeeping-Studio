@@ -596,7 +596,7 @@ export function startSaved(){
     if(!remove&&!copy)return;
     try{
       const card=store.read().find(c=>c.id===(remove||copy));if(!card)throw new Error('This card changed. Refresh the list.');
-      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card.id,card.rev);notify('Card removed from this browser.');});
+      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card);notify('Card removed from this browser.');});
       else openCycleCopy(card,saved=>{location.href=url(saved);});
     }catch(e){notify(e.message);}
   });
