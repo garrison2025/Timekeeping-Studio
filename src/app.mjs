@@ -1,12 +1,16 @@
 import {startWorkbench,startSaved} from './workbench.mjs';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,ptoProjection} from './core/forms.mjs';
+import {csvFromRows,saveDownload} from './core/export.mjs';
+import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function startOvertime(){
   const rows=[];
-  const container=id('ot-rows');
+  const container=id('ot-rows'), fileActions=['ot-print','ot-csv','ot-xlsx'];
+  let work;
+  const note=s=>id('ot-export-message').textContent=s;
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
@@ -18,7 +22,9 @@ function startOvertime(){
     calc();
   }
   function calc(){
-    const work=overtimeWorksheet(rows), byLine=new Map(work.lines.map(x=>[x.index,x]));
+    work=overtimeWorksheet(rows);
+    const byLine=new Map(work.lines.map(x=>[x.index,x]));
+    fileActions.forEach(k=>id(k).disabled=!work.valid||work.lines.length===0);
     rows.forEach((_,i)=>{
       const error=work.errors.find(x=>x.index===i);
       id('ot-err-'+i).textContent=error?.message||'';
@@ -28,6 +34,30 @@ function startOvertime(){
     });
     id('ot-result').textContent=work.valid&&work.lines.length?'Estimated before deductions: '+money(work.cents)+' · '+hhmm(work.minutes)+' total time':(!work.valid?'Complete the flagged lines before totaling.':'');
   }
+  function report(){return manualReport(rows,work,!id('ot-hide-pay').checked);}
+  function output(r){
+    const pay=Object.hasOwn(r,'gross');
+    return {summary:['Total worked','',r.minutes,hhmm(r.minutes),(r.minutes/60).toFixed(2)],
+      lines:r.lines.map(x=>[x.date,x.description,x.minutes,hhmm(x.minutes),(x.minutes/60).toFixed(2),...(pay?[money(x.rate),x.multiplier,money(x.cents)]:[])])};
+  }
+  function print(){
+    const article=id('print-report');
+    if(!work?.valid||!work.lines.length){article.textContent='Complete a valid line before printing this worksheet.';return;}
+    const r=report(),display=output(r);
+    const tr=(row,tag)=>'<tr>'+row.map(x=>'<'+tag+(tag==='th'?' scope="col"':'')+'>'+e(x)+'</'+tag+'>').join('')+'</tr>';
+    article.innerHTML='<h1>'+r.title+'</h1><table><thead>'+tr(r.cols,'th')+'</thead><tbody>'+display.lines.map(row=>tr(row,'td')).join('')+'</tbody></table><section class="print-totals"><p>Total worked: '+hhmm(r.minutes)+' / '+(r.minutes/60).toFixed(2)+' h</p>'+(Object.hasOwn(r,'gross')?'<p>Estimated before deductions: '+money(r.gross)+'</p>':'')+'</section>';
+  }
+  window.addEventListener('beforeprint',print);
+  function exporting(idName,fn){
+    id(idName).addEventListener('click',()=>{try{fn();}catch(err){note('Export did not start: '+err.message);}});
+  }
+  exporting('ot-xlsx',()=>{const r=report();saveDownload(overtimeXlsx(r),Object.hasOwn(r,'gross')?'overtime-worksheet-filled.xlsx':'overtime-worksheet-filled-time-only.xlsx',xlsxMime);note('Excel download started. Review any pay details typed into descriptions before sharing.');});
+  exporting('ot-csv',()=>{
+    const r=report(),display=output(r), exportRows=[[r.title],r.cols,...display.lines,display.summary];
+    if(Object.hasOwn(r,'gross'))exportRows.push(['Estimated before deductions',money(r.gross)]);
+    saveDownload(csvFromRows(exportRows),'overtime-worksheet-filled.csv','text/csv;charset=utf-8');note('CSV download started.');
+  });
+  exporting('ot-print',()=>{print();window.print();note('Choose Save as PDF to keep a local copy.');});
   rows.push(blank(),blank(),blank());render();
   container.addEventListener('input',event=>{
     const el=event.target;if(el.dataset.k){rows[+el.dataset.i][el.dataset.k]=el.value;calc();}
