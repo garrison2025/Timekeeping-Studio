@@ -1,3 +1,4 @@
+import {unpackXlsx,numeric} from './xlsx-witness.mjs';
 import assert from 'node:assert/strict';
 import {assertPrintedShiftTable} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
@@ -220,6 +221,10 @@ try{
   for(let i=0;i<35;i++){const paths=(await readdir(temp)).filter(n=>!n.endsWith('.crdownload')&&match.test(n));if(paths.length)return join(temp,paths[0]);await hold(70);}
   throw new Error('Download missing: '+match);
  };
+ await main.click('#xlsx');
+ const book=unpackXlsx(await readFile(await capturedDownload(/^timesheet-.*-filled-time-only\.xlsx$/)));
+ assert.doesNotMatch(book.text,/Hourly rate USD|Pre-tax estimate|Estimate USD/);
+ assert.match(book.sheet,/Signature/);
  const csv=await readFile(await capturedDownload(/^timesheet-.*\.csv$/),'utf8');
  assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=4+4 中文"'));assert.ok(!csv.includes('Hourly rate USD'));
  // Genuine browser calculation in one disposable context, using fictional shifts only.
@@ -596,7 +601,7 @@ try{
  await cdp('Browser.setDownloadBehavior',{browserContextId:otContext,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const ot=await tab(otContext);await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await ot.go('/overtime-calculator/','.overtime-row');
- const otButtonsOff='document.querySelector("#ot-csv").disabled&&document.querySelector("#ot-print").disabled';
+ const otButtonsOff='document.querySelector("#ot-xlsx").disabled&&document.querySelector("#ot-csv").disabled&&document.querySelector("#ot-print").disabled';
  assert.equal(await ot.js(otButtonsOff),true);
  assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth'),true);
  await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
@@ -620,6 +625,18 @@ try{
  assert.equal(await ot.js('window.otClickedPrint && document.querySelector("#print-report tbody").rows.length===3'),true);
  assert.match((await otPdf('160')).text,/Worked: 6:00.*\$160\.00/);
  assert.match(await otCsv('160'),/"","Total estimate before deductions","360","","","160\.00"/);
+ await ot.click('#ot-xlsx');
+ numeric(unpackXlsx(await readFile(await capturedDownload(/^overtime-worksheet-filled\.xlsx$/))).sheet,'Pre-tax estimate USD',160);
+ await ot.click('#ot-hide-pay');
+ await ot.click('#ot-xlsx');
+ await ot.click('#ot-csv');
+ const privateBook=unpackXlsx(await readFile(await capturedDownload(/^overtime-worksheet-filled-time-only\.xlsx$/)));
+ const privateCsv=await readFile(await capturedDownload(/^manual-time-only\.csv$/),'utf8');
+ for(const output of [privateBook.text,privateCsv,(await otPdf('hidden')).text]){
+  assert.doesNotMatch(output,/160\.00|Hourly rate|multiplier|estimate USD/i);
+  assert.match(output,/Total worked/i);
+ }
+ await ot.click('#ot-hide-pay');
  await ot.fill('#ot-rows [data-i="1"][data-k=minutes]','60');
  assert.equal(await ot.js(otButtonsOff),true);
  assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
@@ -688,7 +705,13 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
 
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
- assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),4);
+ assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
+ for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
+  await templates.click('a[href="/downloads/'+name+'"]');
+  const bytes=await readFile(await capturedDownload(new RegExp('^'+name+'$')));
+  assert.deepEqual(bytes,await readFile('dist/downloads/'+name));
+  assert.match(unpackXlsx(bytes).sheet,/COUNTA/);
+ }
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
  const templateEditor=await tab(ctx);await templateEditor.go('/timesheet-templates/','.template-grid');
  await templateEditor.click('a[href="/?template=weekly"]');await templateEditor.until('location.search==="?template=weekly"&&document.querySelectorAll(".shift.quick").length===7','weekly editable template');
