@@ -70,7 +70,7 @@ function startOvertime(){
     if(!button)return;rows.splice(+button.dataset.remove,1);if(!rows.length)rows.push(blank());render();id('ot-add').focus();
   });
   id('ot-add').addEventListener('click',()=>{
-    if(rows.length>=70){id('ot-result').textContent='At most 70 pay lines.';return;}
+    if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
     rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{
@@ -82,22 +82,37 @@ function startPto(){
   const form=id('ptoform'),out=id('pto-result');
   form.elements.balanceDate.value=localToday();
   form.elements.projectDate.value=addDays(localToday(),90);
-  function freq(){const mode=id('frequency').value;const open=['weekly','biweekly'].includes(mode);id('next-pay').hidden=!open;form.elements.nextPayDate.required=open;}
+  function freq(){
+    const mode=id('frequency').value;
+    id('work-log').hidden=mode!=='hourly';
+    for(const field of [form.elements.annual,form.elements.hourlyRate]){
+      const active=(mode==='hourly')===(field.name==='hourlyRate');
+      field.closest('label').hidden=field.disabled=!active;
+      field.required=active;
+    }
+    const open=['weekly','biweekly'].includes(mode);id('next-pay').hidden=!open;form.elements.nextPayDate.required=open;}
   freq();id('frequency').addEventListener('change',freq);
-  form.addEventListener('input',()=>{out.textContent='';});
+  form.addEventListener('input',()=>{id('ledger').replaceChildren();out.textContent='';});
   function calc(){
+    const ledger=id('ledger');
+    ledger.replaceChildren();
     try{const data=ptoProjection(Object.fromEntries(new FormData(form)));const hours=c=>(c/100).toFixed(2)+' h';
+      if(data.ledger.length){
+        const columns=['opening','expired','added','skipped','used','closing'];
+        ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>Date</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
+          data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event)+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+      }
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
-      out.textContent='Projected balance: '+hours(data.hundredths)+' · Estimated credits '+hours(data.accrued)+' in '+data.credits+' pay period(s) · Carryover removed '+hours(data.carryLost)+' · Not accrued at max cap '+hours(data.capLost)+detail+
+      out.textContent='Projected balance: '+hours(data.hundredths)+' · Estimated credits '+hours(data.accrued)+' in '+data.credits+' credit event(s) · Carryover removed '+hours(data.carryLost)+' · Not accrued at max cap '+hours(data.capLost)+detail+
         (use?.belowZero?' · Balance falls below zero on the use date in this estimate. Check your employer’s policy.':'')+
-        (data.shortfall?' · Your planned leave exceeds the modeled balance.':'');}
+        (data.shortfall?' · Your planned leave exceeds the modeled balance.':'')+' · '+data.days.toFixed(2)+' workdays';}
     catch(error){out.textContent=error.message;}
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
   id('pto-example').addEventListener('click',()=>{
-    const example={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly'};
+    const example={waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly'};
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     freq();calc();
   });

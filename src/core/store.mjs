@@ -12,7 +12,7 @@ const validObj=x=>x!=null&&typeof x==='object'&&!Array.isArray(x);
 const goodId=x=>typeof x==='string'&&/^[a-zA-Z0-9_\-]{8,80}$/.test(x);
 const limits={date:10,rate:10,in:5,out:5,mealStart:5,meal:5,paidBreak:5,project:160,startFold:8,endFold:8,mealFold:8,leaveMinutes:5};
 export function safeCard(data) {
-  if(!validObj(data)||!goodId(data.id)||!allowedModes.includes(data.mode)||!Array.isArray(data.rows)||data.rows.length>70) throw new Error('The backup contains an invalid timesheet or too many shifts.');
+  if(!validObj(data)||!goodId(data.id)||!allowedModes.includes(data.mode)||!Array.isArray(data.rows)||data.rows.length>100) throw new Error('The backup contains an invalid timesheet or too many shifts.');
   const rev=data.rev;
   if(!Number.isSafeInteger(rev)||rev<1)throw new Error('The backup contains an invalid revision.');
   dayNumber(data.start);
@@ -165,7 +165,7 @@ export function copyPlan(card,id,withUniformRate=false) {
   const rateAllowed=card.hideRate!==true&&uniformRate!==null;
   if(withUniformRate&&rateAllowed)for(const shift of shifts)shift.row.rate=(uniformRate/100).toFixed(2);
   const rows=shifts.map(x=>x.row), seen=new Set(rows.map(row=>row.date));
-  for(let i=0;i<days&&rows.length<70;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
+  for(let i=0;i<days&&rows.length<100;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
   rows.sort((a,b)=>a.date.localeCompare(b.date));
   const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows};
   return {candidate,shifts,leaveSkipped,incompleteSkipped,rateAllowed,uniformRate,end};

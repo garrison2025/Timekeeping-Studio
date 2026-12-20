@@ -1,4 +1,4 @@
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,suggestRounding,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -306,7 +306,7 @@ export function startWorkbench(bi){
     }
   });
   id('add-shift').addEventListener('click',()=>{
-    if(state.rows.length>=70){exportMsg('This card allows up to 70 shifts.');return;}
+    if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     state.rows.push(rowBlank(state.rows.at(-1)?.date||state.start));update(true);
     id('shift-'+(state.rows.length-1)).querySelector('input')?.focus();
   });
@@ -423,8 +423,7 @@ export function startWorkbench(bi){
           ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';
       }catch(e){answer.textContent=e.message;}
     });
-    id('minute-chart').innerHTML='<table><thead><tr><th scope="col">Minutes</th><th scope="col">Exact</th><th scope="col">5 min</th><th scope="col">6 min</th><th scope="col">15 min</th></tr></thead><tbody>'+
-      Array.from({length:60},(_,n)=>'<tr><th scope="row">'+(n+1)+'</th>'+[1,5,6,15].map(x=>'<td>'+decimalHours(suggestRounding(n+1,x).rounded)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+
   }
 }
 export function startSaved(){

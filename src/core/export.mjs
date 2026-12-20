@@ -1,6 +1,7 @@
 export function safeCsvCell(value) {
+  if(typeof value==="number"&&Number.isFinite(value))return '"'+value+'"';
   let text=String(value??'');
-  if(/^[\s\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
+  if(/^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
   return '"' + text.replaceAll('"','""') + '"';
 }
 export const csvFromRows = rows => '\uFEFF'+rows.map(row=>row.map(safeCsvCell).join(',')).join('\r\n')+'\r\n';
