@@ -219,8 +219,12 @@ try{
   const projectHeading=firstWords.find(w=>w.word==='Project'),rateHeading=firstWords.find(w=>w.word==='Hourly');
   const row1=firstWords.find(w=>w.word==='2026-12-07'&&w.y>(projectHeading?.y??Infinity));
   const row2=firstWords.find(w=>w.word==='2026-12-08'&&w.y>(row1?.y??Infinity));
-  assert.ok(projectHeading&&rateHeading&&row1&&row2,tag+': positioned printed project column and first two dates');
-  const projectWords=firstWords.filter(w=>w.x>=projectHeading.x-.5&&w.x<rateHeading.x-.5&&w.y>=row1.y-.5&&w.y<row2.y-.5).map(w=>w.word).join('');
+  const firstRate=firstWords.find(w=>w.word==='$20.00'&&Math.abs(w.y-(row1?.y??Infinity))<2);
+  assert.ok(projectHeading&&rateHeading&&row1&&row2&&firstRate,tag+': positioned printed project, rate and first two dates');
+  // Body-rate and header glyph insets differ slightly. Use both to locate
+  // the neighboring column instead of treating its first currency as project.
+  const projectRight=Math.min(rateHeading.x,firstRate.x)-.25;
+  const projectWords=firstWords.filter(w=>w.x>=projectHeading.x-.5&&w.x<projectRight&&w.y>=row1.y-.5&&w.y<row2.y-.5).map(w=>w.word).join('');
   assert.equal(projectWords,projectText.replace(/\s/g,''),tag+': full long project text inside its own printed column');
   console.log(tag+' actual Chromium print '+pages.length+' pages, 45 exact ordered rows, each data-page heading, overnight, long notes and signature inside paper');
  }
