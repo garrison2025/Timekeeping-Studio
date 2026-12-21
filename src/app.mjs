@@ -51,6 +51,14 @@ function startOvertime(){
   }
   function calc(){
     work=overtimeWorksheet(rows);
+    // Chromium-compatible number inputs expose unfinished text (for example
+    // just "e") as an empty value. That is not a deliberate blank or zero.
+    const unfinished=new Set(Array.from(container.querySelectorAll('input[type=number]'))
+      .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+    if(unfinished.size)work={...work,valid:false,minutes:null,cents:null,
+      lines:work.lines.filter(line=>!unfinished.has(line.index)),
+      errors:[...work.errors.filter(error=>!unfinished.has(error.index)),
+        ...Array.from(unfinished,index=>({index,message:'Finish entering a valid number of hours or minutes.'}))]};
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
     excel.disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
