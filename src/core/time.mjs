@@ -76,6 +76,16 @@ function punchDates(row,workDate,begin,stop,mode,zone){
   const isOvernight=nextDay||(!repeatedPair&&stop<begin);
   return {startCivil,endCivil:sameDateEnd+(isOvernight?DAY:0),repeatedPair,isOvernight};
 }
+// The earlier/later occurrences are properties of the dated source, not a
+// reusable schedule rule. If the wall-clock order depends on this fold, a copy
+// with the selectors removed could silently become overnight or invalid.
+export function needsSameDayFoldToCopy(row,mode,zone){
+  if(mode!=='elapsed'||row.overnight===true||!explicitFold(row.startFold)||!explicitFold(row.endFold))return false;
+  const begin=clock(row.in),stop=clock(row.out);
+  if(stop>begin)return false;
+  const dates=punchDates(row,dayNumber(row.date),begin,stop,mode,zone);
+  return dates.repeatedPair&&instant(dates.endCivil,zone,row.endFold)>instant(dates.startCivil,zone,row.startFold);
+}
 function mealCivilTime(workDate,minute,begin,isOvernight){
   return workDate*DAY+minute+(isOvernight&&minute<begin?DAY:0);
 }
