@@ -23,6 +23,7 @@ function startOvertime(){
   let work;
   const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work,hide.checked);};
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
+  const hasEntry=(r)=>Boolean(r.date||r.description||r.hours||r.minutes||r.rate||r.multiplier!=='10');
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
     container.innerHTML=rows.map((r,i)=>{
@@ -67,7 +68,14 @@ function startOvertime(){
   });
   container.addEventListener('click',event=>{
     const button=event.target.closest('button[data-remove]');
-    if(!button)return;rows.splice(+button.dataset.remove,1);if(!rows.length)rows.push(blank());render();id('ot-add').focus();
+    if(!button)return;
+    const index=Number(button.dataset.remove),row=rows[index];
+    if(!row)return;
+    const unfinished=Array.from(button.closest('.overtime-row').querySelectorAll('input')).some(field=>field.validity.badInput);
+    if((hasEntry(row)||unfinished)&&!window.confirm('Remove pay line '+(index+1)+' and discard its entered values?'))return;
+    rows.splice(index,1);if(!rows.length)rows.push(blank());render();
+    const next=container.querySelectorAll('button[data-remove]')[Math.min(index,rows.length-1)];
+    (next||id('ot-add')).focus();
   });
   id('ot-add').addEventListener('click',()=>{
     if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
@@ -75,7 +83,7 @@ function startOvertime(){
   });
   id('ot-example').addEventListener('click',()=>{
     // Preserve partial input as well as already calculable rows.
-    if(rows.some(r=>r.date||r.description||r.hours||r.minutes||r.rate||r.multiplier!=='10')&&
+    if(rows.some(hasEntry)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
     rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours,minutes:'0',rate:'20',multiplier})));render();
   });
