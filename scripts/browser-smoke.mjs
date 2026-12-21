@@ -908,6 +908,25 @@ try{
  assert.equal(await skippedFriday.js('document.querySelector("#csv").disabled'),false);
  assert.equal(await skippedFriday.js('localStorage.getItem("timekeeping-studio:v1")'),skippedFridayArchive);
  await cdp('Target.disposeBrowserContext',{browserContextId:skippedFridayCtx});
+ // A date-only leave entry has no midnight punch; a genuinely missing date still fails.
+ const {browserContextId:dateOnlyLeaveCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const dateOnlyLeave=await tab(dateOnlyLeaveCtx);await dateOnlyLeave.go('/','#shift-0');
+ const leaveFixture=(id,start,date,zone)=>({id,rev:1,updated:'2026-12-21T08:00:00.000Z',mode:'weekly',start,
+  weekAt:'00:00',timeMode:'elapsed',zone,interval:1,rows:[{date,kind:'leave',leaveMinutes:'480',rate:'20'}]});
+ const midnightLeave=leaveFixture('ci-midnight-leave','2026-09-01','2026-09-06','America/Santiago');
+ const missingDateLeave=leaveFixture('ci-missing-day-leave','2011-12-26','2011-12-30','Pacific/Apia');
+ const leaveArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[midnightLeave,missingDateLeave]});
+ await dateOnlyLeave.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(leaveArchive)+');return true})()');
+ await dateOnlyLeave.go('/?id='+midnightLeave.id,'#shift-0');
+ assert.match(await dateOnlyLeave.text('#totals'),/Paid non-worked time.*8:00.*not overtime hours/);
+ assert.match(await dateOnlyLeave.text('#totals'),/\$160\.00/);
+ assert.equal(await dateOnlyLeave.js('document.querySelector("#csv").disabled'),false);
+ await dateOnlyLeave.go('/?id='+missingDateLeave.id,'#shift-0');
+ assert.match(await dateOnlyLeave.text('#problem-0'),/paid leave date does not exist/);
+ assert.equal(await dateOnlyLeave.js('document.querySelector("#csv").disabled'),true);
+ assert.equal(await dateOnlyLeave.js('localStorage.getItem("timekeeping-studio:v1")'),leaveArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:dateOnlyLeaveCtx});
+
 
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
