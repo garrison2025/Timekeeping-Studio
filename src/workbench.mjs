@@ -693,11 +693,19 @@ export async function startWorkbench(bi){
     try{
       if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
         throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
-      const report=timecard([first,...proposed],{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone});
+      const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate};
+      const report=timecard([first,...proposed],config);
       if(!report.valid){
         const issue=report.errors[0],bad=[first,...proposed][issue?.index];
         throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
       }
+      // Existing shifts can cross onto another date. A blank target date
+      // is not necessarily free once its proposed punches are placed.
+      const replacements=new Map(targets.map((row,index)=>[state.rows.indexOf(row),proposed[index]]));
+      const candidate=state.rows.map((row,index)=>replacements.get(index)??row);
+      const combined=timecard(candidate,{...config,periodDays:count[state.mode]});
+      const conflict=combined.errors.find(issue=>replacements.has(issue.index));
+      if(conflict)throw new Error(candidate[conflict.index].date+': '+conflict.message);
     }catch(error){exportMsg('Monday shift was not copied. No rows were changed. '+error.message);return;}
     targets.forEach((row,index)=>Object.assign(row,proposed[index]));
     update(true);exportMsg('Monday filled '+targets.length+' untouched weekday '+(targets.length===1?'row':'rows')+'. Dates with existing details were not changed.');
