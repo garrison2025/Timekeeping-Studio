@@ -33,9 +33,12 @@ export function rateCents(value) {
   if (!m) fail('Enter an hourly rate with at most two decimal places ($0–$99,999.99).');
   return Number(m[1])*100 + Number((m[2] ?? '').padEnd(2,'0'));
 }
+// Named IANA links can contain digits even in a single segment (EST5EDT).
+// Keep offset identifiers out; runtime Intl resolves names and aliases.
+export const isNamedTimeZoneId=zone=>typeof zone==='string'&&/^[A-Za-z][A-Za-z0-9_+\-]*(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone);
 const rates = new Map();
 function zoneFormat(zone) {
-  if (!zone || !/^[A-Za-z_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone)) fail('Select a valid time zone.');
+  if (!isNamedTimeZoneId(zone)) fail('Select a valid time zone.');
   if (!rates.has(zone)) rates.set(zone,new Intl.DateTimeFormat('en-US',{timeZone:zone,calendar:'gregory',numberingSystem:'latn',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}));
   return rates.get(zone);
 }
