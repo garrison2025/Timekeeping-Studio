@@ -1,4 +1,4 @@
-import {addDays,clock,dayNumber,rateCents} from './time.mjs';
+import {addDays,clock,dayNumber,elapsedClockOccurrence,rateCents} from './time.mjs';
 
 export const xlsxMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const nspace='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -91,6 +91,22 @@ export function blankTimesheetXlsx(days){
 }
 const names={daily:'Daily',weekly:'Weekly',biweekly:'Biweekly'}, periods={daily:1,weekly:7,biweekly:14};
 const invalidCard=()=>new Error('Complete a valid shift before creating a workbook.');
+// Preserve numeric clock cells and report the resolved DST choice in the existing basis column.
+function clockBasisCell(basis,card,row,line){
+  if(card.timeMode!=='elapsed'||line.leave)return basis;
+  const labels=[];
+  for(const [label,choice,epoch] of [
+    ['In',row.startFold,line.start],['Out',row.endFold,line.end],['Meal start',row.mealFold,line.mealStart],
+  ]){
+    if(choice!=='earlier'&&choice!=='later')continue;
+    const occurrence=elapsedClockOccurrence(epoch,card.zone);
+    if(!occurrence)continue;
+    const [ordinal,offset]=occurrence.label.split(' occurrence ');
+    labels.push(label+': '+ordinal,offset);
+    if(occurrence.date!==row.date)labels.push(occurrence.date);
+  }
+  return labels.length?wrapped([basis,...labels].join('\n'),10):basis;
+}
 export function filledTimesheetXlsx(card,result){
   if(!result?.valid||!result.lines.length||!Object.hasOwn(periods,card.mode))throw invalidCard();
   const showPay=card.hideRate===false, showProject=card.showProject===true;
@@ -102,7 +118,7 @@ export function filledTimesheetXlsx(card,result){
   for(const x of result.lines){
     const s=card.rows[x.index];
     // This is an allowlist; e.g. no local IDs, revision, arbitrary keys or pay-dependent notes.
-    rows.push([dt(s.date),x.leave?'Paid leave':'Worked',x.leave?null:tm(s.in),x.leave?null:tm(s.out),x.isOvernight?'Yes':null,x.leave?null:m(x.meal),x.leave?null:m(x.paidBreak),x.leave?null:dur(x.worked),x.leave?null:hour(x.worked),x.leave?m(x.leaveMinutes):null,basis,...(showProject?[wrapped(s.project,25)]:[]),...(showPay?[usd(x.rate)]:[])]);
+    rows.push([dt(s.date),x.leave?'Paid leave':'Worked',x.leave?null:tm(s.in),x.leave?null:tm(s.out),x.isOvernight?'Yes':null,x.leave?null:m(x.meal),x.leave?null:m(x.paidBreak),x.leave?null:dur(x.worked),x.leave?null:hour(x.worked),x.leave?m(x.leaveMinutes):null,clockBasisCell(basis,card,s,x),...(showProject?[wrapped(s.project,25)]:[]),...(showPay?[usd(x.rate)]:[])]);
   }
   rows.push(null,[data('Totals',S.total),data('Minutes',S.label),data('HH:MM',S.label),data('Decimal hours',S.label)],['Worked',m(result.totalMinutes),dur(result.totalMinutes),hour(result.totalMinutes)],['Paid leave',m(result.leaveMinutes),dur(result.leaveMinutes),hour(result.leaveMinutes)]);
   for(const w of result.weeks){
