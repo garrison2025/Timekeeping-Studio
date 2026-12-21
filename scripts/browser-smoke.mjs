@@ -244,6 +244,17 @@ try{
   assert.match(await num.text('#save-state'),/Finish entering the highlighted number/);
   assert.equal(await num.js('["csv","xlsx","print","copy-summary"].every(k=>document.getElementById(k).disabled)'),true);
   assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),old);
+  // Repaint actions must not discard native unfinished input or enable export again.
+  const rowCount=await num.js('document.querySelectorAll("#shifts [id^=shift-]").length');
+  const oldPrivacy=await num.js('document.querySelector("#hide-rate").checked');
+  await num.click('#privacy-switch');
+  assert.equal(await num.js('document.querySelector("#hide-rate").checked'),oldPrivacy);
+  await num.click('#add-shift');
+  await num.click('#apply-monday');
+  assert.equal(await num.js('document.querySelectorAll("#shifts [id^=shift-]").length'),rowCount);
+  assert.equal(await num.js('document.querySelector("#shift-0 [data-key=meal]").validity.badInput'),true);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary","mail"].every(k=>document.getElementById(k).disabled)'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),old);
   await num.fill('#shift-0 [data-key=meal]','15');
   await num.until('document.querySelector("#save-state").textContent.includes("revision 2")','corrected 15-minute meal saved');
   assert.match(await num.text('#totals'),/7:45/);
