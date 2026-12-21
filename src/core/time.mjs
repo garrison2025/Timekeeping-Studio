@@ -268,6 +268,10 @@ function reviewedPolicyAnchor(policy,mode,zone,periodDays){
   if(candidates.length===1&&policy.occurrence!=null)throw new PolicyAnchorOccurrenceError('This fixed workweek anchor occurs only once; clear the occurrence choice.');
   return policy.occurrence==='later'?candidates.at(-1):candidates[0];
 }
+// Keep validation error records serializable as {index,message}; archive copy
+// needs to distinguish confirmed overlap from an editable ambiguous hour.
+const overlapIssues=new WeakSet();
+export const isShiftOverlapError=issue=>overlapIssues.has(issue);
 export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined,timeOnly=false}={}) {
   if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
@@ -296,7 +300,9 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
       const minutes=overlap(prior.start,prior.end,item.start,item.end);
       const unit=mode==='elapsed'?'elapsed time':'wall clock';
       const withShift=other=>'Overlaps shift '+(other.index+1)+' by '+minutes+' '+(minutes===1?'minute':'minutes')+' ('+unit+').';
-      errors.push({index:prior.index,code:'SHIFT_OVERLAP',message:withShift(item)},{index:item.index,code:'SHIFT_OVERLAP',message:withShift(prior)});
+      const overlapPair=[{index:prior.index,message:withShift(item)},{index:item.index,message:withShift(prior)}];
+      overlapPair.forEach(issue=>overlapIssues.add(issue));
+      errors.push(...overlapPair);
     }
     if (!prior || item.end>prior.end) prior=item;
   }
