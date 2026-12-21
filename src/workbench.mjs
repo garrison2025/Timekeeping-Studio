@@ -155,6 +155,8 @@ function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
+  (result.workweekReport?'Fixed workweek anchor: '+result.workweekReport.anchor+'\n'+
+    (result.workweekReport.payday?'Pay date: '+result.workweekReport.payday+'\n':''):'')+
   sourceRows(c,result).map(({r,m})=>r.date+' '+(m.leave?'Paid leave '+hhmm(m.leaveMinutes):r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked))+(c.showProject&&r.project?' · '+r.project:'')).join('\n')+
   '\nWorked: '+totalsFor(result.totalMinutes)+'\nPaid leave: '+totalsFor(result.leaveMinutes)+'\n'+
   result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')+
