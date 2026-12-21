@@ -694,6 +694,7 @@ try{
  const paidCoverageText=await printCoverage('paid');
  assert.match(paidCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
  assert.match(paidCoverageText,/Estimated gross, before deductions:\s*\$150\.00/);
+ assert.match(paidCoverageText,/Unpaid meal:\s+2026-12-20\s+23:45\s+to\s+2026-12-21\s+00:15/);
  const saveCoverageCsv=async()=>{
   const destination=await mkdtemp(join(temp,'workweek-coverage-csv-'));
   await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:destination,eventsEnabled:true});
@@ -709,13 +710,27 @@ try{
  await writeFile(join(artifacts,'partial-workweek-paid.csv'),coveragePaidCsv);
  assert.ok(coveragePaidCsv.startsWith('\uFEFF'));
  assert.match(coveragePaidCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0","Estimated gross USD","\$115\.00"/);
- assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n$/);
+ assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n"Meal placement entry 1","Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15"\r\n$/);
+ const coverageXlsxDir=await mkdtemp(join(temp,'meal-placement-xlsx-'));
+ await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:coverageXlsxDir,eventsEnabled:true});
+ await coverageTab.click('#xlsx');
+ let placedWorkbook;
+ for(let i=0;i<40;i++){
+  const f=(await readdir(coverageXlsxDir)).find(x=>x.endsWith('.xlsx'));
+  if(f){placedWorkbook=await readFile(join(coverageXlsxDir,f));break;}
+  await hold(60);
+ }
+ assert.ok(placedWorkbook,'actual meal placement workbook downloaded');
+ const placedSheet=unpackXlsx(placedWorkbook).sheet;
+ assert.match(placedSheet,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
+ numeric(placedSheet,'Pre-tax estimate USD',150);
  await coverageTab.click('#hide-rate');
  const coverageNoPayCsv=await saveCoverageCsv();
  await writeFile(join(artifacts,'partial-workweek-no-pay.csv'),coverageNoPayCsv);
  assert.match(coverageNoPayCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage/);
  assert.match(coverageNoPayCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0"\r\n/);
  assert.doesNotMatch(coverageNoPayCsv,/USD|Hourly rate|Estimated gross|\$/i);
+ assert.match(coverageNoPayCsv,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  await coverageTab.click('#copy-summary');
  await coverageTab.until('window.coverageCopies.length===2','time-only summary written without pay confirmation');
  const noPaySummary=await coverageTab.js('window.coverageCopies[1]');
@@ -725,6 +740,7 @@ try{
  const noPayCoverageText=await printCoverage('no-pay');
  assert.match(noPayCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
  assert.doesNotMatch(noPayCoverageText,/USD|Hourly rate|Estimated gross|\$/i);
+ assert.match(noPayCoverageText,/Unpaid meal:\s+2026-12-20\s+23:45\s+to\s+2026-12-21\s+00:15/);
  await coverageTab.fill('#shift-6 [data-key=in]','09:00');
  await coverageTab.fill('#shift-6 [data-key=out]','17:00');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','12:00');
