@@ -525,3 +525,29 @@ t('only a nonexistent elapsed meal start is classified as the advanced meal fiel
  const recovered=run([{...sample,mealStart:'03:00'}],opts);
  assert.deepEqual([recovered.valid,recovered.totalMinutes,recovered.grossCents,recovered.errors],[true,45,1800,[]]);
 });
+
+t('multiple dated PTO uses free cap space, sort by date and debit after same-day credit',()=>{
+ const in0={...datedPtoBase,used:0,leaveLog:'2026-12-31 2\n\n2026-12-15 8'};
+ const result=ptoProjection(in0);
+ assert.deepEqual([result.hundredths,result.accrued,result.capLost],[7600,800,0]);
+ assert.deepEqual(result.datedUses,[
+  {date:'2026-12-15',used:800,before:7800,after:7000,belowZero:false},
+  {date:'2026-12-31',used:200,before:7800,after:7600,belowZero:false}
+ ]);
+ assert.deepEqual(result.ledger.map(r=>[r.date,r.added,r.used,r.closing]),[
+  ['2026-12-15',0,800,7000],['2026-12-31',800,200,7600]
+ ]);
+ assert.deepEqual(ptoProjection({...in0,leaveLog:'  '}),ptoProjection({...datedPtoBase,used:0}));
+});
+t('multiple dated PTO uses reject ambiguity, duplicates and dates outside the projection',()=>{
+ const run=(leaveLog,other={})=>ptoProjection({...datedPtoBase,used:0,leaveLog,...other});
+ assert.throws(()=>run('2026-12-15 4',{used:2}),/not both/);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-15 2'),/same date/);
+ for(const log of ['2026-12-01 4','2027-01-01 4'])assert.throws(()=>run(log),/inside the projection/);
+ for(const log of ['2026-12-15 0','2026-12-15 -1','2026-12-15 1.234'])assert.throws(()=>run(log),/positive hours/);
+ const recovered=run('2026-12-15 4\n2026-12-31 2',{balance:2});
+ assert.equal(recovered.shortfall,false);assert.equal(recovered.datedUses[0].belowZero,true);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-31 2',{balance:2,negative:'block'}),/2026-12-15/);
+ const plan=run('2027-01-01 4',{openingBasis:'plan-year-opening',balanceDate:'2027-01-01',projectDate:'2027-01-01',frequency:'annual',annual:8,balance:2});
+ assert.equal(plan.hundredths,600);
+});

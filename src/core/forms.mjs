@@ -114,6 +114,25 @@ export function ptoProjection(input) {
     if(useDay>project)throw new RangeError('PTO use cannot be after the projection date.');
     if(!used)throw new RangeError('Enter the hours used on the selected PTO use date.');
   }
+  // Multiple dated debits are an alternative to the legacy single-use fields.
+  // Sort through calendar iteration, not the order in which lines were entered.
+  const leaveByDay=new Map(), datedUses=[];
+  const leaveLog=input.leaveLog??'';
+  if(typeof leaveLog!=='string'||leaveLog.length>3200)throw new RangeError('Use at most 100 short dated PTO use lines.');
+  if(leaveLog.trim()){
+    if(used||useDay!==null)throw new RangeError('Use either the single PTO amount and date or the dated PTO list, not both.');
+    for(const [index,line] of leaveLog.split(/\r?\n/).entries()){
+      if(!line.trim())continue;
+      const match=/^(\d{4}-\d{2}-\d{2})[ \t]+(\d{1,5}(?:\.\d{1,2})?)$/.exec(line.trim());
+      if(!match)throw new RangeError('PTO use line '+(index+1)+': enter a date and positive hours (YYYY-MM-DD 4.50).');
+      const day=dayNumber(match[1]),amount=asHundred(match[2],'PTO use hours');
+      if(day<firstIncluded||day>project)throw new RangeError('PTO use line '+(index+1)+': date must be inside the projection, excluding an end-of-day opening date.');
+      if(!amount)throw new RangeError('PTO use line '+(index+1)+': enter positive hours.');
+      if(leaveByDay.has(day))throw new RangeError('Combine PTO use on the same date into one entry.');
+      if(leaveByDay.size===100)throw new RangeError('Use at most 100 dated PTO use entries.');
+      leaveByDay.set(day,amount);
+    }
+  }
   const max=input.max===''||input.max==null?null:asHundred(input.max,'Maximum balance');
   const carry=input.carry===''||input.carry==null?null:asHundred(input.carry,'Annual carryover');
   if(max!=null && start>max)throw new RangeError('Current balance exceeds the maximum balance. Check the policy input rather than dropping existing hours.');
@@ -193,13 +212,15 @@ export function ptoProjection(input) {
     }
     // Each date applies any carryover cutoff, then any new credit and cap,
     // then any PTO used on that date.
-    if(day===useDay||(useDay===null&&day===project&&used)){
+    const debit=leaveByDay.get(day)??(day===(useDay??project)?used:0);
+    if(debit){
       const before=bal;
-      bal-=used*count[frequency];
+      bal-=debit*scale;
       if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance on '+iso+'.');
-      if(useDay!==null)datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
+      const entry={date:iso,used:debit,before:round(before),after:round(bal),belowZero:bal<0};
+      if(leaveByDay.has(day))datedUses.push(entry);
+      else if(useDay!==null)datedUse=entry;
     }
-    const debit=day===(useDay??project)?used:0;
     if(event||debit){
       // Show the deltas between rounded stages, so the visible ledger adds up.
       // Accrual and cap calculations above keep full precision.
@@ -218,5 +239,6 @@ export function ptoProjection(input) {
   const result=bal;
   return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
+    ...(leaveByDay.size?{datedUses}:{}),
     calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
 }
