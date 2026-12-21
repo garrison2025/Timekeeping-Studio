@@ -1250,6 +1250,17 @@ try{
  const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
  for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  const ptoSubmit=()=>pto.click('#ptoform button[type=submit]');
+ // Fractions are retained internally, but the displayed rows must reconcile.
+ for(const [key,value] of Object.entries({hireDate:'2026-01-01',balanceDate:'2026-01-01',
+   projectDate:'2026-03-31',annual:'1',balance:'0',used:'0',max:'',carry:''}))await pto.fill('[name='+key+']',value);
+ await ptoSubmit();
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[...row.querySelectorAll("td")].slice(1).map(cell=>cell.textContent))'),[
+   ['0.00','0.00','0.08','0.00','0.00','0.08'],
+   ['0.08','0.00','0.09','0.00','0.00','0.17'],
+   ['0.17','0.00','0.08','0.00','0.00','0.25']
+ ]);
+ assert.match(await pto.text('#pto-result'),/Projected balance: 0\.25 h.*credits 0\.25 h/);
+ for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  await pto.fill('[name=usedDate]','2026-12-15');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 78\.00 h.*credits 8\.00 h.*cap 0\.00 h.*2026-12-15: 8\.00 h; balance before 78\.00 h, after 70\.00 h/);
  await pto.fill('[name=usedDate]','2026-12-31');await ptoSubmit();
