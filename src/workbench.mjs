@@ -142,6 +142,18 @@ function wordReport(c,result){
   (coverage?'\n'+coverage:'')+
   (!c.hideRate&&c.notes?'\nNotes: '+c.notes:'');
 }
+function repeatedClockNote(card,row,line){
+  if(card.timeMode!=='elapsed'||line.leave)return '';
+  const labels=[];
+  for(const [label,value,fold,epoch] of [
+    ['In',row.in,row.startFold,line.start],['Out',row.out,row.endFold,line.end],['Meal start',row.mealStart,row.mealFold,line.mealStart],
+  ]){
+    if(fold!=='earlier'&&fold!=='later')continue;
+    const occurrence=elapsedClockOccurrence(epoch,card.zone);
+    if(occurrence)labels.push(label+' '+value+(occurrence.date!==row.date?' on '+occurrence.date:'')+': '+occurrence.label);
+  }
+  return labels.length?row.date+' · '+labels.join('; '):'';
+}
 export function createCsv(c,result){
   const clockNotes=[];
   const optional= c.showProject?['Project / job / client']:[];
@@ -150,17 +162,8 @@ export function createCsv(c,result){
     ['Date','Entry type','In','Out','Next day','Unpaid meal minutes','Paid rest minutes','Worked HH:MM','Worked decimal hours','Paid leave minutes',...optional,...pay]];
   for(const [index,{r,m}] of sourceRows(c,result).entries()){
     rows.push([r.date,m.leave?'Paid leave':'Worked',m.leave?'':r.in,m.leave?'':r.out,m.isOvernight?'Yes':'',m.leave?'':m.meal,m.leave?'':m.paidBreak,m.leave?'':hhmm(m.worked),m.leave?'':decimalHours(m.worked),m.leave?m.leaveMinutes:'',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[r.rate])]);
-    if(c.timeMode==='elapsed'&&!m.leave){
-      const labels=[];
-      for(const [label,value,fold,epoch] of [
-        ['In',r.in,r.startFold,m.start],['Out',r.out,r.endFold,m.end],['Meal start',r.mealStart,r.mealFold,m.mealStart],
-      ]){
-        if(fold!=='earlier'&&fold!=='later')continue;
-        const occurrence=elapsedClockOccurrence(epoch,c.zone);
-        if(occurrence)labels.push(label+' '+value+(occurrence.date!==r.date?' on '+occurrence.date:'')+': '+occurrence.label);
-      }
-      if(labels.length)clockNotes.push(['Repeated clock entry '+(index+1),r.date+' · '+labels.join('; ')]);
-    }
+    const note=repeatedClockNote(c,r,m);
+    if(note)clockNotes.push(['Repeated clock entry '+(index+1),note]);
   }
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
@@ -173,17 +176,23 @@ export function createCsv(c,result){
   rows.push(...clockNotes);
   return csvFromRows(rows);
 }
-function createPrint(c,result){
+export function createPrint(c,result){
   if(!result?.valid||!result.lines.length)return '<h1>Timesheet not available</h1><p>Complete a valid shift before printing or saving this report.</p>';
   const e=esc,coverage=coverageWarning(result);
   const headers=['Date','In','Out','Unpaid meal','Paid rest','Worked','Paid leave',...(c.showProject?['Project / job / client']:[]),...(c.hideRate?[]:['Hourly rate'])];
-  const rows=sourceRows(c,result).map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
+  const entries=sourceRows(c,result);
+  const repeated=entries.map(({r,m},index)=>{
+    const note=repeatedClockNote(c,r,m);
+    return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
+  }).join('');
+  const rows=entries.map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
   return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p></div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
     '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross))+(weekHasPartialCoverage(result,w.index)?', partial estimate':''))+'</li>').join('')+'</ul>'+
     (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
-    '</section>'+(!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
+    '</section>'+(repeated?'<section class="print-clock-notes"><h2>Repeated clock times</h2><ul>'+repeated+'</ul></section>':'')+
+    (!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
