@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {biweeklyPreviewModel,mountBiweeklyPreview} from '../src/biweekly-preview.mjs';
 import {dayNumber,previewDayWindow,timecard} from '../src/core/time.mjs';
+import {createCsv} from '../src/workbench.mjs';
 
 const make=()=>({
   mode:'biweekly', timeMode:'elapsed',zone:'America/New_York',start:'2026-12-09',weekAt:'06:00',
@@ -180,4 +181,26 @@ test('date-only window spanning a completely skipped local date counts only real
  assert.throws(()=>previewDayWindow(skipped,skipped,zone),/valid elapsed range/);
  const view=previewDayWindow(skipped-1,skipped+1,zone);
  assert.equal(view.to-view.from,2*24*60);
+});
+
+
+test('independent anchor can produce real overtime while official CSV remains the original estimate',()=>{
+  const card=Object.freeze({mode:'biweekly',timeMode:'elapsed',zone:'America/New_York',start:'2026-12-01',
+    weekAt:'00:00',federalOvertime:true,hideRate:false,rows:Object.freeze(
+      ['2026-12-05','2026-12-06','2026-12-07','2026-12-08','2026-12-09'].map(date=>
+        Object.freeze({date,in:'09:00',out:'18:00',meal:'0',rate:'20.00'})))});
+  const live={weekStart:card.start,weekAt:card.weekAt,mode:card.timeMode,zone:card.zone,periodDays:14,federalOvertime:true};
+  const before=timecard(card.rows,live), official=createCsv(card,before);
+  assert.deepEqual(before.weeks.map(w=>[w.worked,w.overtime,w.gross]),[[1620,0,54000],[1080,0,36000]]);
+  assert.match(official,/"Estimated gross USD","\$900\.00"/);
+  const controls={anchorDate:'2026-12-05',anchorTime:'00:00',from:'2026-12-05',through:'2026-12-08',payday:'2026-12-23'};
+  const hypothetical=biweeklyPreviewModel(card,controls);
+  assert.deepEqual(hypothetical.weeks,[{date:'2026-12-05',time:'00:00',worked:2700,leave:0,overtime:300,gross:95000,partial:false}]);
+  assert.equal(hypothetical.outsideRecordedRange,false);
+  assert.deepEqual(biweeklyPreviewModel(card,{...controls,payday:'2026-12-24'}).weeks,hypothetical.weeks);
+  assert.equal(biweeklyPreviewModel(card,{...controls,from:'2026-11-30',through:'2026-12-25'}).outsideRecordedRange,true);
+  const after=timecard(card.rows,live);
+  assert.deepEqual(after,before);
+  assert.equal(createCsv(card,after),official);
+  assert.doesNotMatch(official,/\$950\.00/);
 });
