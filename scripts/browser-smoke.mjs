@@ -388,6 +388,23 @@ try{
  assert.match(await cycleSaved.text('#library-message'),/already exists.*not changed/);
  assert.equal(await cycleSaved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),2);
  const {browserContextId:rateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ // Library copy must not write another invalid card from complete-but-overlapping saved punches.
+ const {browserContextId:copyOverlapCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const copyOverlap=await tab(copyOverlapCtx);await copyOverlap.go('/my-timesheets/','#record-list');
+ const overlapSource={...source,id:'copy-overlap-fixture',start:'2026-12-07',
+  rows:[{date:'2026-12-07',in:'09:00',out:'17:00'},{date:'2026-12-07',in:'16:00',out:'18:00'}]};
+ const overlapArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[overlapSource]});
+ await copyOverlap.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(overlapArchive)+')');
+ await copyOverlap.go('/my-timesheets/','#record-list article');
+ await copyOverlap.click('[data-copy="copy-overlap-fixture"]');
+ assert.equal(await copyOverlap.js('document.querySelector("#cycle-copy-dialog").open'),true);
+ await copyOverlap.click('#cycle-copy-dialog button[value=confirm]');
+ await copyOverlap.until('document.querySelector("#library-message").textContent.includes("was not created")','overlapping next-period copy rejected');
+ assert.match(await copyOverlap.text('#library-message'),/2026-12-14.*Overlaps shift 2 by 60 minutes/);
+ assert.equal(await copyOverlap.js('localStorage.getItem("timekeeping-studio:v1")'),overlapArchive);
+ await copyOverlap.go('/my-timesheets/','#record-list article');
+ assert.equal(await copyOverlap.js('document.querySelectorAll("#record-list article").length'),1);
+ await cdp('Target.disposeBrowserContext',{browserContextId:copyOverlapCtx});
  const rateCopy=await tab(rateCtx);await rateCopy.go('/my-timesheets/','#library-message');
  await rateCopy.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(JSON.stringify({format:'Timekeeping Studio',version:1,records:[source]}))+')');
  await rateCopy.go('/my-timesheets/','#record-list article');
