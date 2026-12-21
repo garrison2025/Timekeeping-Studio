@@ -522,7 +522,6 @@ export async function startWorkbench(bi){
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
     id(name).onclick=()=>{
       const date=addDays(state.start,direction*count[state.mode]);
-      if(!canCopyIntoEditor()&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.'))return;
       const picker=id('period-start');
       picker.value=date;
       picker.dispatchEvent(new Event('change',{bubbles:true}));
@@ -530,9 +529,14 @@ export async function startWorkbench(bi){
   }
   id('period-start').addEventListener('change',event=>{
     try{
-      const next=dayNumber(event.target.value), delta=next-dayNumber(state.start);
+      const date=event.target.value, next=dayNumber(date), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
+      if(!delta)return;
       const pristine=canCopyIntoEditor();
+      if(!pristine&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.')){
+        event.target.value=state.start;
+        return;
+      }
       state.rows=state.rows.map(r=>({...r,date:addDays(r.date,delta)}));state.start=event.target.value;
       // Moving an empty editor to the destination must not autosave a placeholder
       // that would then block its own guarded Copy Previous operation.
