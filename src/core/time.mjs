@@ -233,15 +233,18 @@ function reviewedPolicyAnchor(policy,mode,zone,periodDays){
   if(candidates.length===1&&policy.occurrence!=null)throw new PolicyAnchorOccurrenceError('This fixed workweek anchor occurs only once; clear the occurrence choice.');
   return policy.occurrence==='later'?candidates.at(-1):candidates[0];
 }
-export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined}={}) {
+export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined,timeOnly=false}={}) {
   if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
   const anchor = policyAnchor===undefined?fixedWeekAnchor(firstDate,weekAt,mode,zone):reviewedPolicyAnchor(policyAnchor,mode,zone,periodDays);
   const cfg={mode,zone}, errors=[], lines=[];
-  rows.forEach((row,index)=>{
-    if (!row || typeof row !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
+  rows.forEach((source,index)=>{
+    if (!source || typeof source !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
+    // A time-only calculation does not validate or count a hidden pay field,
+    // including a rate on an otherwise empty date. Leave source data intact.
+    const row=timeOnly===true?{...source,rate:''}:source;
     if (isBlank(row)) return;
     try {
       const rowDate=dayNumber(row.date);

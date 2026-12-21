@@ -97,6 +97,33 @@ try{
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:editorRestoreContext});
  }
+ const {browserContextId:hiddenRateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const page=await tab(hiddenRateCtx);
+  await page.go('/','#shift-0 input');
+  await page.fill('#period-start','2026-12-14');
+  await page.fill('#shift-0 [data-key=in]','09:00');
+  await page.fill('#shift-0 [data-key=out]','17:00');
+  await page.fill('#shift-0 [data-key=meal]','30');
+  await page.click('#advanced-shifts > summary');
+  const first='#advanced-shifts [data-row="0"][data-key=rate]', second='#advanced-shifts [data-row="1"][data-key=rate]';
+  await page.fill(first,'bad-rate');
+  await page.fill(second,'20.00');
+  assert.equal(await page.js('document.getElementById("csv").disabled'),true);
+  assert.match(await page.text('#problem-0'),/Enter an hourly rate/);
+  await page.click('#privacy-switch');
+  const card='JSON.parse(localStorage.getItem("timekeeping-studio:v1"))?.records[0]';
+  await page.until('document.getElementById("hide-rate").checked && !document.getElementById("csv").disabled && ('+card+')?.hideRate===true','actual time-only totals, export and synthetic browser save');
+  assert.match(await page.text('#totals'),/7:30.*7\.50/);
+  assert.equal(await page.js('!document.querySelector('+JSON.stringify(first)+')'),true);
+  assert.deepEqual(await page.js('('+card+').rows.slice(0,2).map(r=>r.rate)'),['bad-rate','20.00']);
+  await page.click('#privacy-switch');
+  assert.deepEqual(await page.js('['+[first,second].map(x=>'document.querySelector('+JSON.stringify(x)+').value').join(',')+']'),['bad-rate','20.00']);
+  assert.match(await page.text('#problem-0'),/Enter an hourly rate/);
+  assert.equal(await page.js('document.getElementById("csv").disabled'),true);
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:hiddenRateCtx});
+ }
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const main=await tab(ctx);

@@ -34,7 +34,7 @@ export function biweeklyPreviewModel(source, controls){
   try{recorded=previewDayWindow(recordedStart,recordedEnd,zone);}catch{/* Retain qualifications when the boundary cannot be converted. */}
   let base;
   try{
-    base=timecard(rows,{weekStart:source.start,mode:'elapsed',zone,federalOvertime:federal,periodDays:14,policyAnchor:anchor});
+    base=timecard(rows,{weekStart:source.start,mode:'elapsed',zone,federalOvertime:federal,periodDays:14,policyAnchor:anchor,timeOnly:source.hideRate===true});
   }catch(error){
     if(error instanceof PolicyAnchorOccurrenceError)throw new PreviewFieldError('occurrence',error.message);
     if(error instanceof NonexistentWeekAnchorError)throw new PreviewFieldError('anchorTime',error.message);

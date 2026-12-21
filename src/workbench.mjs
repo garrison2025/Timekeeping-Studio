@@ -364,7 +364,7 @@ export function startWorkbench(bi){
     workweekPreview?.sourceChanged(state.zone);
     let anchorMessage='';
     try {
-      result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode]});
+      result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode],timeOnly:state.hideRate});
     } catch(e){
       if(e instanceof NonexistentWeekAnchorError)anchorMessage=e.message;
       result={valid:false,errors:[],lines:[],message:e.message};

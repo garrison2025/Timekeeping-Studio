@@ -1,5 +1,6 @@
 import t from 'node:test';
 import {longShiftReviewMinutes} from '../src/workbench.mjs';
+import {biweeklyPreviewModel} from '../src/biweekly-preview.mjs';
 import assert from 'node:assert/strict';
 import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel, NonexistentWeekAnchorError} from '../src/core/time.mjs';
 import {overtimeWorksheet, ptoProjection,ptoOpeningBalance} from '../src/core/forms.mjs';
@@ -12,6 +13,36 @@ t('9h lunch, paid breaks not deducted, displayed exact',()=>{
  assert.equal(x.totalMinutes,480);assert.equal(x.grossCents,16008);
  assert.equal(decimalHours(495),'8.25');
 });
+t('time-only workbench ignores hidden rates on worked, empty and leave rows without changing the source',()=>{
+ const rows=[
+  shift(weekStart,'09:00','17:00',{meal:'30',rate:'bad-rate'}),
+  {date:'2026-12-14',rate:'20.00'},
+  {date:'2026-12-15',kind:'leave',leaveMinutes:'120',rate:'bad-rate'},
+ ];
+ const original=structuredClone(rows);
+ const disabled=run(rows,{periodDays:7,federalOvertime:true});
+ assert.equal(disabled.valid,false);
+ assert.deepEqual(disabled.errors.map(x=>x.index),[0,1,2]);
+ const time=run(rows,{periodDays:7,federalOvertime:true,timeOnly:true});
+ assert.deepEqual([time.valid,time.totalMinutes,time.leaveMinutes,time.grossCents,time.weeks[0].overtime],[true,450,120,null,0]);
+ assert.deepEqual(time.lines.map(x=>[x.index,x.rate]),[[0,null],[2,null]]);
+ assert.deepEqual(rows,original);
+ assert.equal(run(rows,{periodDays:7,timeOnly:false}).valid,false);
+ assert.equal(run([{...rows[0],meal:'480'}],{timeOnly:true}).valid,false,'real invalid shift is still rejected');
+ const paid=run([{...rows[0],rate:'20.00'}]);
+ assert.deepEqual([paid.valid,paid.totalMinutes,paid.grossCents],[true,450,15000]);
+});
+
+t('detached Biweekly time-only preview uses the same filtering but still validates paid view',()=>{
+ const controls={anchorDate:'2026-12-13',anchorTime:'00:00',from:'2026-12-13',through:'2026-12-26'};
+ const source={mode:'biweekly',timeMode:'elapsed',start:weekStart,zone:'America/New_York',hideRate:true,
+  rows:[shift(weekStart,'09:00','17:00',{meal:'30',rate:'bad-rate'}),{date:'2026-12-14',rate:'20'}]};
+ const view=biweeklyPreviewModel(source,controls);
+ assert.deepEqual(view.weeks.map(x=>[x.worked,Object.hasOwn(x,'gross')]),[[450,false]]);
+ assert.throws(()=>biweeklyPreviewModel({...source,hideRate:false},controls),/cannot be used/);
+ assert.equal(source.rows[0].rate,'bad-rate');
+});
+
 t('strict malformed dates and clocks, equal times require explicit choice, overnight 8.5',()=>{
  assert.throws(()=>clock('23:60'));assert.throws(()=>dayNumber('2026-02-29'));
  assert.equal(addDays('2028-02-28',1),'2028-02-29');
