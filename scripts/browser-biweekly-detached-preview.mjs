@@ -74,4 +74,31 @@ export async function assertBiweeklyDetachedKeyboard(page){
  assert.equal(await active('anchorDate'),true,'Clear returns focus to anchor date');
  assert.equal(await page.text(control('output')),'','Clear removes previous output');
  assert.deepEqual(await snapshot(),before,'Clear has no host-side effects');
+
+ // The editor retains the last valid meal while native text is unfinished.
+ // The detached preview must not present those stale minutes as current.
+ await page.click('#shift-0 .fold-day');
+ await page.fill('#shift-0 [data-key=in]','09:00');
+ await page.fill('#shift-0 [data-key=out]','17:00');
+ await page.fill('#shift-0 [data-key=meal]','30');
+ await page.until('/Saved in this browser/.test(document.getElementById("save-state").textContent)','valid shift saved');
+ const firstDate=await page.js('document.querySelector("#period-start").value');
+ await page.fill(control('anchorDate'),firstDate);
+ await page.fill(control('anchorTime'),'00:00');
+ await page.fill(control('from'),firstDate);
+ await page.fill(control('through'),firstDate);
+ await run();
+ assert.match(await page.text(control('output')),/worked 7:30/);
+ const saved=await page.js('localStorage.getItem('+JSON.stringify(STORAGE_KEY)+')');
+ await focus('#shift-0 [data-key=meal]');
+ await page.cmd('Input.insertText',{text:'e'});
+ assert.equal(await page.js('document.querySelector("#shift-0 [data-key=meal]").validity.badInput'),true);
+ assert.equal(await page.text(control('output')),'','source invalidation clears prior preview');
+ await run();
+ assert.equal(await page.text(control('output')),'','unfinished number cannot expose stale workweek totals');
+ assert.match(await page.text(control('status')),/Finish entering the highlighted number before previewing workweeks/);
+ assert.equal(await page.js('localStorage.getItem('+JSON.stringify(STORAGE_KEY)+')'),saved);
+ await page.fill('#shift-0 [data-key=meal]','15');
+ await run();
+ assert.match(await page.text(control('output')),/worked 7:45/);
 }
