@@ -1241,6 +1241,24 @@ try{
  }
 
 
+ await pto.fill('[name=frequency]','hourly');
+ for(const [key,val] of Object.entries({hireDate:'2026-01-01',balanceDate:'2026-12-19',
+   projectDate:'2026-12-20',hourlyRate:'4',balance:'10',used:'2',usedDate:'',max:'',carry:'',workLog:''}))
+  await pto.fill('[name='+key+']',val);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Use one date and actual hours per line/);
+ await pto.fill('[name=workLog]','2026-12-20 0');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>r.children[1].textContent)'),['Leave']);
+ await pto.fill('[name=projectDate]','2026-12-21');
+ await pto.fill('[name=workLog]','2026-12-20 0\n2026-12-21 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.32 h.*credits 0\.32 h in 1 credit event\(s\)/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
+ await pto.fill('[name=workLog]','2026-12-20 0\n2026-12-20 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/one unique date/);
+ await pto.fill('[name=workLog]','2026-12-20 24.01');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/0–24 hours worked/);
+
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
  for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
