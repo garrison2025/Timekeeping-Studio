@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {addDays,timecard} from '../src/core/time.mjs';
-import {renderBiweeklyPayBreakdown} from '../src/workbench.mjs';
+import {biweeklyWorkweekHeading,renderBiweeklyPayBreakdown} from '../src/workbench.mjs';
 
 const start='2026-10-05';
 const shifts=Object.freeze([...Array.from({length:5},(_,i)=>Object.freeze({date:addDays(start,i),kind:'work',in:'08:00',out:i?'16:00':'16:01',rate:'10.07'})),
@@ -45,4 +45,20 @@ test('Biweekly breakdown labels partial weeks and does not invent disabled overt
   const off=renderBiweeklyPayBreakdown({...card,federalOvertime:false},timecard(shifts,disabled));
   assert.match(off,/<dt>Overtime premium<\/dt><dd>Not estimated<\/dd>/);
   assert.doesNotMatch(off,/rounded once/);
+});
+
+
+test('Biweekly tile headings distinguish a recorded fixed workweek from the calendar view',()=>{
+  const start='2026-10-26', options={...source,weekStart:start,mode:'elapsed'};
+  const mk=(date,inTime='00:00',out='15:00')=>({date,in:inTime,out,meal:'0',rate:'20'});
+  const result=timecard([mk(start),mk('2026-10-27'),mk('2026-10-28'),mk('2026-11-01','23:00','23:30')],options);
+  assert.equal(result.valid,true);
+  assert.deepEqual(result.weeks.map(w=>[w.index,w.worked,w.overtime,w.gross]),[[0,2700,300,95000],[1,30,0,1000]]);
+  assert.equal(result.totalMinutes,2730);
+  assert.equal(result.grossCents,96000);
+  assert.equal(biweeklyWorkweekHeading(start,0,result.weeks[0]),'Workweek 1 · 2026-10-26 00:00');
+  assert.equal(biweeklyWorkweekHeading(start,1,result.weeks[1]),'Workweek 2 · 2026-11-01 23:00');
+  assert.equal(biweeklyWorkweekHeading(start,1,undefined),'Week 2 calendar · 2026-11-02');
+  const wall=timecard([mk('2026-11-02','06:00','07:00')],{...options,mode:'wall',weekAt:'06:00'});
+  assert.equal(biweeklyWorkweekHeading(start,1,wall.weeks[0]),'Workweek 2 · 2026-11-02 06:00');
 });

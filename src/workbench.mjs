@@ -109,6 +109,12 @@ function coverageWarning(result){
     'This card does not cover the full workweeks beginning ';
   return 'Partial workweek coverage. '+context+dates+'. Only recorded shifts are included. Other hours are unknown; review the full workweek records before relying on the overtime estimate.';
 }
+export function biweeklyWorkweekHeading(start,index,week){
+  // A numbered actual group can begin outside its display week after DST.
+  // If no group was recorded, label the calendar slot, not a fictitious boundary.
+  return week?'Workweek '+(index+1)+' · '+week.startDate+' '+week.startClock:
+    'Week '+(index+1)+' calendar · '+addDays(start,index*7);
+}
 export function renderBiweeklyPayBreakdown(card,result){
   if(card.mode!=='biweekly'||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
   if(result.weeks.some(w=>![w.straightCents,w.premiumCents,w.leaveCents,w.gross].every(Number.isSafeInteger)))return '';
@@ -449,7 +455,10 @@ export function startWorkbench(bi){
         }
       }
       resultBox.innerHTML=tile('Worked total',totalsFor(result.totalMinutes))+
-      required.map(index=>tile('Week '+(index+1)+' · '+addDays(state.start,index*7),descr(result.weeks.find(x=>x.index===index)))).join('')+
+      required.map(index=>{
+        const week=result.weeks.find(x=>x.index===index);
+        return tile(biweeklyWorkweekHeading(state.start,index,week),descr(week));
+      }).join('')+
       result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
       (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours</strong><p>'+
