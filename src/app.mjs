@@ -122,8 +122,18 @@ function startPto(){
       field.closest('label').hidden=field.disabled=!active;
       field.required=active;
     }
-    const open=['weekly','biweekly'].includes(mode);id('next-pay').hidden=!open;form.elements.nextPayDate.required=open;}
+    const openingDate=form.elements.balanceDate.value;
+    const sameDay=openingDate!==''&&form.elements.projectDate.value===openingDate;
+    const open=['weekly','biweekly'].includes(mode)&&!sameDay;
+    id('next-pay').hidden=!open;
+    form.elements.nextPayDate.disabled=!open;
+    form.elements.nextPayDate.required=open;
+    form.elements.extraPay.disabled=!open;
+  }
   freq();id('frequency').addEventListener('change',freq);
+  for(const date of [form.elements.balanceDate,form.elements.projectDate]){
+    date.addEventListener('input',freq);date.addEventListener('change',freq);
+  }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
   const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
   function checkOpening(force=false){
