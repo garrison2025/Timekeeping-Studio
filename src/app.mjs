@@ -74,7 +74,9 @@ function startOvertime(){
     rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{
-    if(rows.some(r=>r.date||r.hours||r.rate)&&!window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
+    // Preserve partial input as well as already calculable rows.
+    if(rows.some(r=>r.date||r.description||r.hours||r.minutes||r.rate||r.multiplier!=='10')&&
+      !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
     rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours,minutes:'0',rate:'20',multiplier})));render();
   });
 }

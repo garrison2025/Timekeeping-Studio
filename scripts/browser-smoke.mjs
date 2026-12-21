@@ -770,7 +770,25 @@ try{
  const otButtonsOff='document.querySelector("#ot-xlsx").disabled&&document.querySelector("#ot-csv").disabled&&document.querySelector("#ot-print").disabled';
  assert.equal(await ot.js(otButtonsOff),true);
  assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth'),true);
- await ot.click('#ot-example');assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ // Real worksheet controls preserve any partial edit when example replace is canceled.
+ await ot.js('(()=>{const native=window.confirm;const review={calls:0,allow:false,restore:()=>{window.confirm=native;}};window.otExampleReview=review;window.confirm=()=>{review.calls++;return review.allow;};return true;})()');
+ for(const [key,value,empty] of [['description','Fictional draft note',''],['minutes','15',''],['multiplier','15','10']]){
+  const sel='#ot-rows [data-i="0"][data-k="'+key+'"]';
+  const before=await ot.js('window.otExampleReview.calls');
+  await ot.fill(sel,value);await ot.click('#ot-example');
+  assert.equal(await ot.js('window.otExampleReview.calls'),before+1);
+  assert.equal(await ot.js('document.querySelector('+JSON.stringify(sel)+').value'),value);
+  await ot.fill(sel,empty);
+ }
+ await ot.click('#ot-example');
+ assert.equal(await ot.js('window.otExampleReview.calls'),3,'prepared example loads freely in an untouched worksheet');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ await ot.fill('#ot-rows [data-i="0"][data-k=description]','Fictional confirmed replacement');
+ await ot.js('window.otExampleReview.allow=true');
+ await ot.click('#ot-example');
+ assert.equal(await ot.js('window.otExampleReview.calls'),4);
+ await ot.js('window.otExampleReview.restore();delete window.otExampleReview');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
  const otPdf=async(tag,paperWidth=8.5,paperHeight=11)=>{
   const data=await ot.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
