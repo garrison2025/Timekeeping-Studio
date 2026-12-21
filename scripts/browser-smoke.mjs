@@ -1175,7 +1175,9 @@ try{
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  // A malformed-only extra row still requires explicit confirmation to discard.
  await ot.click('#ot-add');
- await ot.click('#ot-rows [data-i="3"][data-k=minutes]');
+ const minutesFourth='#ot-rows [data-i="3"][data-k=minutes]';
+ await ot.fill(minutesFourth,'');
+ assert.equal(await ot.js('document.activeElement===document.querySelector('+JSON.stringify(minutesFourth)+')'),true);
  await ot.cmd('Input.insertText',{text:'e'});
  assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
  await ot.js('(()=>{const native=window.confirm;window.otDiscardCheck={count:0,allow:false,restore:()=>window.confirm=native};window.confirm=()=>{window.otDiscardCheck.count++;return window.otDiscardCheck.allow;};return true;})()');
