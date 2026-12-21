@@ -883,6 +883,25 @@ try{
  assert.match(await zeroMeal.text('#export-msg'),/filled 3 untouched weekday rows/);
  assert.deepEqual(await zeroMeal.js(`[document.querySelector('#shift-1 [data-key=in]').value,document.querySelector('#shift-1 [data-key=meal]').value,document.querySelector('#shift-2 [data-key=in]').value]`),['','0','09:00'],'explicit zero alone is a detail; genuinely blank Wednesday still fills');
  await cdp('Target.disposeBrowserContext',{browserContextId:zeroMealCtx});
+ // An elapsed weekday fill must be atomic when a target civil date never occurred.
+ const {browserContextId:skippedFridayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const skippedFriday=await tab(skippedFridayCtx);await skippedFriday.go('/','#shift-0 input');
+ const skippedFridayCard={id:'fictional-skipped-friday',rev:1,updated:'2026-12-21T08:00:00.000Z',mode:'weekly',
+  start:'2011-12-26',weekAt:'00:00',timeMode:'elapsed',zone:'Pacific/Apia',interval:1,
+  rows:Array.from({length:7},(_,i)=>({date:i<6?'2011-12-'+(26+i):'2012-01-01',...(i===0?{in:'09:00',out:'17:00',meal:'30'}:{})}))};
+ const skippedFridayArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[skippedFridayCard]});
+ await skippedFriday.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(skippedFridayArchive)+');return true})()');
+ const skippedFridayPath='/?id='+skippedFridayCard.id;
+ await skippedFriday.go(skippedFridayPath,'#shift-0 input');
+ assert.match(await skippedFriday.text('#totals'),/7:30/);
+ await skippedFriday.click('#apply-monday');
+ assert.match(await skippedFriday.text('#export-msg'),/No rows were changed.*2011-12-30.*does not exist/);
+ assert.deepEqual(await skippedFriday.js('[1,2,3,4].map(i=>document.querySelector("#shift-"+i+" [data-key=in]").value)'),['','','','']);
+ assert.match(await skippedFriday.text('#totals'),/7:30/);
+ assert.equal(await skippedFriday.js('document.querySelector("#csv").disabled'),false);
+ assert.equal(await skippedFriday.js('localStorage.getItem("timekeeping-studio:v1")'),skippedFridayArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:skippedFridayCtx});
+
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
