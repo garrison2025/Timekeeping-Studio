@@ -142,10 +142,10 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
           const check=timecard(saved.rows,{weekStart:saved.start,weekAt:saved.weekAt,
             mode:saved.timeMode,zone:saved.zone,federalOvertime:saved.federalOvertime,
             periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate});
-          if(!check.valid){
-            const issue=check.errors[0];
-            throw new Error(issue?(saved.rows[issue.index]?.date+' · '+issue.message):'Correct the proposed shifts before copying.');
-          }
+          // Unresolved repeated-hour choices are still allowed in the new
+          // editable card; only a definitively detected overlap blocks a copy.
+          const overlap=check.errors.find(issue=>issue.code==='SHIFT_OVERLAP');
+          if(overlap)throw new Error(saved.rows[overlap.index].date+' · '+overlap.message);
         }catch(error){
           throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
         }
