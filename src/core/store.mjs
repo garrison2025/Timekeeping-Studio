@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -203,6 +203,7 @@ export function copyPlan(card,id,withUniformRate=false) {
     let sourceDay;
     try{sourceDay=dayNumber(row.date);clock(row.in);clock(row.out);}catch{incompleteSkipped++;continue;}
     if(sourceDay<sourceStart||sourceDay>=sourceStart+days){incompleteSkipped++;continue;}
+    if(needsSameDayFoldToCopy(row,card.timeMode,card.zone))throw new Error('The shift on '+row.date+' relies on a repeated clock hour. Enter it manually in the new period so it cannot become an overnight or zero-length shift. No card was created.');
     let rate=null;
     try{rate=rateCents(row.rate);}catch{}
     const targetDate=addDays(row.date,days);
