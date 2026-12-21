@@ -75,7 +75,7 @@ export function ptoProjection(input) {
       const [date,hours,extra]=line.trim().split(/\s+/);
       if(!date||!hours||extra)throw new RangeError('Use one date and actual hours per line, for example 2026-12-14 8.');
       const day=dayNumber(date),amount=asHundred(hours,'Hours worked');
-      if(day<=asOf||day>project||worked.has(day)||!amount||amount>2400)throw new RangeError('Enter one unique date after the opening date through the projection date, with 0–24 hours worked (exclude zero days).');
+      if(day<=asOf||day>project||worked.has(day)||amount>2400)throw new RangeError('Enter one unique date after the opening date through the projection date, with 0–24 hours worked.');
       worked.set(day,amount);
     }
   }
@@ -100,7 +100,8 @@ export function ptoProjection(input) {
       const lost=Math.max(0,bal-carryScaled); bal-=lost; lostCarry+=lost;expired=lost;event='Carryover';
       calendarYears.push(yearLedger); yearLedger={year:y,scheduled:0,credited:0,carryLost:lost};
     }
-    const payday=frequency==='annual'?day===yearStart(y):frequency==='hourly'?worked.has(day):
+    // Explicit zero dates are valid entries, but never earn or log a credit.
+    const payday=frequency==='annual'?day===yearStart(y):frequency==='hourly'?(worked.get(day)??0)>0:
       periods?(day>=first&&(day-first)%periods===0):day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
     if(payday){
       let scheduled=frequency==='hourly'?annual*worked.get(day):annual;
