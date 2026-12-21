@@ -49,12 +49,18 @@ function startOvertime(){
     }).join('');
     calc();
   }
+  const unfinishedRows=()=>new Set(Array.from(container.querySelectorAll('input[type=number]'))
+    .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+  function blockUnfinished(ignoredIndex){
+    if(![...unfinishedRows()].some(index=>index!==ignoredIndex))return false;
+    notice.textContent='Finish entering the highlighted number before adding or removing another pay line.';
+    return true;
+  }
   function calc(){
     work=overtimeWorksheet(rows);
     // Chromium-compatible number inputs expose unfinished text (for example
     // just "e") as an empty value. That is not a deliberate blank or zero.
-    const unfinished=new Set(Array.from(container.querySelectorAll('input[type=number]'))
-      .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+    const unfinished=unfinishedRows();
     if(unfinished.size)work={...work,valid:false,minutes:null,cents:null,
       lines:work.lines.filter(line=>!unfinished.has(line.index)),
       errors:[...work.errors.filter(error=>!unfinished.has(error.index)),
@@ -94,26 +100,30 @@ function startOvertime(){
   window.addEventListener('afterprint',()=>report.replaceChildren());
   rows.push(blank(),blank(),blank());render();
   container.addEventListener('input',event=>{
-    const el=event.target;if(el.dataset.k){rows[+el.dataset.i][el.dataset.k]=el.value;calc();}
+    const el=event.target;
+    if(!el.dataset.k)return;
+    if(el.type!=='number'||!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
+    calc();
   });
   container.addEventListener('click',event=>{
     const button=event.target.closest('button[data-remove]');
     if(!button)return;
     const index=Number(button.dataset.remove),row=rows[index];
-    if(!row)return;
-    const unfinished=Array.from(button.closest('.overtime-row').querySelectorAll('input')).some(field=>field.validity.badInput);
+    if(!row||blockUnfinished(index))return;
+    const unfinished=unfinishedRows().has(index);
     if((hasEntry(row)||unfinished)&&!window.confirm('Remove pay line '+(index+1)+' and discard its entered values?'))return;
     rows.splice(index,1);if(!rows.length)rows.push(blank());render();
     const next=container.querySelectorAll('button[data-remove]')[Math.min(index,rows.length-1)];
     (next||id('ot-add')).focus();
   });
   id('ot-add').addEventListener('click',()=>{
+    if(blockUnfinished())return;
     if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
     rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{
     // Preserve partial input as well as already calculable rows.
-    if(rows.some(hasEntry)&&
+    if((rows.some(hasEntry)||unfinishedRows().size)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
     rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours,minutes:'0',rate:'20',multiplier})));render();
   });
