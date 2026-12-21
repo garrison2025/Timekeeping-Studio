@@ -78,7 +78,7 @@ function restoration(incoming,current){
 }
 export function createStore(storage, locks, now=()=>new Date().toISOString()) {
   // A review is tied to one validated file and its exact matching local cards.
-  const restoreReviews=new WeakMap();
+  const restoreReviews=new WeakMap(), clearReviews=new WeakMap();
   const read=()=>{
     let item; try{item=storage.getItem(STORAGE_KEY);}catch{throw new Error('Browser storage is unavailable.');}
     if(item==null)return [];
@@ -136,6 +136,22 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         // A different restored card can reuse both the ID and revision.
         if(!old||JSON.stringify(old)!==snapshot)throw new Error('The saved card changed. Nothing was removed; review the current card before trying again.');
         atomicSave(storage,r.filter(x=>x.id!==reviewed.id));return true;
+      });
+    },
+    previewClear(){
+      const records=read(), review=Object.freeze({count:records.length});
+      clearReviews.set(review,payload(records));
+      return review;
+    },
+    async clear(review){
+      const snapshot=clearReviews.get(review);
+      if(snapshot===undefined)throw new Error('Review the saved cards before deleting all of them.');
+      clearReviews.delete(review);
+      return exclusive(()=>{
+        const current=read();
+        if(payload(current)!==snapshot)throw new Error('Saved cards changed in another tab. Review the list again. Nothing was removed.');
+        if(current.length)atomicSave(storage,[]);
+        return current.length;
       });
     },
     previewRestore(text){

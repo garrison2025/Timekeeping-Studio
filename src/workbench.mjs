@@ -1,6 +1,6 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs?v=spruce44';
+import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs?v=spruce46';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -711,7 +711,8 @@ export function startSaved(){
   const openCycleCopy=cycleCopy(store,notify);
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
   let chosen=null,task=null;
-  function dialog(title,body,fn){id('confirm-title').textContent=title;id('confirm-text').textContent=body;task=fn;confirm.returnValue='cancel';confirm.showModal();}
+  const clearButton=id('clear-cards'), confirmButton=confirm.querySelector('button[value=confirm]');
+  function dialog(title,body,fn,action='Continue'){confirmButton.textContent=action;confirmButton.classList.toggle('danger',action.startsWith('Delete'));id('confirm-title').textContent=title;id('confirm-text').textContent=body;task=fn;confirm.returnValue='cancel';confirm.showModal();}
   confirm.addEventListener('cancel',()=>{task=null;});
   confirm.querySelector('form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -723,8 +724,9 @@ export function startSaved(){
   function render(){
     try{
       const data=store.read().slice().sort((a,b)=>b.start.localeCompare(a.start)||b.updated.localeCompare(a.updated));
+      clearButton.disabled=!data.length;
       list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+(c.employee?' · '+c.employee:''))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
-    }catch(e){list.textContent='Could not read your browser’s data. '+e.message;}
+    }catch(e){clearButton.disabled=true;list.textContent='Could not read your browser’s data. '+e.message;}
   }
   list.addEventListener('click',event=>{
     const remove=event.target.closest('[data-delete]')?.dataset.delete, copy=event.target.closest('[data-copy]')?.dataset.copy;
@@ -733,6 +735,16 @@ export function startSaved(){
       const card=store.read().find(c=>c.id===(remove||copy));if(!card)throw new Error('This card changed. Refresh the list.');
       if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card);notify('Card removed from this browser.');});
       else openCycleCopy(card,saved=>{location.href=url(saved);});
+    }catch(e){notify(e.message);}
+  });
+  clearButton.addEventListener('click',()=>{
+    try{
+      const review=store.previewClear();
+      if(!review.count){render();return;}
+      dialog('Delete all saved time cards?', 'Permanently remove '+review.count+' saved card(s) from this browser. A JSON backup downloaded beforehand is the only way to restore them. Unsaved edits in other tabs are not deleted.',async()=>{
+        const removed=await store.clear(review);
+        notify(removed+' saved card(s) removed from this browser.');
+      },'Delete all '+review.count+' cards');
     }catch(e){notify(e.message);}
   });
   id('backup').addEventListener('click',()=>{try{saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});

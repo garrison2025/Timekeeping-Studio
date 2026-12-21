@@ -387,3 +387,30 @@ t('copy checks the entire preview after a same-revision restore',async()=>{
  const copy=await s.copyNext(replacement.id,replacement.rev,'target-reviewed',false,replacement);
  assert.equal(copy.employee,replacement.employee);
 });
+
+t('clear all needs exact single-use review and never deletes cards changed or added after review',async()=>{
+ const f=fake(),a=createStore(f.io,f.locks,safeClock),b=createStore(f.io,f.locks,safeClock);
+ const first=await a.save(baseline,0);
+ const stale=a.previewClear();
+ assert.equal(stale.count,1);
+ await b.save({...first,notes:'Other tab saved an edit'},1);
+ await assert.rejects(a.clear(stale),/changed in another tab/);
+ assert.equal(a.read()[0].notes,'Other tab saved an edit');
+ await assert.rejects(a.clear(stale),/Review the saved cards/);
+ const staleAdd=a.previewClear();
+ await b.save({...baseline,id:'local-test-extra'},0);
+ await assert.rejects(a.clear(staleAdd),/Nothing was removed/);
+ const review=a.previewClear();
+ assert.equal(review.count,2);
+ const backup=a.backup(),before=f.bytes;
+ f.full=true;
+ await assert.rejects(a.clear(review),/earlier saved data is unchanged/);
+ assert.equal(f.bytes,before);
+ f.full=false;
+ assert.equal(await a.clear(a.previewClear()),2);
+ assert.deepEqual(a.read(),[]);
+ await assert.rejects(b.saveEditor({...first,company:'Stale'},first),/another tab/);
+ assert.equal(await a.clear(a.previewClear()),0);
+ assert.equal((await a.restore(a.previewRestore(backup))).added,2);
+ assert.equal(a.read().length,2);
+});

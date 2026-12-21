@@ -482,3 +482,9 @@
  #rescue-card .hint{flex-basis:100%;margin:0;color:#524321}
  #rescue-card button{max-width:100%;overflow-wrap:anywhere}
 }
+
+/* Separate irreversible archive actions from routine backup and restore. */
+.archive-danger{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;border-top:1px solid var(--line);padding-top:1rem;margin-top:.8rem}
+.archive-danger small{color:var(--dim)}
+button.danger:not(:disabled){border-color:#963b30;background:#963b30;color:#fff}
+button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
