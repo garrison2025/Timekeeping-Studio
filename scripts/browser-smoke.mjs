@@ -228,6 +228,29 @@ try{
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:boundsMoveContext});
  }
+ const {browserContextId:numericDraftContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const num=await tab(numericDraftContext);
+  await num.go('/','#shift-0 input');
+  await num.fill('#shift-0 [data-key=in]','09:00');
+  await num.fill('#shift-0 [data-key=out]','17:00');
+  await num.fill('#shift-0 [data-key=meal]','30');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 1")','initial 30-minute meal saved');
+  const old=await num.js('localStorage.getItem("timekeeping-studio:v1")');
+  await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').focus()');
+  await num.cmd('Input.insertText',{text:'e'});
+  assert.equal(await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').validity.badInput'),true);
+  await num.click('#save');
+  assert.match(await num.text('#save-state'),/Finish entering the highlighted number/);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary"].every(k=>document.getElementById(k).disabled)'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),old);
+  await num.fill('#shift-0 [data-key=meal]','15');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 2")','corrected 15-minute meal saved');
+  assert.match(await num.text('#totals'),/7:45/);
+  assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].meal'),'15');
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:numericDraftContext});
+ }
  const {browserContextId:removeContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const removal=await tab(removeContext);await removal.go('/','#shift-0 input');
  await removal.click('#advanced-shifts > summary');
