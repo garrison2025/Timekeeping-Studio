@@ -31,7 +31,7 @@ assert.equal(await distDigest(rollback),'e57a4a8f6ea1b206c0e7f5c92c7d5a203cc869c
 const chrome=[process.env.CHROME_BIN,'/usr/bin/chromium','/usr/bin/google-chrome','/usr/bin/google-chrome-stable'].filter(Boolean).find(x=>spawnSync(x,['--version'],{encoding:'utf8'}).status===0);
 assert.ok(chrome,'Native Chromium required; no CI skip');
 
-let root=v2, browser;
+let root=v2, browser, phase='seed-V2';
 const dir=await mkdtemp(join(tmpdir(),'timekeeping-switch-')),out=join(dir,'downloads');
 await mkdir(out);
 const policy=new Map();
@@ -40,7 +40,7 @@ for(const path of [v2,rollback]){
  for(const directive of ["script-src 'self'","connect-src 'none'","form-action 'none'"])assert.ok(csp?.includes(directive));
  policy.set(path,csp);
 }
-const traffic=[],events=[],served=[];
+const traffic=[],events=[],served=[], outcomes=new Map();
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  const active=root;
@@ -67,7 +67,15 @@ try{
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
  browser=await openChromeHarness(chrome,dir,{onEvent:e=>{
-  if(e.method==='Network.requestWillBeSent')traffic.push(e.params.request.url);
+  if(e.method==='Network.requestWillBeSent')traffic.push({
+   url:e.params.request.url,doc:e.params.documentURL,type:e.params.type,initiator:e.params.initiator?.type,phase,
+   id:e.sessionId+':'+e.params.requestId
+  });
+  else if(e.method==='Network.loadingFailed'||e.method==='Network.responseReceived'){
+   const id=e.sessionId+':'+e.params.requestId;
+   if(e.method==='Network.loadingFailed')outcomes.set(id,{blocked:e.params.blockedReason,error:e.params.errorText});
+   else outcomes.set(id,{status:e.params.response?.status});
+  }
   else if(e.method.startsWith('Browser.download')||e.method==='Page.javascriptDialogOpening')events.push(e);
  }});
  const cdp=browser.cdp;
@@ -119,7 +127,7 @@ try{
  assert.equal(JSON.parse(original).version,2);assert.deepEqual(card.workweek,{anchor,payday});
  assert.equal(await app.js('localStorage.getItem('+Q(key)+')'),marker);
  await app.go('/?qa=before-switch','#save');
- root=rollback;
+ root=rollback;phase='load-rollback';
  await app.go(shelf+'?qa=companion','#backup');
  await app.until('document.querySelector("#storage-label").textContent==="Storage unavailable"&&document.querySelector("#record-list").textContent.includes("Download JSON backup")','rollback protected V2 contents');
  assert.equal(await app.js('document.querySelector("#clear-cards").disabled'),true);
@@ -127,7 +135,7 @@ try{
  await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:out,browserContextId:app.ctx,eventsEnabled:true});
  const {frameTree:{frame:{id:frameId}}}=await app.cmd('Page.getFrameTree');
  const net=offline=>app.cmd('Network.emulateNetworkConditions',{offline,latency:0,downloadThroughput:offline?0:-1,uploadThroughput:offline?0:-1});
- await net(true);
+ phase='offline-recovery';await net(true);
  const after=events.length;
  await app.click('#backup');
  let start,bytes;
@@ -143,7 +151,7 @@ try{
  assert.equal(await app.js(led),original);assert.equal(await app.js('localStorage.getItem('+Q(key)+')'),marker);
  await net(false);
 
- const legacy=await page();
+ phase='legacy-edit';const legacy=await page();
  await legacy.go(editor+'?qa=v1-seed','#save');await seed(legacy);
  await loadCard(legacy,'legacy','$900.00');
  await legacy.fill('#notes','explicit V1 editor save');
@@ -152,9 +160,9 @@ try{
  assert.equal(await legacy.js('JSON.parse(localStorage.getItem('+Q(key)+')).version'),1);
 
  await app.go('/?qa=rollback-exit','#save');
- root=v2;
+ root=v2;phase='return-to-V2';
  await loadCard(app,'v2-reopened','$950.00');assert.equal(await app.js(led),original);
- const destination=await page();
+ phase='fresh-profile-restore';const destination=await page();
  await destination.go(shelf+'?qa=restore-file','#restore-file');
  await destination.until('document.querySelector("#storage-label").textContent==="Browser-local storage"','empty fresh browser profile');
  const {root:{nodeId}}=await destination.cmd('DOM.getDocument');
@@ -168,7 +176,29 @@ try{
  await loadCard(destination,'download-recovered','$950.00');
  assert.deepEqual(await destination.js('JSON.parse(localStorage.getItem('+Q(key)+')).records[0]'),card);
  for(const active of [v2,rollback])for(const path of [shelf,editor])assert.ok(served.some(r=>r.active===active&&r.path===path),'both exact builds served both routes');
- assert.ok(traffic.every(url=>url.startsWith(origin+'/')||url.startsWith('blob:'+origin+'/')||url==='about:blank'),'no requests to another origin');
+
+ // Keep the original privacy threshold. Emit classification only, never a
+ // URL, username, path, fragment, query, blob ID, data payload or request body.
+ const allowed=url=>url.startsWith(origin+'/')||url.startsWith('blob:'+origin+'/')||url==='about:blank';
+ const rejected=traffic.filter(e=>!allowed(e.url));
+ if(rejected.length){
+  const token=value=>typeof value==='string'&&/^[A-Za-z0-9:_-]{1,60}$/.test(value)?value:undefined;
+  function summary(value){
+   try{
+    const u=new URL(value),scheme=token(u.protocol)??'other';
+    const dst=u.origin===origin?'expected-loopback':
+      /^https?:$/.test(scheme)?(/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)?'other-loopback':
+        'external:'+createHash('sha256').update(u.origin).digest('hex').slice(0,16)):'opaque-or-browser-owned';
+    return {scheme,dst};
+   }catch{return {scheme:'missing-or-unparseable'};}
+  }
+  console.error('Privacy gate classified '+rejected.length+' disallowed event(s): '+JSON.stringify(rejected.slice(0,16).map(e=>{
+   const got=outcomes.get(e.id);
+   return {target:summary(e.url),document:summary(e.doc),type:token(e.type),initiator:token(e.initiator),phase:e.phase,
+    status:Number.isInteger(got?.status)?got.status:undefined,blocked:token(got?.blocked),error:token(got?.error)};
+  })));
+ }
+ assert.ok(rejected.length===0,'no requests to another origin');
  console.log('Chromium rollback: same-origin exact build switch, offline V2 backup byte-equality, edited V1, V2 reopen, fresh-profile restore and $950 verified.');
 }finally{
  await browser?.stop();
