@@ -1,4 +1,4 @@
-import {addDays,clock,dayNumber,elapsedClockOccurrence,rateCents} from './time.mjs';
+import {addDays,clock,dayNumber,elapsedClockOccurrence,placedMealLabel,rateCents} from './time.mjs';
 
 export const xlsxMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const nspace='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -93,9 +93,9 @@ const names={daily:'Daily',weekly:'Weekly',biweekly:'Biweekly'}, periods={daily:
 const invalidCard=()=>new Error('Complete a valid shift before creating a workbook.');
 // Preserve numeric clock cells and report the resolved DST choice in the existing basis column.
 function clockBasisCell(basis,card,row,line){
-  if(card.timeMode!=='elapsed'||line.leave)return basis;
+  if(line.leave)return basis;
   const labels=[];
-  for(const [label,choice,epoch] of [
+  if(card.timeMode==='elapsed')for(const [label,choice,epoch] of [
     ['In',row.startFold,line.start],['Out',row.endFold,line.end],['Meal start',row.mealFold,line.mealStart],
   ]){
     if(choice!=='earlier'&&choice!=='later')continue;
@@ -105,6 +105,8 @@ function clockBasisCell(basis,card,row,line){
     labels.push(label+': '+ordinal,offset);
     if(occurrence.date!==row.date)labels.push(occurrence.date);
   }
+  const meal=placedMealLabel(line,card.timeMode,card.zone);
+  if(meal)labels.push(meal);
   return labels.length?wrapped([basis,...labels].join('\n'),10):basis;
 }
 export function filledTimesheetXlsx(card,result){
