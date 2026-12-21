@@ -582,7 +582,11 @@ export async function startWorkbench(bi){
   });
   editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
-    const i=+del.dataset.remove;state.rows.splice(i,1);
+    const i=+del.dataset.remove,row=state.rows[i];if(!row)return;
+    const edited=Object.entries(row).some(([key,value])=>key!=='date'&&(key==='kind'?value!=='work':value!==false&&value!==''&&value!=null));
+    const invalidDraft=Array.from(editor.querySelectorAll('input[data-row="'+i+'"]')).some(field=>field.validity.badInput);
+    if((edited||invalidDraft)&&!confirm('Remove shift '+(i+1)+' on '+row.date+' and discard its entered values?'))return;
+    state.rows.splice(i,1);
     if(!state.rows.length)state.rows.push(rowBlank(state.start));
     update(true);id('advanced-shifts').querySelector('summary').focus();
   });
