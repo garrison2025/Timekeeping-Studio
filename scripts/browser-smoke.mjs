@@ -628,6 +628,13 @@ try{
   assert.equal(await repeatPage.js('document.querySelector("#hide-rate").checked && !document.querySelector("#print").disabled'),true);
   assert.equal(await repeatPage.js('document.querySelector("#notes").value'), 'PRIVATE-FOLD-NOTE-805.37');
   assert.match(await repeatPage.text('#totals'),/0:30.*0\.50/);
+  await repeatPage.js('window.foldCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.foldCopies.push(s);return Promise.resolve();}}})');
+  await repeatPage.click('#copy-summary');
+  await repeatPage.until('window.foldCopies.length===1','real time-only Copy summary invokes the clipboard once');
+  const foldCopy=await repeatPage.js('window.foldCopies[0]');
+  assert.match(foldCopy,/Repeated clock entries:\n2026-11-01 · In 01:45: first occurrence \(UTC-04:00\); Out 01:15: second occurrence \(UTC-05:00\)/);
+  assert.match(foldCopy,/Worked: 0:30 · 0\.50 h/);
+  assert.doesNotMatch(foldCopy,/PRIVATE-FOLD-NOTE|805\.37|123\.45|61\.73|Hourly rate|Estimated gross|\(\+1 day\)/i);
   for(const [paper,paperWidth,paperHeight] of [['Letter',8.5,11],['A4',8.2677,11.6929]]){
    const pdf=await repeatPage.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
    const path=join(artifacts,'repeated-clock-time-only-'+paper.toLowerCase()+'.pdf');
