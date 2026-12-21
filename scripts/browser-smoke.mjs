@@ -819,8 +819,9 @@ try{
  assert.equal(await restoreTarget.js('document.querySelectorAll("#record-list article").length'),3);
  await restoreTarget.click('#clear-cards');
  const clearEditor=await tab(restoreContext);await clearEditor.go('/?id=restore-demo-new-card','#shift-0 input');
+ await clearEditor.cmd('Page.bringToFront');
  await clearEditor.fill('#employee','Synthetic changed after clear review');
- await clearEditor.until('document.querySelector("#save-state").textContent.includes("revision 2")','new revision while clear review open');
+ await clearEditor.until('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.some(c=>c.id==="restore-demo-new-card"&&c.employee==="Synthetic changed after clear review")','new revision while clear review open');
  await restoreTarget.cmd('Page.bringToFront');await restoreTarget.click('#confirm-dialog button[value=confirm]');
  await restoreTarget.until('document.querySelector("#library-message").textContent.includes("Nothing was removed")','stale bulk delete refused');
  assert.equal(await restoreTarget.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),3);
