@@ -1093,6 +1093,19 @@ try{
  await ot.js('window.otExampleReview.restore();delete window.otExampleReview');
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
+ // A native unfinished numeric value is not the optional blank minute zero.
+ const minutesFirst='#ot-rows [data-i="0"][data-k=minutes]';
+ await ot.fill(minutesFirst,'');
+ await ot.cmd('Input.insertText',{text:'e'});
+ assert.equal(await ot.js('(()=>{const m=document.querySelector('+JSON.stringify(minutesFirst)+');return m.validity.badInput&&m.value===""})()'),true);
+ assert.match(await ot.text('#ot-err-0'),/Finish entering a valid number/);
+ assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(minutesFirst,'15');
+ assert.match(await ot.text('#ot-result'),/\$165\.00.*6:15/);
+ assert.equal(await ot.js(otButtonsOff),false);
+ await ot.fill(minutesFirst,'');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  const otPdf=async(tag,paperWidth=8.5,paperHeight=11)=>{
   const data=await ot.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
   const path=join(artifacts,'manual-overtime-'+tag+'.pdf');await writeFile(path,Buffer.from(data.data,'base64'));
