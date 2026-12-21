@@ -353,6 +353,7 @@ export async function startWorkbench(bi){
   try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
   const loaded=loadedState(store,bi?'biweekly':'weekly');
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
+  let writeDone=null, ruleSaving=false;
   let loadedSnapshot=state.rev?structuredClone(state):null;
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
@@ -380,7 +381,7 @@ export async function startWorkbench(bi){
   };
   const weekPanel=bi?id('independent-week-preview'):null;
   const workweekPreview=mountBiweeklyPreview(weekPanel,previewSource);
-  const savedWorkweek=mountSavedWorkweek(weekPanel,previewSource,rule=>{if(rule)state.workweek=rule;else delete state.workweek; update();},confirm);
+  const savedWorkweek=mountSavedWorkweek(weekPanel,previewSource,commitWorkweek,confirm);
   // Keep menus inside the available viewport even when the toolbar is near an edge.
   for(const popup of [menu,id('examples')]){
     const trigger=popup.querySelector('summary');
@@ -422,12 +423,13 @@ export async function startWorkbench(bi){
     event.returnValue=true;
   }
   function syncSaveProtection(){
-    const protect=dirty||busy||unfinishedNumbers().length>0;
+    const protect=dirty||busy||ruleSaving||unfinishedNumbers().length>0;
     if(protect!==leaveGuard){
       if(protect)window.addEventListener('beforeunload',beforeUnsavedLeave);
       else window.removeEventListener('beforeunload',beforeUnsavedLeave);
       leaveGuard=protect;
     }
+    id('save').disabled=ruleSaving;
     rescue.hidden=!saveFailed;
     id('save-separate').hidden=!conflict;
     id('save-separate').disabled=busy;
@@ -574,16 +576,34 @@ export async function startWorkbench(bi){
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
       simulation+renderBiweeklyPayBreakdown(state,result);
     }
-    const ok=result.valid&&result.lines.length>0;
+    syncExportAvailability();
+  }
+  function syncExportAvailability(){
+    const ok=!ruleSaving&&result?.valid&&result.lines.length>0;
     menu.classList.toggle('ready',!!ok);
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
-  async function save(asCopy=false){
-    if(unfinishedNumbers().length){status(finishNumberMessage);return;}
-    if(busy||!dirty) return;
+  function assignWorkweek(card,rule){if(rule)card.workweek=rule;else delete card.workweek;}
+  async function commitWorkweek(rule){
+    const idAtConfirmation=state.id;
+    ruleSaving=true;syncSaveProtection();syncExportAvailability();
+    status('Saving the fixed workweek in this browser…');
+    try{
+      if(writeDone&&(!await writeDone||state.id!==idAtConfirmation))return false;
+      return await save(false,{rule});
+    }finally{
+      ruleSaving=false;syncSaveProtection();syncExportAvailability();
+    }
+  }
+  async function save(asCopy=false, explicitRule=null){
+    if(unfinishedNumbers().length){status(finishNumberMessage);return false;}
+    if(busy||(!dirty&&!explicitRule))return false;
+    const hadDraft=dirty;let done;
+    writeDone=new Promise(resolve=>{done=resolve;});
     clearTimeout(timer);busy=true;dirty=false;syncSaveProtection();const identity=state.id;let success=false;
     try{
       const candidate=structuredClone(state);
+      if(explicitRule)assignWorkweek(candidate,explicitRule.rule);
       if(asCopy){candidate.id=makeId();candidate.rev=0;}
       const data=await store.saveEditor(candidate,asCopy?null:loadedSnapshot);
       success=true;saveFailed=false;conflict=false;
@@ -592,16 +612,26 @@ export async function startWorkbench(bi){
         loadedSnapshot=data;
         state.id=data.id;state.rev=data.rev;state.updated=data.updated;
         address(state);
+        if(explicitRule){
+          // Only the durable archive may activate a new rule. Preserve other
+          // fields typed while waiting for the exclusive browser lock.
+          assignWorkweek(state,data.workweek);
+          calculate();
+        }
         status(unfinishedNumbers().length?finishNumberMessage:dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
         if(asCopy)exportMsg('Separate card saved. Your original was not changed. Further edits apply to this copy.');
       }
     }catch(e){
-      dirty=true;saveFailed=true;conflict=conflict||e.code==='CARD_CONFLICT';
+      // The attempted rule never entered the live model. Only other existing
+      // or newly typed changes remain drafts after a rejected rule commit.
+      dirty=dirty||hadDraft||!explicitRule;
+      saveFailed=dirty;conflict=conflict||e.code==='CARD_CONFLICT';
       status(e.message);
     }
-    finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
+    finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
+    return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{
       const field=event.target;
@@ -609,8 +639,8 @@ export async function startWorkbench(bi){
         if(field.type==='checkbox')field.checked=state[key];else field.value=state[key];
         return;
       }
-      if(state.workweek&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
-        field.value=state[key];exportMsg('Remove the saved fixed workweek before changing its time mode or zone.');return;
+      if((state.workweek||ruleSaving)&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
+        field.value=state[key];exportMsg(ruleSaving?'Wait for the fixed workweek save before changing time mode or zone.':'Remove the saved fixed workweek before changing its time mode or zone.');return;
       }
       const v=convert(field);state[key]=v;update(repaint);
     });

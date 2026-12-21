@@ -65,8 +65,23 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  assert.equal(await page.js(ledgerSource),before,'native Cancel preserved the exact archive');
  assert.equal(await page.text('#period-start-caption'),'First workweek date');
  assert.match(await page.text('#first-workweek-date-note'),/sets the workweek used to estimate overtime/);
- await confirmNative(page,control('apply-rule'),true);
- await page.until('document.querySelector("#save-state").textContent.includes("revision 2")','active independent rule autosaved once');
+ const lockName='timekeeping-studio:v1';
+ const holdLock=()=>page.js('(async()=>{let started;const waiting=new Promise(r=>started=r);void navigator.locks.request('+JSON.stringify(lockName)+',()=>new Promise(r=>{window.releaseWorkweekFixture=r;started()}));await waiting;return true;})()');
+ const releaseLock=()=>page.js('window.releaseWorkweekFixture()');
+ const queueDepth=()=>page.js('(async()=>{const s=await navigator.locks.query();return s.pending.filter(e=>e.name==='+JSON.stringify(lockName)+').length})()');
+ await holdLock();
+ try{
+  await confirmNative(page,control('apply-rule'),true);
+  assert.equal(await queueDepth(),1,'confirmed rule queues its real save immediately, not after the ordinary edit debounce');
+  assert.match(await page.text('#save-state'),/Saving the fixed workweek/);
+  assert.match(await page.text(control('rule-status')),/Saving this fixed workweek/);
+  assert.equal(await page.text('#period-start-caption'),'First workweek date');
+  assert.match(await page.text('#totals'),/\$900\.00/);
+  assert.equal(await page.js('document.querySelector("#csv").disabled'),true);
+  assert.equal(await page.js(ledgerSource),before,'estimate and original bytes stay unchanged until the lock permits a commit');
+ }finally{await releaseLock();}
+ await page.until('document.querySelector("#save-state").textContent.includes("revision 2")','active independent rule committed once');
+ await page.until('document.querySelector('+JSON.stringify(control('rule-status'))+').textContent.startsWith("Fixed workweek saved." )','explicit saved confirmation follows durable write');
  const persistedBytes=await page.js(ledgerSource), persisted=JSON.parse(persistedBytes);assert.equal(persisted.version,2);assert.equal(persisted.records.length,1);
  assert.deepEqual([persisted.records[0].id,persisted.records[0].rev,persisted.records[0].workweek],[cardId,2,
    {anchor:{date:'2026-12-05',time:'00:00',zone:'America/New_York'},payday:'2026-12-23'}]);
@@ -92,5 +107,21 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  const retainedRecovery='(async()=>{const {indexedLedger,unmodifiedV2Recovery}=await import("/assets/core/browser-archive.mjs?v=ledger1");return unmodifiedV2Recovery(localStorage,navigator.locks,indexedLedger(indexedDB));})()';
  assert.equal(await page.js(retainedRecovery),persistedBytes,'combined build preserves exact native rollback recovery bytes');
  assert.equal(await page.js(ledgerSource),persistedBytes,'private recovery read did not alter the active archive');
- console.log('Saved workweek: Chromium IndexedDB V1→V2, native Cancel/confirmation, reopen and CSV all verified.');
+ await holdLock();
+ try{
+  await confirmNative(page,control('remove-rule'),true);
+  assert.equal(await queueDepth(),1,'confirmed removal immediately queues its real save');
+  assert.equal(await page.text('#period-start-caption'),'Pay period start date');
+  assert.match(await page.text('#totals'),/\$950\.00/);
+  assert.equal(await page.js(ledgerSource),persistedBytes,'removal must not precede its durable write');
+ }finally{await releaseLock();}
+ await page.until('document.querySelector("#save-state").textContent.includes("revision 3")','confirmed removal committed once');
+ await page.until('document.querySelector('+JSON.stringify(control('rule-status'))+').textContent.startsWith("Fixed workweek removed and saved")','removal confirmation follows durable write');
+ assert.equal(JSON.parse(await page.js(ledgerSource)).version,1);
+ assert.equal(await page.text('#period-start-caption'),'First workweek date');
+ assert.match(await page.text('#totals'),/\$900\.00/);
+ await page.cmd('Page.reload');
+ await page.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','reload after durable removal');
+ assert.match(await page.text('#totals'),/\$900\.00/);
+ console.log('Saved workweek: native confirm queues immediate verified save or removal; pending controls and old estimate stay honest until durably written.');
 }

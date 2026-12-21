@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {biweeklyPreviewModel,mountBiweeklyPreview} from '../src/biweekly-preview.mjs';
+import {biweeklyPreviewModel,mountBiweeklyPreview,mountSavedWorkweek} from '../src/biweekly-preview.mjs';
 import {dayNumber,previewDayWindow,timecard} from '../src/core/time.mjs';
 import {createCsv} from '../src/workbench.mjs';
 
@@ -203,4 +203,47 @@ test('independent anchor can produce real overtime while official CSV remains th
   assert.deepEqual(after,before);
   assert.equal(createCsv(card,after),official);
   assert.doesNotMatch(official,/\$950\.00/);
+});
+
+test('confirmed workweek UI waits for durable commit and keeps failed changes reversible',async()=>{
+ class Node extends EventTarget{constructor(){super();this.value='';this.textContent='';this.disabled=false;}}
+ const nodes=new Map(['apply-rule','remove-rule','rule-status','anchorDate','anchorTime','occurrence','payday'].map(k=>[k,new Node()]));
+ const get=k=>nodes.get(k);
+ const panel={querySelector:s=>get(s.match(/"([^"]+)"/)[1])};
+ const options={anchorDate:'2026-12-09',anchorTime:'06:00',occurrence:'',payday:'2026-12-24'};
+ let card=make(), confirm=false,next,calls=0;
+ const ui=mountSavedWorkweek(panel,()=>card,rule=>{
+   calls++;
+   return new Promise(r=>next=success=>{
+    if(success){card={...card};if(rule)card.workweek=rule;else delete card.workweek;ui.sourceChanged(card);}
+    r(success);
+   });
+ },()=>confirm);
+ ui.sourceChanged(card);
+ for(const [k,v] of Object.entries(options))get(k).value=v;
+ const click=k=>get(k).dispatchEvent(new Event('click'));
+ click('apply-rule');
+ assert.equal(calls,0);
+ assert.match(get('rule-status').textContent,/No change/);
+ confirm=true;
+ click('apply-rule');
+ assert.equal(calls,1);assert.equal(card.workweek,undefined);
+ assert.match(get('rule-status').textContent,/^Saving this fixed workweek/);
+ assert.equal(get('apply-rule').disabled,true);assert.equal(get('remove-rule').disabled,true);
+ click('apply-rule');assert.equal(calls,1);
+ next(true);await Promise.resolve();
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/^Fixed workweek saved/);
+ assert.equal(get('remove-rule').disabled,false);
+ click('remove-rule');
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/Saving the removal/);
+ next(false);await Promise.resolve();
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/previous estimate is still active/);
+ assert.equal(get('remove-rule').disabled,false);
+ click('remove-rule');next(true);await Promise.resolve();
+ assert.equal(card.workweek,undefined);
+ assert.match(get('rule-status').textContent,/removed and saved/);
+ assert.equal(get('remove-rule').disabled,true);
 });

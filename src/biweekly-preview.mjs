@@ -137,7 +137,10 @@ export function mountSavedWorkweek(panel,getSource,applyRule,confirmRule){
   const apply=find('apply-rule'),remove=find('remove-rule'),notice=find('rule-status');
   if(!apply||!remove||!notice)return null;
   const current=()=>getSource();
-  function updateRule(replacement){
+  let saving=false;
+  const disableButtons=source=>{apply.disabled=saving||source.timeMode!=='elapsed';remove.disabled=saving||!source.workweek;};
+  async function updateRule(replacement){
+    if(saving)return;
     try{
       const source=current();
       if(source.mode!=='biweekly'||source.timeMode!=='elapsed')throw new RangeError('Set this Biweekly card to Elapsed time first.');
@@ -149,9 +152,13 @@ export function mountSavedWorkweek(panel,getSource,applyRule,confirmRule){
       }else if(!source.workweek)return;
       const prompt=rule?'Use this fixed workweek for this card’s saved estimates and exports? Existing punches and period dates will not move.':'Remove the saved workweek rule and return this card to its period-based estimate?';
       if(!confirmRule(prompt)){notice.textContent='No change to the saved workweek.';return;}
-      applyRule(rule);
-      notice.textContent=rule?'Fixed workweek applied to this card and its exports. Check the card’s save status.':'Saved workweek removed. Check the card’s save status.';
+      saving=true;disableButtons(source);
+      notice.textContent=rule?'Saving this fixed workweek…':'Saving the removal of this fixed workweek…';
+      const saved=await applyRule(rule);
+      notice.textContent=!saved?'The workweek change was not saved. The previous estimate is still active. Check the card’s save status.':
+        rule?'Fixed workweek saved. It now applies to this card’s estimates and exports.':'Fixed workweek removed and saved. The card is using its period-based estimate.';
     }catch(error){notice.textContent=error instanceof RangeError?error.message:'Workweek settings were not changed.';}
+    finally{if(saving){saving=false;try{disableButtons(current());}catch{disableButtons({});}}}
   }
   apply.addEventListener('click',()=>updateRule(true));
   remove.addEventListener('click',()=>updateRule(false));
@@ -160,12 +167,11 @@ export function mountSavedWorkweek(panel,getSource,applyRule,confirmRule){
   let key;
   return {sourceChanged(source){
     const next=JSON.stringify([source.id,source.timeMode,source.zone,source.workweek??null]);
-    apply.disabled=source.timeMode!=='elapsed';
-    remove.disabled=!source.workweek;
+    disableButtons(source);
     if(key===next)return;
     key=next;
     const rule=source.workweek;
     for(const [control,v] of Object.entries({anchorDate:rule?.anchor.date,anchorTime:rule?.anchor.time,occurrence:rule?.anchor.occurrence,payday:rule?.payday}))find(control).value=v??'';
-    notice.textContent=rule?'A fixed workweek is active for this card’s estimates and exports.':'No saved fixed workweek; the preview does not change estimates or exports.';
+    if(!saving)notice.textContent=rule?'A fixed workweek is active for this card’s estimates and exports.':'No saved fixed workweek; the preview does not change estimates or exports.';
   }};
 }
