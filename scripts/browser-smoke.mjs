@@ -148,6 +148,29 @@ try{
   assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true,'fold width '+width);
   assert.equal(await main.js('[...document.querySelectorAll(".fold-day,#shift-0 input")].every(el=>{el.scrollIntoView({block:"center",behavior:"instant"});const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))})'),true,'fold targets '+width);
  }
+ // A genuine touch tap near the bottom of a short viewport should reveal
+ // the new editor after the preceding card collapses (not steal input focus).
+ await main.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:500,deviceScaleFactor:1,mobile:true});
+ await main.cmd('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ const tapDay=async row=>{
+  const point=await main.js('(()=>{const e=document.querySelector("#shift-'+row+' .fold-day");e.scrollIntoView({block:"end",behavior:"instant"});const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2};})()');
+  await main.cmd('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+  await main.cmd('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ };
+ const visibleEditor=row=>main.js('(()=>{const r=document.querySelector("#shift-'+row+'");const b=r.getBoundingClientRect();return r.classList.contains("chosen")&&b.top>=-1&&b.bottom<=innerHeight+1&&[...r.querySelectorAll("input")].every(e=>e.getBoundingClientRect().height>=48);})()');
+ await tapDay(6);
+ await hold(650);
+ assert.equal(await visibleEditor(6),true,'touch switch reveals the entire Sunday editor');
+ await tapDay(0);
+ await hold(650);
+ assert.equal(await visibleEditor(0),true,'touch switch reveals the entire Monday editor');
+ await main.cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await tapDay(5);
+ await hold(120);
+ assert.equal(await visibleEditor(5),true,'reduced motion reveals editor without animation delay');
+ await main.cmd('Emulation.setTouchEmulationEnabled',{enabled:false});
+ await main.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:850,deviceScaleFactor:1,mobile:true});
+ await main.click('#shift-0 .fold-day');
  // The Fold's closed controls must be absent from assistive navigation without
  // breaking native buttons or the existing sequential shift-editing shortcut.
  await main.cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
