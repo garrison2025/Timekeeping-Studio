@@ -967,6 +967,14 @@ try{
  await ot.click('#ot-example');
  assert.equal(await ot.js('window.otExampleReview.calls'),3,'prepared example loads freely in an untouched worksheet');
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ assert.equal(await ot.js('document.querySelector("#ot-result .summary-main .summary-value").textContent'),"$160.00");
+ assert.equal(await ot.js('document.querySelector("#ot-result .summary-stat .summary-value").textContent'),"6:00");
+ for(const width of [320,390,768,1280]){
+  await ot.cmd('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<800});
+  assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll(".overtime-row input,.overtime-row select,.summary-main,.summary-stat")].every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1&&b.height>=44})'),true,'manual worksheet layout '+width);
+ }
+ await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+
  await ot.fill('#ot-rows [data-i="0"][data-k=description]','Fictional confirmed replacement');
  await ot.js('window.otExampleReview.allow=true');
  await ot.click('#ot-example');
@@ -1054,6 +1062,14 @@ try{
  const pto=await tab(ctx);await pto.go('/pto-accrual-calculator/','#pto-example');
  await pto.click('#pto-example');assert.match(await pto.text('#pto-result'),/14\.00 h.*10\.00 h.*17\.00 h/);
  assert.match(await pto.text('#pto-result'),/No use date entered: 4\.00 h deducted at the end/);
+ assert.equal(await pto.js('document.querySelector("#pto-result .summary-main .summary-value").textContent'),"14.00 h");
+ assert.equal(await pto.js('document.querySelectorAll("#pto-result .summary-stat").length'),4);
+ for(const width of [320,390,768,1280]){
+  await pto.cmd('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<800});
+  assert.equal(await pto.js('document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll("#ptoform input,#ptoform select,#pto-result .summary-main,#pto-result .summary-stat")].filter(e=>e.getClientRects().length).every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1&&b.height>=44})'),true,'PTO layout '+width);
+  if(width<=390)assert.equal(await pto.js('document.querySelector("#ledger").scrollWidth>document.querySelector("#ledger").clientWidth'),true,'mobile ledger scrolls within its own region');
+ }
+
  assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),2);
  assert.match(await pto.text('#ledger'),/Carryover.*17.00.*Pay date.*10.00.*4.00.*14.00/s);
