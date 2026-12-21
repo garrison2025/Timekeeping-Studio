@@ -97,6 +97,31 @@ try{
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:editorRestoreContext});
  }
+ const {browserContextId:importedZoneContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const zoneTab=await tab(importedZoneContext);
+  const zoneId='ci-imported-zone',savedZone='America/Toronto',date='2026-11-01';
+  const fixture={format:'Timekeeping Studio',version:1,records:[{id:zoneId,rev:1,updated:'2026-12-21T00:00:00.000Z',
+   mode:'weekly',start:date,weekAt:'00:00',timeMode:'elapsed',zone:savedZone,interval:1,
+   rows:[{date,in:'01:30',out:'01:30',meal:'0',startFold:'earlier',endFold:'later'}]}]};
+  await zoneTab.go('/','#zone');
+  const readZone='(() => {const z=document.querySelector("#zone");return {selected:z.value,options:[...z.options].map(o=>o.value),temporary:z.querySelector("[data-saved-zone]")?.textContent??null}})()';
+  const defaults=await zoneTab.js(readZone);
+  assert.equal(defaults.selected,'America/New_York');
+  assert.equal(defaults.options.length,8);
+  assert.equal(defaults.temporary,null);
+  await zoneTab.js('(async()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");const {createStore,STORAGE_KEY}=await import("/assets/core/store.mjs");if(localStorage.getItem(STORAGE_KEY)!==null)throw Error("fixture requires fresh storage");const store=createStore(localStorage,navigator.locks);return store.restore(store.previewRestore('+JSON.stringify(JSON.stringify(fixture))+'));})()');
+  await zoneTab.go('/?id='+zoneId,'#zone');
+  await zoneTab.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','restored time-zone card loaded');
+  assert.deepEqual(await zoneTab.js(readZone),{selected:savedZone,options:[...defaults.options,savedZone],temporary:savedZone+' (saved)'});
+  assert.match(await zoneTab.text('#totals'),/1:00/);
+  await zoneTab.fill('#time-mode','wall');assert.equal(await zoneTab.js('document.querySelector("#zone-field").hidden'),true);
+  await zoneTab.fill('#time-mode','elapsed');assert.equal((await zoneTab.js(readZone)).selected,savedZone);
+  await zoneTab.fill('#zone','America/Chicago');
+  assert.deepEqual(await zoneTab.js(readZone),{...defaults,selected:'America/Chicago'});
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:importedZoneContext});
+ }
  const {browserContextId:hiddenRateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
   const page=await tab(hiddenRateCtx);
