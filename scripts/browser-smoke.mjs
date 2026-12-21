@@ -411,7 +411,12 @@ try{
    assert.deepEqual(pages[0].rows,['2026-11-01|01:45|01:15'],paper+': original punches print on exactly one shift row');
    const line=pages[0].text.replace(/\s+/g,' ');
    assert.match(line,/Total worked:\s*0:30.*0\.50 h/,paper+': correct net duration');
-   assert.match(line,/Repeated clock times\s+Entry 1:\s+2026-11-01.*In 01:45: first occurrence \(UTC-04:00\);\s+Out 01:15: second occurrence \(UTC-05:00\)/,paper+': both exact offset labels physically print');
+   // Poppler can emit a list glyph before Entry 1 and wrap a token at its hyphen.
+   // Keep both punches/occurrences tied to the specific report entry and section.
+   const heading=line.indexOf('Repeated clock times'), sign=line.indexOf('Supervisor signature:',heading+1);
+   const occurrenceBlock=heading>=0&&sign>heading?line.slice(heading,sign):'';
+   const exactRepeatedEntry=/\bEntry 1:\s+2026-11-01\s+·\s+In 01:45: first occurrence \(UTC-\s*04:00\);\s+Out 01:15: second occurrence \(UTC-\s*05:00\)/;
+   assert.ok(exactRepeatedEntry.test(occurrenceBlock),paper+': both exact offset labels physically print in the repeated section. Synthetic text: '+JSON.stringify((occurrenceBlock||line).slice(0,1200)));
    assert.match(line,/Supervisor signature:\s*FOLD-SIGNOFF-QA/,paper+': intended signature remains');
    assert.doesNotMatch(line,/PRIVATE-FOLD-NOTE|805\.37|123\.45|61\.73|Hourly rate|Estimated gross|\(\+1 day\)/i,paper+': Hide Pay and real same-day folds');
    const bbox=spawnSync('pdftotext',['-bbox',path,'-'],{encoding:'utf8'});
