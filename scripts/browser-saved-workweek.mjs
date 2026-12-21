@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+// This test only uses the real browser, live built local application and native IndexedDB.
+// It runs in one new disposable context; the fixture is wholly synthetic.
+export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDir){
+ const cardId='ci-w4-fixed-workweek';
+ const editor='/biweekly-time-card-calculator/?id='+cardId;
+ const panel='#independent-week-preview',control=k=>panel+' [data-week-preview="'+k+'"]';
+ const fixture={id:cardId,rev:0,mode:'biweekly',start:'2026-12-01',weekAt:'03:00',timeMode:'elapsed',
+  zone:'America/New_York',interval:1,federalOvertime:true,employee:'Synthetic W4 witness',
+  rows:['05','06','07','08','09'].map(d=>({date:'2026-12-'+d,in:'09:00',out:'18:00',meal:'0',rate:'20.00'}))};
+ const ledgerSource='(async()=>{const {indexedLedger}=await import("/assets/core/browser-archive.mjs?v=ledger1");return indexedLedger(indexedDB).read()})()';
+ const domVal=s=>'document.querySelector('+JSON.stringify(s)+').value';
+ await page.go('/biweekly-time-card-calculator/','#save');
+ await page.cmd('Page.bringToFront');
+ await page.js('(async()=>{if(location.hostname!=="127.0.0.1"||location.protocol!=="http:")throw Error("fixture requires loopback");const {createStore,STORAGE_KEY}=await import("/assets/core/store.mjs");if(localStorage.getItem(STORAGE_KEY)!==null)throw Error("fixture requires a clean browser context");await createStore(localStorage,navigator.locks).saveEditor('+JSON.stringify(fixture)+',null);})()');
+ await page.go('/my-timesheets/','#migrate-storage');
+ await page.until('document.querySelector("#record-list").textContent.includes("Synthetic W4 witness")&&!document.querySelector("#migrate-storage").hidden','fresh V1 fixture recognized');
+ await page.click('#migrate-storage');
+ await page.click('#confirm-dialog button[value=confirm]');
+ await page.until('document.querySelector("#storage-label").textContent.includes("IndexedDB")','real IndexedDB migration completed');
+ const before=await page.js(ledgerSource);
+ assert.equal(JSON.parse(before).version,1);
+ await page.go(editor,panel);
+ await page.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','migrated card reopened');
+ assert.match(await page.text('#totals'),/\$900\.00/);
+ await page.click(panel+' summary');
+ for(const [key,value] of Object.entries({anchorDate:'2026-12-05',anchorTime:'00:00',from:'2026-12-05',through:'2026-12-09',payday:'2026-12-23'}))await page.fill(control(key),value);
+ await page.click(control('run'));
+ assert.match(await page.text(control('output')),/\$950\.00/);
+ assert.match(await page.text('#totals'),/\$900\.00/);
+ assert.equal(await page.js(ledgerSource),before,'detached preview did not write IndexedDB');
+ await confirmNative(page,control('apply-rule'),false);
+ await page.until('document.querySelector('+JSON.stringify(control('rule-status'))+').textContent.includes("No change")','Cancel returned to untouched rule');
+ assert.equal(await page.js(ledgerSource),before,'native Cancel preserved the exact archive');
+ await confirmNative(page,control('apply-rule'),true);
+ await page.until('document.querySelector("#save-state").textContent.includes("revision 2")','active independent rule autosaved once');
+ const persisted=JSON.parse(await page.js(ledgerSource));assert.equal(persisted.version,2);assert.equal(persisted.records.length,1);
+ assert.deepEqual([persisted.records[0].id,persisted.records[0].rev,persisted.records[0].workweek],[cardId,2,
+   {anchor:{date:'2026-12-05',time:'00:00',zone:'America/New_York'},payday:'2026-12-23'}]);
+ assert.match(await page.text('#totals'),/\$950\.00/);
+ assert.equal(await page.js('document.querySelector("#week-time").disabled'),true);
+ await page.cmd('Page.reload');
+ await page.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','V2 card reload uses persistent rule');
+ await page.click(panel+' summary');
+ assert.equal(await page.js(domVal(control('anchorDate'))),'2026-12-05');
+ assert.equal(await page.js(domVal(control('payday'))),'2026-12-23');
+ assert.match(await page.text('#totals'),/\$950\.00/);
+ await page.click('#csv');
+ let csv;
+ for(let i=0;i<40&&csv===undefined;i++)try{csv=await readFile(join(downloadDir,'timesheet-2026-12-01.csv'),'utf8');}catch(error){if(error.code!=='ENOENT')throw error;await delay(50);}
+ assert.equal(typeof csv,'string','real browser completed the CSV download');
+ assert.match(csv,/"Estimated gross USD","\$950\.00"/);
+ assert.match(csv,/"Fixed workweek anchor","2026-12-05 00:00 · America\/New_York"/);
+ assert.match(csv,/"Pay date","2026-12-23"/);
+ assert.equal(await page.js(ledgerSource),JSON.stringify(persisted),'reload and download do not rewrite the native saved archive');
+ console.log('Saved workweek: Chromium IndexedDB V1→V2, native Cancel/confirmation, reopen and CSV all verified.');
+}

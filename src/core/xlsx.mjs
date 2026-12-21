@@ -129,6 +129,10 @@ export function filledTimesheetXlsx(card,result){
     rows.push([partial?'Partial week beginning':'Week beginning',dt(w.startDate),tm(w.startClock),hour(w.worked),...(card.federalOvertime?['OT minutes',m(w.overtime)]:[]),...(showPay&&w.gross!=null?['Estimate USD',usd(w.gross)]:[])]);
   }
   if(showPay&&result.grossCents!=null)rows.push([data('Pre-tax estimate USD',S.label),usd(result.grossCents)]);
+  if(result.workweekReport){
+    rows.push(label('Fixed workweek anchor', result.workweekReport.anchor));
+    if(result.workweekReport.payday)rows.push(label('Pay date',dt(result.workweekReport.payday)));
+  }
   rows.push(null,label('Signature',card.signature));
   // A user can write their pay in free-form Notes; the notes are not included in a no-pay workbook.
   const merges=[];

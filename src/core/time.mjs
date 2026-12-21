@@ -270,7 +270,8 @@ function reviewedPolicyAnchor(policy,mode,zone,periodDays){
 }
 // Keep validation error records serializable as {index,message}; archive copy
 // needs to distinguish confirmed overlap from an editable ambiguous hour.
-const overlapIssues=new WeakSet();
+const overlapIssues=new WeakSet(), unplacedCrossWeekMealIssues=new WeakSet();
+export const isUnplacedCrossWeekMealError=issue=>unplacedCrossWeekMealIssues.has(issue);
 export const isShiftOverlapError=issue=>overlapIssues.has(issue);
 export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined,timeOnly=false}={}) {
   if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
@@ -324,7 +325,9 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     }
     const w2=Math.floor((line.end-1-anchor)/WEEK);
     if(w1!==w2 && line.meal && line.mealStart==null){
-      errors.push({index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'});
+      const issue={index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'};
+      unplacedCrossWeekMealIssues.add(issue);
+      errors.push(issue);
       continue;
     }
     for(let w=w1;w<=w2;w++){
@@ -371,4 +374,15 @@ export function previewDayWindow(firstDay,lastDay,zone){
   const from=previewCalendarBoundary(firstDay,zone),to=previewCalendarBoundary(lastDay+1,zone);
   if(to<=from)fail('Viewing days do not form a valid elapsed range in this time zone.');
   return {from,to};
+}
+
+const modeDays={daily:1,weekly:7,biweekly:14};
+export function calculateStoredTimecard(card){
+  const policy=card.workweek;
+  const result=timecard(card.rows,{weekStart:card.start,weekAt:card.weekAt,mode:card.timeMode,zone:card.zone,
+    federalOvertime:card.federalOvertime&&card.mode!=='daily',periodDays:modeDays[card.mode],timeOnly:card.hideRate,
+    ...(policy?{policyAnchor:policy.anchor}:{})});
+  if(!policy||!result.valid)return result;
+  const a=policy.anchor,occ=a.occurrence==='earlier'?' · first occurrence':a.occurrence==='later'?' · second occurrence':'';
+  return {...result,workweekReport:{anchor:a.date+' '+a.time+' · '+a.zone+occ,payday:policy.payday}};
 }

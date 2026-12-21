@@ -15,7 +15,7 @@ export async function assertBiweeklyDetachedKeyboard(page){
  await page.go('/biweekly-time-card-calculator/',panel);
  await page.until('!document.querySelector('+JSON.stringify(panel)+').hidden && !!document.querySelector("#shift-0 input")','Biweekly preview workbench hydrated');
  assert.equal(await page.js('(()=>{const p=document.querySelector('+JSON.stringify(panel)+');const inputs=[...p.querySelectorAll("input,select,button")];return '+ 
-   'inputs.length===8&&!p.closest(".workbench,form")&&inputs.every(e=>e.form===null&&!e.matches("[form],[name],[data-row],[data-key],[data-remove]"))&&'+
+   'JSON.stringify(inputs.map(e=>e.getAttribute("data-week-preview")))===JSON.stringify(["anchorDate","anchorTime","occurrence","from","through","payday","run","clear","apply-rule","remove-rule"])&&!p.closest(".workbench,form")&&inputs.every(e=>e.form===null&&!e.matches("[form],[name],[data-row],[data-key],[data-remove]"))&&'+
    'inputs.filter(e=>e.tagName==="BUTTON").every(e=>e.type==="button");})()'),true,'preview has no host form owner or editor hooks');
  await page.js('window.__biweeklyPreviewSubmits=0;document.addEventListener("submit",()=>{window.__biweeklyPreviewSubmits++},true);');
  assert.equal(await page.js('document.querySelector('+JSON.stringify(panel+' details')+').open'),false);

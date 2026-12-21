@@ -1,5 +1,5 @@
-import {mountBiweeklyPreview} from './biweekly-preview.mjs';
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
+import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -97,7 +97,7 @@ function cycleCopy(store,say){
     if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
     if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
     id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
-    id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
+    id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.candidate.workweek?'The fixed workweek anchor is retained; the new pay date is blank. ':'')+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
     const grouped=new Map();
     for(const shift of plan.shifts){const key=shift.sourceDate+' → '+shift.targetDate;grouped.set(key,(grouped.get(key)??0)+1);}
     const dates=id('cycle-copy-dates');
@@ -179,7 +179,7 @@ export function createCsv(c,result){
   const clockNotes=[],mealNotes=[];
   const optional= c.showProject?['Project / job / client']:[];
   const pay=c.hideRate?[]:['Hourly rate USD'];
-  const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],['Week starts',c.weekAt],
+  const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],...(result.workweekReport?[]:[['Week starts',c.weekAt]]),
     ['Date','Entry type','In','Out','Next day','Unpaid meal minutes','Paid rest minutes','Worked HH:MM','Worked decimal hours','Paid leave minutes',...optional,...pay]];
   for(const [index,{r,m}] of sourceRows(c,result).entries()){
     rows.push([r.date,m.leave?'Paid leave':'Worked',m.leave?'':r.in,m.leave?'':r.out,m.isOvernight?'Yes':'',m.leave?'':m.meal,m.leave?'':m.paidBreak,m.leave?'':hhmm(m.worked),m.leave?'':decimalHours(m.worked),m.leave?m.leaveMinutes:'',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[r.rate])]);
@@ -197,6 +197,7 @@ export function createCsv(c,result){
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
   // Preserve the existing shift table and raw HH:MM cells for CSV imports.
   rows.push(...clockNotes,...mealNotes);
+  if(result.workweekReport){rows.push(['Fixed workweek anchor',result.workweekReport.anchor]);if(result.workweekReport.payday)rows.push(['Pay date',result.workweekReport.payday]);}
   return csvFromRows(rows);
 }
 export function createPrint(c,result){
@@ -213,7 +214,9 @@ export function createPrint(c,result){
     return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
   }).join('');
   const rows=entries.map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
-  return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p></div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
+  return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p>'+
+    (result.workweekReport?'<p><b>Fixed workweek anchor:</b> '+e(result.workweekReport.anchor)+(result.workweekReport.payday?'　<b>Pay date:</b> '+e(result.workweekReport.payday):'')+'</p>':'')+
+    '</div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
     '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross))+(weekHasPartialCoverage(result,w.index)?', partial estimate':''))+'</li>').join('')+'</ul>'+
     (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
@@ -224,6 +227,18 @@ export function createPrint(c,result){
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
+export function syncPeriodAnchorField(field,hint,card){
+  const independent=Boolean(card.workweek);
+  field.disabled=independent;
+  hint.hidden=!independent;
+  if(independent)field.value=card.weekAt;
+}
+export function applyPeriodAnchorEdit(card,field){
+  if(card.workweek||!field.value){field.value=card.weekAt;return false;}
+  if(card.weekAt===field.value)return false;
+  card.weekAt=field.value;
+  return true;
+}
 export function longShiftReviewMinutes(entry,valid){
   if(!valid||!entry||entry.leave)return null;
   const span=entry.end-entry.start;
@@ -349,12 +364,15 @@ export async function startWorkbench(bi){
     'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'];
   editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
 
-  const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>{
+  const previewSource=()=>{
     // The model deliberately retains the last valid numeric value while native
     // input is unfinished. Do not expose that stale value as a current preview.
     if(unfinishedNumbers().length)throw new RangeError('Finish entering the highlighted number before previewing workweeks.');
     return state;
-  }):null;
+  };
+  const weekPanel=bi?id('independent-week-preview'):null;
+  const workweekPreview=mountBiweeklyPreview(weekPanel,previewSource);
+  const savedWorkweek=mountSavedWorkweek(weekPanel,previewSource,rule=>{if(rule)state.workweek=rule;else delete state.workweek; update();},confirm);
   // Keep menus inside the available viewport even when the toolbar is near an edge.
   for(const popup of [menu,id('examples')]){
     const trigger=popup.querySelector('summary');
@@ -440,14 +458,16 @@ export async function startWorkbench(bi){
     if(id('export-msg').querySelector('textarea'))exportMsg('');
     id('hidden-pay-note').hidden=!state.hideRate;
     workweekPreview?.sourceChanged(state.zone);
+    savedWorkweek?.sourceChanged(state);
     let anchorMessage='';
     try {
-      result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode],timeOnly:state.hideRate});
+      result=calculateStoredTimecard(state);
     } catch(e){
       if(e instanceof NonexistentWeekAnchorError)anchorMessage=e.message;
       result={valid:false,errors:[],lines:[],message:e.message};
     }
     const anchorField=id('week-time'),anchorError=id('week-anchor-error');
+    syncPeriodAnchorField(anchorField,id('week-saved-policy-hint'),state);
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
@@ -514,7 +534,7 @@ export async function startWorkbench(bi){
       const coverage=coverageWarning(result);
       const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'')+
         (w&&weekHasPartialCoverage(result,w.index)?' · partial estimate':'');
-      const required=state.mode==='biweekly'?[0,1]:[];
+      const required=state.mode==='biweekly'&&!state.workweek?[0,1]:[];
       let simulation='';
       if(state.interval>1){
         const title='In/Out rounding simulation';
@@ -537,7 +557,7 @@ export async function startWorkbench(bi){
         const week=result.weeks.find(x=>x.index===index);
         return tile(biweeklyWorkweekHeading(state.start,index,week),descr(week));
       }).join('')+
-      result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
+      result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((state.workweek?'Fixed workweek · ':w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
       (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours</strong><p>'+
         (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
@@ -580,12 +600,15 @@ export async function startWorkbench(bi){
         if(field.type==='checkbox')field.checked=state[key];else field.value=state[key];
         return;
       }
+      if(state.workweek&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
+        field.value=state[key];exportMsg('Remove the saved fixed workweek before changing its time mode or zone.');return;
+      }
       const v=convert(field);state[key]=v;update(repaint);
     });
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
-  id('week-time').addEventListener('change',e=>{if(!e.target.value){e.target.value=state.weekAt;return;}state.weekAt=e.target.value;update();});
+  id('week-time').addEventListener('change',e=>{if(applyPeriodAnchorEdit(state,e.target))update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
@@ -693,7 +716,8 @@ export async function startWorkbench(bi){
     try{
       if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
         throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
-      const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate};
+      const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate,
+        ...(state.workweek?{policyAnchor:state.workweek.anchor,periodDays:count[state.mode]}:{})};
       const report=timecard([first,...proposed],config);
       if(!report.valid){
         const issue=report.errors[0],bad=[first,...proposed][issue?.index];

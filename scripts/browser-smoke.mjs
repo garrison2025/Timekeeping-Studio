@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
+import {assertSavedWorkweekInBrowser} from './browser-saved-workweek.mjs';
 import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
@@ -70,6 +71,22 @@ try{
   await assertBiweeklyDetachedKeyboard(await tab(previewCtx));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:previewCtx});
+ }
+ const {browserContextId:savedWorkweekCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const downloadDir=await mkdtemp(join(temp,'saved-workweek-download-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:savedWorkweekCtx,behavior:'allow',downloadPath:downloadDir,eventsEnabled:true});
+  const confirmNative=async(page,selector,accept)=>{
+   const seen=nativeDialogs.length;
+   const click=page.click(selector);click.catch(()=>{});
+   for(let i=0;i<45&&nativeDialogs.length===seen;i++)await hold(60);
+   assert.equal(nativeDialogs.length,seen+1,'one native confirm dialog opened');
+   assert.equal(nativeDialogs.at(-1),'confirm');
+   await page.cmd('Page.handleJavaScriptDialog',{accept});await click;
+  };
+  await assertSavedWorkweekInBrowser(await tab(savedWorkweekCtx),confirmNative,downloadDir);
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:savedWorkweekCtx});
  }
  const {browserContextId:payBreakdownCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
