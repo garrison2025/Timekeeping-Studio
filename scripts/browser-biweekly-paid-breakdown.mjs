@@ -70,3 +70,59 @@ export async function assertBiweeklyPaidBreakdown(page){
  await exactGross('405.22');
  console.log('Biweekly paid breakdown: native Chromium expand/collapse, exact totals, Hide Pay, disabled estimate and print stylesheet verified.');
 }
+
+// A different disposable context proves the home editor, including its Daily mode.
+export async function assertWeeklyPaidBreakdown(page){
+ const breakdown='#biweekly-pay-breakdown',start='2026-10-05';
+ const weekly={mode:'weekly',start,weekAt:'00:00',timeMode:'wall',zone:'America/New_York',interval:1,hideRate:false,federalOvertime:true};
+ const work=(n,out,rate)=>({date:'2026-10-0'+(5+n),kind:'work',in:'08:00',out,rate});
+ const leave=rate=>({date:'2026-10-08',kind:'leave',leaveMinutes:'480',rate});
+ const fixtures=[
+  {...weekly,id:'ci-weekly-pay-under',rows:[work(0,'21:00','20'),work(1,'21:00','20'),work(2,'20:00','20'),leave('37')]},
+  {...weekly,id:'ci-weekly-pay-mixed',rows:[work(0,'23:00','20'),work(1,'23:00','20'),work(2,'23:00','26'),leave('40')]},
+  {...weekly,id:'ci-weekly-pay-missing',rows:[work(0,'16:00','')]},
+  {...weekly,id:'ci-daily-pay',mode:'daily',federalOvertime:false,rows:[work(0,'16:00','20')]},
+ ];
+ const raw='localStorage.getItem("timekeeping-studio:v1")';
+ const pairs=()=>page.js('[...document.querySelectorAll("#biweekly-pay-breakdown dt,#biweekly-pay-breakdown dd")].map(e=>e.textContent.trim())');
+ const basis=(base,ot,other,gross)=>['Base wages',base,'Overtime premium',ot,'Other paid time',other,'Week gross estimate',gross];
+ const opened='document.querySelector("#biweekly-pay-breakdown")?.open===true';
+ async function visit(ix,ready='#shift-0 input'){
+  await page.go('/?id='+fixtures[ix].id,ready);
+  await page.until('document.getElementById("mode").value==='+JSON.stringify(fixtures[ix].mode),'expected mode loaded');
+ }
+ async function verifyPaid(ix,components){
+  await visit(ix,breakdown);
+  const before=await page.js(raw);
+  assert.equal(await page.js(opened),false,'disclosure starts collapsed');
+  await page.js('document.querySelector("#biweekly-pay-breakdown > summary").focus()');
+  await page.enterKey();
+  await page.until(opened,'native Enter expands weekly disclosure');
+  assert.deepEqual(await pairs(),components);
+  assert.ok((await page.text('#totals')).includes(components.at(-1)+' before deductions'),'exact same total in the existing tile');
+  assert.equal(await page.js(raw),before,'reading wages makes no archive changes');
+ }
+ await page.go('/','#shift-0 input');
+ const seeded=await page.js('(async()=>{'+
+  'if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");'+
+  'const {createStore,STORAGE_KEY}=await import("/assets/core/store.mjs");'+
+  'if(localStorage.getItem(STORAGE_KEY)!==null)throw Error("fixture requires disposable empty archive");'+
+  'const store=createStore(localStorage,navigator.locks), saved=[];'+
+  'for(const fixture of '+JSON.stringify(fixtures)+'){const card=await store.save(fixture,0);saved.push([card.id,card.rev]);}'+
+  'return saved;})()');
+ assert.deepEqual(seeded,fixtures.map(card=>[card.id,1]));
+ await verifyPaid(0,basis('$760.00','$0.00','$296.00','$1056.00'));
+ await verifyPaid(1,basis('$990.00','$55.00','$320.00','$1365.00'));
+ await page.click('.workbench .sub.options > summary');
+ await page.click('#hide-rate');
+ await page.until('document.getElementById("hide-rate").checked && !document.querySelector("#biweekly-pay-breakdown") && /Saved in this browser/.test(document.getElementById("save-state").textContent)','weekly Hide Pay saves with no disclosure');
+ assert.doesNotMatch(await page.text('#totals'),/\$|Base wages|Estimated gross/);
+ assert.match(await page.text('#totals'),/Paid non-worked time/);
+ await visit(2);
+ await page.until('document.getElementById("totals").textContent.includes("Add an hourly rate to every entered row")','weekly missing-rate notice visible');
+ assert.equal(await page.js('document.querySelector("#biweekly-pay-breakdown")===null'),true,'missing rate omits breakdown entirely');
+ await visit(3);
+ await page.until('document.getElementById("totals").textContent.includes("$160.00")','Daily result rendered');
+ assert.equal(await page.js('document.querySelector("#biweekly-pay-breakdown")===null'),true,'Daily still has no weekly disclosure');
+ console.log('Weekly paid breakdown: native disclosure, separate overtime and paid leave, Hide Pay, incomplete rates and unchanged Daily behavior.');
+}

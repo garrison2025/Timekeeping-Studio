@@ -4,7 +4,7 @@ import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs'
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
 import {assertSavedWorkweekInBrowser} from './browser-saved-workweek.mjs';
-import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
+import {assertBiweeklyPaidBreakdown,assertWeeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
 import {assertEditorRejectsSameVersionRestore} from './browser-editor-restored-snapshot.mjs';
@@ -106,6 +106,12 @@ try{
   await assertBiweeklyPaidBreakdown(await tab(payBreakdownCtx));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:payBreakdownCtx});
+ }
+ const {browserContextId:weeklyPayBreakdownCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  await assertWeeklyPaidBreakdown(await tab(weeklyPayBreakdownCtx));
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:weeklyPayBreakdownCtx});
  }
  const {browserContextId:copyGapContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{

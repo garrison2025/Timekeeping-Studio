@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {addDays,timecard} from '../src/core/time.mjs';
-import {biweeklyWorkweekHeading,renderBiweeklyPayBreakdown} from '../src/workbench.mjs';
+import {biweeklyWorkweekHeading,renderWorkweekPayBreakdown} from '../src/workbench.mjs';
 
 const start='2026-10-05';
 const shifts=Object.freeze([...Array.from({length:5},(_,i)=>Object.freeze({date:addDays(start,i),kind:'work',in:'08:00',out:i?'16:00':'16:01',rate:'10.07'})),
@@ -15,7 +15,7 @@ test('Biweekly breakdown reports actual week components and preserves round-once
   const [w]=result.weeks, exactGross=BigInt(2401*1007*2+1007+10*1298*2+60)/120n;
   assert.deepEqual([w.worked,w.leave,w.overtime,w.straightCents,w.premiumCents,w.leaveCents,w.gross],[2401,10,1,40297,8,216,40522]);
   assert.equal(result.grossCents,Number(exactGross));
-  const html=renderBiweeklyPayBreakdown(card,result);
+  const html=renderWorkweekPayBreakdown(card,result);
   assert.match(html,/<summary>How this gross estimate was calculated<\/summary>/);
   assert.match(html,/<dt>Base wages<\/dt><dd>\$402\.97<\/dd>/);
   assert.match(html,/<dt>Overtime premium<\/dt><dd>\$0\.08<\/dd>/);
@@ -31,18 +31,23 @@ test('Biweekly breakdown guards time-only, missing pay, invalid, empty, and othe
   const missing=timecard([{...shifts[0],rate:''}],source);
   assert.equal(invalid.valid,false);
   assert.equal(missing.valid,true);assert.equal(missing.grossCents,null);
-  for(const [c,r] of [[{...card,hideRate:true},result],[{...card,mode:'weekly'},result],[{...card,mode:'daily'},result],
-    [card,invalid],[card,missing],[card,timecard([],source)]])assert.equal(renderBiweeklyPayBreakdown(c,r),'');
+  assert.equal(renderWorkweekPayBreakdown({...card,mode:'daily'},result),'');
+  for(const mode of ['weekly','biweekly']){
+    const c={...card,mode};
+    for(const resultWithoutBreakdown of [invalid,missing,timecard([],source)])
+      assert.equal(renderWorkweekPayBreakdown(c,resultWithoutBreakdown),'');
+    assert.equal(renderWorkweekPayBreakdown({...c,hideRate:true},result),'');
+  }
 });
 test('Biweekly breakdown labels partial weeks and does not invent disabled overtime',()=>{
   const r=timecard([{date:start,in:'05:00',out:'06:00',rate:'21.00'}],{...source,weekAt:'06:00'});
-  const html=renderBiweeklyPayBreakdown(card,r);
+  const html=renderWorkweekPayBreakdown(card,r);
   assert.equal(r.partialWorkweeks.length,1);
   assert.match(html,/partial, recorded shifts only/);
   assert.match(html,/<dt>Week gross estimate<\/dt><dd>\$21\.00/);
   assert.doesNotMatch(html,/rounded once/);
   const disabled={...source,federalOvertime:false};
-  const off=renderBiweeklyPayBreakdown({...card,federalOvertime:false},timecard(shifts,disabled));
+  const off=renderWorkweekPayBreakdown({...card,federalOvertime:false},timecard(shifts,disabled));
   assert.match(off,/<dt>Overtime premium<\/dt><dd>Not estimated<\/dd>/);
   assert.doesNotMatch(off,/rounded once/);
 });
@@ -61,4 +66,30 @@ test('Biweekly tile headings distinguish a recorded fixed workweek from the cale
   assert.equal(biweeklyWorkweekHeading(start,1,undefined),'Week 2 calendar · 2026-11-02');
   const wall=timecard([mk('2026-11-02','06:00','07:00')],{...options,mode:'wall',weekAt:'06:00'});
   assert.equal(biweeklyWorkweekHeading(start,1,wall.weeks[0]),'Workweek 2 · 2026-11-02 06:00');
+});
+
+test('Weekly disclosure separates worked pay and overtime from paid leave',()=>{
+  const weekly={...card,mode:'weekly'};
+  const run=rows=>timecard(rows,{...source,periodDays:7});
+  const worked=(n,out,rate)=>({date:addDays(start,n),kind:'work',in:'08:00',out,rate});
+  const leave=rate=>({date:addDays(start,3),kind:'leave',leaveMinutes:'480',rate});
+  const html=(rows,amounts)=>{
+    const result=run(rows);
+    const before=structuredClone(result), rendered=renderWorkweekPayBreakdown(weekly,result);
+    assert.equal(result.weeks.length,1);
+    assert.match(rendered,/<summary>How this gross estimate was calculated<\/summary>/);
+    assert.deepEqual([...rendered.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map(m=>m.slice(1)),[
+      ['Base wages',amounts[0]],['Overtime premium',amounts[1]],
+      ['Other paid time',amounts[2]],['Week gross estimate',amounts[3]],
+    ]);
+    assert.doesNotMatch(rendered,/partial, recorded shifts only/);
+    assert.deepEqual(result,before,'rendering does not mutate balances');
+    return result.weeks[0];
+  };
+  const under=html([worked(0,'21:00','20'),worked(1,'21:00','20'),worked(2,'20:00','20'),leave('37')],
+    ['$760.00','$0.00','$296.00','$1056.00']);
+  assert.deepEqual([under.worked,under.leave,under.overtime],[2280,480,0]);
+  const mixed=html([worked(0,'23:00','20'),worked(1,'23:00','20'),worked(2,'23:00','26'),leave('40')],
+    ['$990.00','$55.00','$320.00','$1365.00']);
+  assert.deepEqual([mixed.worked,mixed.leave,mixed.overtime],[2700,480,300]);
 });

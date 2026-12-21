@@ -136,8 +136,8 @@ export function biweeklyWorkweekHeading(start,index,week){
   return week?'Workweek '+(index+1)+' · '+week.startDate+' '+week.startClock:
     'Week '+(index+1)+' calendar · '+addDays(start,index*7);
 }
-export function renderBiweeklyPayBreakdown(card,result){
-  if(card.mode!=='biweekly'||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
+export function renderWorkweekPayBreakdown(card,result){
+  if(!['weekly','biweekly'].includes(card.mode)||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
   if(result.weeks.some(w=>![w.straightCents,w.premiumCents,w.leaveCents,w.gross].every(Number.isSafeInteger)))return '';
   return '<details id="biweekly-pay-breakdown"><summary>How this gross estimate was calculated</summary><ul>'+
     result.weeks.map(w=>{
@@ -574,7 +574,7 @@ export async function startWorkbench(bi){
         (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
-      simulation+renderBiweeklyPayBreakdown(state,result);
+      simulation+renderWorkweekPayBreakdown(state,result);
     }
     syncExportAvailability();
   }
