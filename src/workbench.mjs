@@ -1,5 +1,5 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -176,7 +176,7 @@ function repeatedClockNote(card,row,line){
   return labels.length?row.date+' · '+labels.join('; '):'';
 }
 export function createCsv(c,result){
-  const clockNotes=[];
+  const clockNotes=[],mealNotes=[];
   const optional= c.showProject?['Project / job / client']:[];
   const pay=c.hideRate?[]:['Hourly rate USD'];
   const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],['Week starts',c.weekAt],
@@ -185,6 +185,8 @@ export function createCsv(c,result){
     rows.push([r.date,m.leave?'Paid leave':'Worked',m.leave?'':r.in,m.leave?'':r.out,m.isOvernight?'Yes':'',m.leave?'':m.meal,m.leave?'':m.paidBreak,m.leave?'':hhmm(m.worked),m.leave?'':decimalHours(m.worked),m.leave?m.leaveMinutes:'',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[r.rate])]);
     const note=repeatedClockNote(c,r,m);
     if(note)clockNotes.push(['Repeated clock entry '+(index+1),note]);
+    const meal=placedMealLabel(m,c.timeMode,c.zone);
+    if(meal)mealNotes.push(['Meal placement entry '+(index+1),meal]);
   }
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
@@ -194,7 +196,7 @@ export function createCsv(c,result){
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
   // Preserve the existing shift table and raw HH:MM cells for CSV imports.
-  rows.push(...clockNotes);
+  rows.push(...clockNotes,...mealNotes);
   return csvFromRows(rows);
 }
 export function createPrint(c,result){
@@ -206,6 +208,10 @@ export function createPrint(c,result){
     const note=repeatedClockNote(c,r,m);
     return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
   }).join('');
+  const placed=entries.map(({m},index)=>{
+    const note=placedMealLabel(m,c.timeMode,c.zone);
+    return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
+  }).join('');
   const rows=entries.map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
   return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p></div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
     '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross))+(weekHasPartialCoverage(result,w.index)?', partial estimate':''))+'</li>').join('')+'</ul>'+
@@ -213,6 +219,7 @@ export function createPrint(c,result){
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
     '</section>'+(repeated?'<section class="print-clock-notes"><h2>Repeated clock times</h2><ul>'+repeated+'</ul></section>':'')+
+    (placed?'<section class="print-clock-notes"><h2>Placed unpaid meals</h2><ul>'+placed+'</ul></section>':'')+
     (!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
