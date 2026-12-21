@@ -13,6 +13,20 @@ const makeId=()=>crypto.randomUUID();
 const rowBlank=date=>({date,in:'',out:'',meal:'',mealStart:'',paidBreak:'',rate:'',project:'',kind:'work',overnight:false,leaveMinutes:'',startFold:'',endFold:'',mealFold:''});
 const count={daily:1,weekly:7,biweekly:14};
 const zoneDefault='America/New_York';
+function reflectSavedZone(select,zone){
+  const previous=select.querySelector('option[data-saved-zone]');
+  if(previous&&previous.value!==zone)previous.remove();
+  if(!Array.from(select.options).some(option=>option.value===zone)){
+    // An older/imported card can use a valid zone outside the default choices.
+    // Show that exact zone for this card without changing the chooser catalog.
+    const option=select.ownerDocument.createElement('option');
+    option.value=zone;
+    option.textContent=zone+' (saved)';
+    option.setAttribute('data-saved-zone','');
+    select.append(option);
+  }
+  select.value=zone;
+}
 const anchorDate=s=>s==='daily'?today():monday();
 function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
@@ -377,7 +391,7 @@ export async function startWorkbench(bi){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
     id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
     id('period-start').value=state.start;id('week-time').value=state.weekAt;id('time-mode').value=state.timeMode;
-    id('zone').value=state.zone;id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
+    reflectSavedZone(id('zone'),state.zone);id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
     id('hide-rate').checked=state.hideRate;id('show-project').checked=state.showProject;id('federal').checked=state.federalOvertime;
     id('federal').disabled=state.mode==='daily';id('federal-label').hidden=state.mode==='daily';if(id('mode')) id('mode').value=state.mode;
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
@@ -536,7 +550,7 @@ export async function startWorkbench(bi){
     id(idName).addEventListener('change',event=>{const v=convert(event.target);state[key]=v;update(repaint);});
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
-  setIf('time-mode','timeMode',undefined,true);setIf('zone','zone');setIf('rounding','interval',x=>+x.value);
+  setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
   id('week-time').addEventListener('change',e=>{if(!e.target.value){e.target.value=state.weekAt;return;}state.weekAt=e.target.value;update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
   id('privacy-switch').onclick=()=>id('hide-rate').click();
