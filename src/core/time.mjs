@@ -194,7 +194,18 @@ function normalization(row, config) {
   if (leave) {
     const leaveMinutes = integer(row.leaveMinutes,'Paid non-worked minutes',DAY);
     if (!leaveMinutes) fail('Enter at least one minute for paid non-worked time.');
-    return {index:row.index,leave:true,start:boundaryTime(workDate*DAY,config.mode,config.zone),leaveMinutes,rate:rateCents(row.rate)};
+    let start=workDate*DAY;
+    if(config.mode==='elapsed'){
+      // This date-only credit has no clock punch. Group it at the first
+      // instant of its date, but never move it to another date.
+      if(!config.leaveStarts.has(workDate)){
+        const epoch=previewCalendarBoundary(workDate,config.zone);
+        config.leaveStarts.set(workDate,Math.floor(zonedCivil(epoch,config.zone)/DAY)===workDate?epoch:null);
+      }
+      start=config.leaveStarts.get(workDate);
+      if(start===null)fail('This paid leave date does not exist in the selected time zone.');
+    }
+    return {index:row.index,leave:true,start,leaveMinutes,rate:rateCents(row.rate)};
   }
   if (!row.in || !row.out) fail('Enter both In and Out, or clear the shift completely.');
   const begin = clock(row.in), stop = clock(row.out);
@@ -263,7 +274,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
   const anchor = policyAnchor===undefined?fixedWeekAnchor(firstDate,weekAt,mode,zone):reviewedPolicyAnchor(policyAnchor,mode,zone,periodDays);
-  const cfg={mode,zone}, errors=[], lines=[];
+  const cfg={mode,zone,leaveStarts:new Map()}, errors=[], lines=[];
   rows.forEach((source,index)=>{
     if (!source || typeof source !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
     // A time-only calculation does not validate or count a hidden pay field,
