@@ -177,6 +177,25 @@ try{
  assert.match(biAfter[1][0][0],/2027-01-11/);
  assert.match(await move.text('#totals'),/14:00/);
  await cdp('Target.disposeBrowserContext',{browserContextId:moveContext});
+ const {browserContextId:removeContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const removal=await tab(removeContext);await removal.go('/','#shift-0 input');
+ await removal.click('#advanced-shifts > summary');
+ await removal.js('(()=>{window.deleteShiftTest={prompts:[],allow:false};window.confirm=message=>{window.deleteShiftTest.prompts.push(message);return window.deleteShiftTest.allow;};return true;})()');
+ await removal.click('#advanced-shifts button[data-remove="6"]');
+ assert.equal(await removal.js('window.deleteShiftTest.prompts.length'),0);
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),6);
+ await removal.fill('#advanced-shifts [data-row="0"][data-key=kind]','leave');
+ await removal.fill('#shift-0 [data-key=leaveMinutes]','90');
+ await removal.click('#advanced-shifts button[data-remove="0"]');
+ assert.match(await removal.js('window.deleteShiftTest.prompts[0]'),/Remove shift 1/);
+ assert.equal(await removal.js('document.querySelector("#shift-0 [data-key=leaveMinutes]").value'),'90');
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),6);
+ await removal.js('(window.deleteShiftTest.allow=true)');
+ await removal.click('#advanced-shifts button[data-remove="0"]');
+ assert.equal(await removal.js('window.deleteShiftTest.prompts.length'),2);
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),5);
+ assert.equal(await removal.js('!!document.querySelector("#shift-0 [data-key=leaveMinutes]")'),false);
+ await cdp('Target.disposeBrowserContext',{browserContextId:removeContext});
  // Real hit targets after animated layout, including both outside edges.
  for(const width of [1280,1024,768,390,320]){
   await main.cmd('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<800});
