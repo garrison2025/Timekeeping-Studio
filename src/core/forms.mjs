@@ -81,7 +81,9 @@ export function ptoProjection(input) {
   }
   const maxScaled=max==null?Infinity:max*scale,carryScaled=carry==null?Infinity:carry*scale;
   const periods=daysPeriod[frequency];
-  const first=periods?dayNumber(input.nextPayDate):null;
+  // An end-of-day opening already includes that date's pay credit.
+  // There is no next payroll event to model in a same-day projection.
+  const first=periods&&project>asOf?dayNumber(input.nextPayDate):null;
   if(first!=null&&(first<=asOf||first-asOf>periods))throw new RangeError('Enter the first pay date after your balance date (within one pay period).');
   let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0;
   const calendarYears=[];
