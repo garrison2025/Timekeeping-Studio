@@ -106,3 +106,67 @@ test('100 shifts and 100 manual lines export without leaking hidden rates',()=>{
  assert.doesNotMatch(unpackXlsx(overtimeXlsx(manualReport(lines,work,false))).text,/87\.65|USD|<f>/);
  assert.throws(()=>overtimeWorksheet([...lines,lines[0]]),/100/);
 });
+
+
+test('filled XLSX documents resolved repeated punches without turning dates and punches into text or revealing pay',()=>{
+ const date='2026-11-01',zone='America/New_York',mode='elapsed',base={start:date,mode:'daily',timeMode:mode,zone,notes:'PRIVATE-DST-REVIEW',signature:'Synthetic approver',showProject:false};
+ const source={date,in:'01:45',out:'01:15',startFold:'earlier',endFold:'later',rate:'20'};
+ const check=(rows,opts={})=>{
+  const cfg={weekStart:date,periodDays:1,zone,mode,...opts}, result=timecard(rows,cfg);
+  return {result,...base,start:cfg.weekStart,timeMode:cfg.mode,rows};
+ };
+ const row=(sheet,n)=>sheet.match(new RegExp('<row r="'+n+'" [^>]*>(.*?)</row>','s'))[1];
+ const fill=(input,hideRate)=>unpackXlsx(filledTimesheetXlsx({...input,hideRate},input.result));
+ const first=check([source,{date,in:'22:00',out:'06:00',rate:'20'}]);
+ for(const hideRate of [false,true]){
+  const {sheet,text}=fill(first,hideRate),fold=row(sheet,11),ordinary=row(sheet,12);
+  assert.match(fold,/<c r="B11" s="5" t="n"><v>46327<\/v>/);
+  assert.match(fold,/<c r="D11" s="6" t="n"><v>0[.]07291666666666667<\/v>/);
+  assert.match(fold,/<c r="E11" s="6" t="n"><v>0[.]052083333333333336<\/v>/);
+  assert.doesNotMatch(fold,/<c r="F11"/);
+  assert.match(fold,/<c r="L11" s="21" t="inlineStr"><is><t xml:space="preserve">Elapsed\nIn: first\n\(UTC-04:00\)\nOut: second\n\(UTC-05:00\)<\/t>/);
+  assert.match(ordinary,/<c r="F12" t="inlineStr"><is><t xml:space="preserve">Yes<\/t>/);
+  assert.doesNotMatch(ordinary,/UTC-|first|second/);
+  numeric(sheet,'Worked',510);
+  assert.match(sheet,/Synthetic approver/);
+  if(hideRate)assert.doesNotMatch(text,/USD|numFmtId="168"|PRIVATE-DST-REVIEW/);
+  else {numeric(sheet,'Pre-tax estimate USD',170);assert.match(sheet,/PRIVATE-DST-REVIEW/);}
+ }
+ const sameClock=check([{...source,in:'01:30',out:'01:30'}]);
+ assert.equal(sameClock.result.totalMinutes,60);
+ assert.match(row(fill(sameClock,true).sheet,11),/In: first[\s\S]*UTC-04:00[\s\S]*Out: second[\s\S]*UTC-05:00/);
+ const onlyOut=check([{...source,date:'2026-10-31',in:'22:00',out:'01:15'}],{weekStart:'2026-10-31'});
+ assert.equal(onlyOut.result.totalMinutes,255);
+ const outRow=row(fill(onlyOut,true).sheet,11);
+ assert.match(outRow,/Next day|>Yes</);
+ assert.match(outRow,/Out: second[\s\S]*UTC-05:00/);
+ assert.doesNotMatch(outRow,/In: first/);
+ const onlyIn=check([{...source,in:'01:15',out:'02:15',startFold:'later'}]);
+ assert.equal(onlyIn.result.totalMinutes,60);
+ const inRow=row(fill(onlyIn,true).sheet,11);
+ assert.match(inRow,/In: second[\s\S]*UTC-05:00/);
+ assert.doesNotMatch(inRow,/Out: second/);
+ const normal={...source,in:'08:00',out:'10:00'};
+ for(const input of [check([normal]),check([normal],{mode:'wall'})]){
+  const plain=row(fill(input,true).sheet,11);
+  assert.doesNotMatch(plain,/UTC[-+]|In: first|Out: second/);
+  assert.match(plain,/>Wall clock<|>Elapsed</);
+ }
+ const reverse=check([{...source,startFold:'later',endFold:'earlier'}]);
+ assert.equal(reverse.result.valid,false);
+ assert.throws(()=>fill(reverse,true),/valid shift/);
+});
+
+test('repeated paid-card and time-only meal starts record the resolved occurrence',()=>{
+ const date='2026-11-01',zone='America/Toronto';
+ const rows=[{date,in:'00:30',out:'03:00',meal:'20',mealStart:'01:10',mealFold:'later',rate:'20'}];
+ const result=timecard(rows,{weekStart:date,periodDays:7,mode:'elapsed',zone});
+ assert.equal(result.totalMinutes,190);
+ for(const hideRate of [false,true]){
+  const {sheet,text}=unpackXlsx(filledTimesheetXlsx({mode:'weekly',start:date,timeMode:'elapsed',zone,rows,hideRate},result));
+  assert.match(sheet,/Meal start: second\s+\(UTC-05:00\)/);
+  numeric(sheet,'Worked',190);
+  assert.doesNotMatch(sheet,/<f>/);
+  if(hideRate)assert.doesNotMatch(text,/Hourly rate|Estimate USD|numFmtId="168"/);
+ }
+});
