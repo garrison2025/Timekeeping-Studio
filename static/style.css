@@ -563,3 +563,15 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #ptoform>.actions button{min-height:48px}
  .worksheet-exports>button{flex:1 1 100%;min-height:48px}
 }
+
+
+/* Keep the complete pay multiplier readable instead of truncating the option. */
+@media screen and (min-width:1101px){
+ .overtime-row{grid-template-columns:minmax(8rem,1.2fr) minmax(9rem,1.4fr) minmax(3.5rem,.6fr) minmax(3.5rem,.6fr) minmax(6rem,.9fr) minmax(11.75rem,1.25fr) minmax(6.5rem,.85fr) auto}
+}
+@media screen and (min-width:901px) and (max-width:1100px){
+ .overtime-row{grid-template-columns:repeat(4,minmax(0,1fr));padding:.85rem;border:1px solid var(--line);border-radius:.8rem;margin-bottom:.5rem}
+}
+@media screen and (max-width:650px){
+ .overtime-row>label:nth-child(5),.overtime-row>label:nth-child(6){grid-column:1/-1}
+}

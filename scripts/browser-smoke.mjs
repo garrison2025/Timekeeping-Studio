@@ -969,9 +969,11 @@ try{
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-result .summary-main .summary-value").textContent'),"$160.00");
  assert.equal(await ot.js('document.querySelector("#ot-result .summary-stat .summary-value").textContent'),"6:00");
- for(const width of [320,390,768,1280]){
+ for(const width of [320,390,768,1024,1280]){
   await ot.cmd('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<800});
   assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll(".overtime-row input,.overtime-row select,.summary-main,.summary-stat")].every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1&&b.height>=44})'),true,'manual worksheet layout '+width);
+  assert.equal(await ot.js('(()=>{const e=document.querySelector(".overtime-row select");const s=getComputedStyle(e),ctx=document.createElement("canvas").getContext("2d");ctx.font=s.font;const max=Math.max(...[...e.options].map(o=>ctx.measureText(o.textContent).width));return e.clientWidth>=max+parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+18;})()'),true,'full pay type label '+width);
+
  }
  await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
 
