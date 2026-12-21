@@ -1225,8 +1225,8 @@ try{
     used:'4',usedDate:'',max:'',carry:'',nextPayDate:''}))await pto.fill('[name='+key+']',value);
   assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
   await ptoSubmit();
-  assert.match(await pto.text('#pto-result'),/Projected balance: 8\\.00 h.*credits 0\\.00 h/);
-  assert.match(await pto.text('#ledger'),/Leave.*12\\.00.*4\\.00.*8\\.00/s);
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
+  assert.match(await pto.text('#ledger'),/Leave.*12\.00.*4\.00.*8\.00/s);
   await pto.fill('[name=usedDate]','2026-12-21');await ptoSubmit();
   assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
   await pto.fill('[name=usedDate]','');
@@ -1237,7 +1237,7 @@ try{
   await pto.fill('[name=projectDate]','2026-12-22');
   assert.equal(await pto.js('document.querySelector("[name=nextPayDate]").value'),'2026-12-23');
   await ptoSubmit();
-  assert.match(await pto.text('#pto-result'),/Projected balance: 8\\.00 h.*credits 0\\.00 h/);
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
  }
 
 
