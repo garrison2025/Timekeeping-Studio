@@ -13,6 +13,12 @@ test('two blank templates are deterministic, distinct, editable, and hours-only'
   assert.equal((sheet.match(/COUNTIF\(/g)||[]).length,days===7?1:3);
   assert.match(sheet,/dataValidations.*C7.*C11:D/);
   assert.match(sheet,/Period total/);
+  assert.match(sheet,/COUNTIF\(H11:H(?:17|24),&quot;CHECK&quot;\)&gt;0,&quot;CHECK&quot;,IF\(COUNT/);
+  assert.match(sheet,new RegExp('conditionalFormatting sqref="H11:H'+(days===7?18:27)+'"'));
+  assert.match(styles,/<dxfs count="1">/);
+  assert.match(sheet,/<cfRule type="expression" dxfId="0" priority="1"><formula>H11=&quot;CHECK&quot;<\/formula>/);
+  assert.ok(sheet.indexOf('<conditionalFormatting')<sheet.indexOf('<dataValidations'));
+
   assert.doesNotMatch(text,/Rate USD|Estimate USD|numFmtId="168"|hypERlink/i);
   assert.match(sheet,/<worksheet xmlns="http:\/\/schemas[.]openxmlformats[.]org\/spreadsheetml\/2006\/main">/);
   assert.match(sheet,/<f>IFERROR\(IF\(AND\(ISNUMBER\(\$C\$7\)/);
