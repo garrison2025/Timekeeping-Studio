@@ -1,5 +1,5 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -689,7 +689,17 @@ export async function startWorkbench(bi){
       if(dayRows.length && dayRows.every(untouched))targets.push(dayRows[0]);
     }
     if(!targets.length){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
-    for(const row of targets){const d=row.date;Object.assign(row,first,{date:d});}
+    const proposed=targets.map(row=>({...first,date:row.date}));
+    try{
+      if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
+        throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
+      const report=timecard([first,...proposed],{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone});
+      if(!report.valid){
+        const issue=report.errors[0],bad=[first,...proposed][issue?.index];
+        throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
+      }
+    }catch(error){exportMsg('Monday shift was not copied. No rows were changed. '+error.message);return;}
+    targets.forEach((row,index)=>Object.assign(row,proposed[index]));
     update(true);exportMsg('Monday filled '+targets.length+' untouched weekday '+(targets.length===1?'row':'rows')+'. Dates with existing details were not changed.');
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
