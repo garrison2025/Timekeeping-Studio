@@ -40,13 +40,27 @@ for(const path of [v2,rollback]){
  for(const directive of ["script-src 'self'","connect-src 'none'","form-action 'none'"])assert.ok(csp?.includes(directive));
  policy.set(path,csp);
 }
-const traffic=[],events=[],served=[], outcomes=new Map();
+const traffic=[],events=[],served=[],outcomes=new Map(),sessions=new Map();
+const calibration='/__rollout-static-native-control-witness/';
+const calibrationHtml='<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Native form icons</title><main id="native-controls"><input type="date"><input type="time"><input type="datetime-local"><input type="month"><input type="week"><input type="number"><select><option></option></select></main>';
+// Independently witness constant resources emitted by Chrome's UA controls
+// in a new no-script page. Never learn from the application or its archive.
+// Chromium source: third_party/blink/renderer/core/html/resources/html.css
+const knownNativeImages=new Set();
+const nativeControlImage=e=>typeof e.url==='string'&&e.url.length<=32_768&&
+ /^data:image\/(?:svg\+xml|png)(?:[;,])/i.test(e.url)&&e.type==='Image'&&['parser','other'].includes(e.initiator);
+const requesterMatches=(event,session)=>typeof event.frame==='string'&&session?.docs.get(event.doc)===event.frame;
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  const active=root;
  try{
   assert.ok(req.method==='GET'||req.method==='HEAD');
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  if(path===calibration){
+   res.writeHead(200,{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8',
+    'Content-Security-Policy':"default-src 'none'; script-src 'none'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
+   res.end(req.method==='HEAD'?undefined:calibrationHtml);return;
+  }
   let file=resolve(active,'.'+decodeURIComponent(path));
   assert.ok(file===active||file.startsWith(active+sep));
   if(path.endsWith('/'))file=join(file,'index.html');
@@ -69,7 +83,7 @@ try{
  browser=await openChromeHarness(chrome,dir,{onEvent:e=>{
   if(e.method==='Network.requestWillBeSent')traffic.push({
    url:e.params.request.url,doc:e.params.documentURL,type:e.params.type,initiator:e.params.initiator?.type,phase,
-   id:e.sessionId+':'+e.params.requestId
+   sessionId:e.sessionId,frame:e.params.frameId,id:e.sessionId+':'+e.params.requestId
   });
   else if(e.method==='Network.loadingFailed'||e.method==='Network.responseReceived'){
    const id=e.sessionId+':'+e.params.requestId;
@@ -79,20 +93,21 @@ try{
   else if(e.method.startsWith('Browser.download')||e.method==='Page.javascriptDialogOpening')events.push(e);
  }});
  const cdp=browser.cdp;
- async function page(){
+ async function page(role='app'){
   const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
   const {targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId:ctx});
   const {sessionId}=await cdp('Target.attachToTarget',{targetId,flatten:true});
   const cmd=(m,p={})=>cdp(m,p,sessionId);
   for(const d of ['Page','Runtime','Network','DOM'])await cmd(d+'.enable');
   await cmd('Network.setCacheDisabled',{cacheDisabled:true});
+  const identity={role,docs:new Map()};sessions.set(sessionId,identity);
   const js=async expression=>{
    const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);
    return r.result.value;
   };
   const until=async(expr,label)=>{for(let i=0;i<100;i++){try{const x=await js(expr);if(x)return x;}catch{}await delay(60);}throw Error('Failed '+label);};
-  const go=async(path,s)=>{await cmd('Page.navigate',{url:origin+path});await until('location.href==='+Q(origin+path)+'&&document.readyState==="complete"&&!!document.querySelector('+Q(s)+')',path);};
+  const go=async(path,s)=>{const {frameId}=await cmd('Page.navigate',{url:origin+path});assert.ok(frameId);identity.docs.set(origin+path,frameId);await until('location.href==='+Q(origin+path)+'&&document.readyState==="complete"&&!!document.querySelector('+Q(s)+')',path);};
   const click=s=>js('(()=>{const x=document.querySelector('+Q(s)+');if(!x||x.disabled)throw Error("Cannot click");x.click();})()');
   const fill=(s,v)=>js('(()=>{const x=document.querySelector('+Q(s)+');x.value='+Q(v)+';x.dispatchEvent(new Event("input",{bubbles:true}));x.dispatchEvent(new Event("change",{bubbles:true}));})()');
   const text=s=>js('document.querySelector('+Q(s)+').textContent');
@@ -107,6 +122,20 @@ try{
   await app.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','saved card reopened');
   assert.ok((await app.text('#totals')).includes(amount));
  };
+ phase='native-controls-calibration';
+ const witness=await page('calibration');
+ await witness.go(calibration,'#native-controls');
+ // Completed page can still emit browser image-response notifications. Use
+ // the actual matching CDP responses, never a guess about Chrome's payload.
+ for(let i=0;i<20;i++){
+  const candidates=traffic.filter(e=>e.sessionId===witness.sessionId&&requesterMatches(e,sessions.get(e.sessionId))&&
+    e.doc===origin+calibration&&nativeControlImage(e));
+  for(const e of candidates)if(outcomes.get(e.id)?.status===200)knownNativeImages.add(e.url);
+  if(knownNativeImages.size&&candidates.every(e=>outcomes.has(e.id)))break;
+  await delay(50);
+ }
+ await cdp('Target.disposeBrowserContext',{browserContextId:witness.ctx});
+ phase='seed-V2';
  const app=await page();
  await app.go(editor+'?qa=seed','#save');await seed(app);
  await app.go(shelf+'?qa=migrate','#migrate-storage');
@@ -177,11 +206,15 @@ try{
  assert.deepEqual(await destination.js('JSON.parse(localStorage.getItem('+Q(key)+')).records[0]'),card);
  for(const active of [v2,rollback])for(const path of [shelf,editor])assert.ok(served.some(r=>r.active===active&&r.path===path),'both exact builds served both routes');
 
- // Keep the original privacy threshold. Emit classification only, never a
+ // Keep off-origin requests strict. Exempt only exact native control image bytes
+ // proven in the independent inert browser context. Never log a
  // URL, username, path, fragment, query, blob ID, data payload or request body.
  const allowed=url=>url.startsWith(origin+'/')||url.startsWith('blob:'+origin+'/')||url==='about:blank';
- const rejected=traffic.filter(e=>!allowed(e.url));
- if(rejected.length){
+ const confirmedControlImage=e=>nativeControlImage(e)&&knownNativeImages.has(e.url)&&
+   requesterMatches(e,sessions.get(e.sessionId))&&outcomes.get(e.id)?.status===200;
+ const controlEvents=traffic.filter(confirmedControlImage);
+ const rejected=traffic.filter(e=>!allowed(e.url)&&!confirmedControlImage(e));
+ {
   const token=value=>typeof value==='string'&&/^[A-Za-z0-9:_-]{1,60}$/.test(value)?value:undefined;
   function summary(value){
    try{
@@ -192,13 +225,27 @@ try{
     return {scheme,dst};
    }catch{return {scheme:'missing-or-unparseable'};}
   }
-  console.error('Privacy gate classified '+rejected.length+' disallowed event(s): '+JSON.stringify(rejected.slice(0,16).map(e=>{
-   const got=outcomes.get(e.id);
-   return {target:summary(e.url),document:summary(e.doc),type:token(e.type),initiator:token(e.initiator),phase:e.phase,
-    status:Number.isInteger(got?.status)?got.status:undefined,blocked:token(got?.blocked),error:token(got?.error)};
-  })));
+  // Count every event matchup; no truncation can hide a network event.
+  const group=list=>{
+   const keys=new Map();
+   for(const e of list){
+    const got=outcomes.get(e.id),session=sessions.get(e.sessionId);
+    const label=JSON.stringify({target:summary(e.url),document:summary(e.doc),type:token(e.type),
+     initiator:token(e.initiator),phase:e.phase,role:session?.role,
+     requesterExact:requesterMatches(e,session),knownPayload:knownNativeImages.has(e.url),
+     status:Number.isInteger(got?.status)?got.status:undefined,blocked:token(got?.blocked),error:token(got?.error)});
+    keys.set(label,(keys.get(label)??0)+1);
+   }
+   return [...keys].map(([label,count])=>({...JSON.parse(label),count}));
+  };
+  const result={observed:traffic.length,staticControlKinds:knownNativeImages.size,
+   staticControlEvents:controlEvents.length,rejected:rejected.length,acceptedStatic:group(controlEvents),rejectedDetails:group(rejected)};
+  const write=rejected.length?console.error:console.log;
+  write('Privacy gate classified '+JSON.stringify(result));
  }
- assert.ok(rejected.length===0,'no requests to another origin');
+ assert.ok(knownNativeImages.size>0&&controlEvents.some(e=>sessions.get(e.sessionId)?.role==='app'),
+  'Chrome did not independently prove fixed native controls from the application and the inert page');
+ assert.equal(rejected.length,0,'no requests to another origin or unknown embedded resources');
  console.log('Chromium rollback: same-origin exact build switch, offline V2 backup byte-equality, edited V1, V2 reopen, fresh-profile restore and $950 verified.');
 }finally{
  await browser?.stop();
