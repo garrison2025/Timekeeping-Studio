@@ -342,7 +342,12 @@ export async function startWorkbench(bi){
     'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'];
   editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
 
-  const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>state):null;
+  const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>{
+    // The model deliberately retains the last valid numeric value while native
+    // input is unfinished. Do not expose that stale value as a current preview.
+    if(unfinishedNumbers().length)throw new RangeError('Finish entering the highlighted number before previewing workweeks.');
+    return state;
+  }):null;
   // Keep menus inside the available viewport even when the toolbar is near an edge.
   for(const popup of [menu,id('examples')]){
     const trigger=popup.querySelector('summary');
