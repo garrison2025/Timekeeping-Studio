@@ -52,3 +52,36 @@ test('unavailable migrated database never appears as an empty or replaceable arc
  await assert.rejects(b.save(fixture,0),/read blocked/);
  assert.equal(f.raw,LEDGER_MARKER);assert.equal(JSON.parse(f.ledger).records.length,1);
 });
+
+test('sparse v1 backups remain restorable and migrate without changing any normalized saved fields',async()=>{
+ const rows=Array.from({length:100},()=>({date:'2026-11-01',in:'09:00',out:'17:00',meal:'30'}));
+ rows[95]={date:'2026-11-01',in:'01:30',out:'01:30',meal:'0',paidBreak:'0',mealStart:'01:45',startFold:'earlier',endFold:'later',mealFold:'earlier',overnight:false,rate:'22',project:'Fictional task'};
+ rows[99]={date:'2026-11-01',kind:'leave',leaveMinutes:'60'};
+ const records=Array.from({length:180},(_,i)=>({...fixture,id:'sparse-'+i,rev:1,
+   start:'2026-11-01',timeMode:'elapsed',zone:'America/New_York',updated:clock(),rows}));
+ const f=fake(),source=JSON.stringify({format:'Timekeeping Studio',version:1,records});
+ f.storage.setItem(STORAGE_KEY,source);
+ const canonical=f.old.read(),backup=f.old.backup();
+ assert.ok(Buffer.byteLength(JSON.stringify({format:'Timekeeping Studio',version:1,records:canonical}))>2*1024*1024);
+ assert.ok(Buffer.byteLength(backup)<=2*1024*1024);
+ const destination=fake().old;
+ assert.equal((await destination.restore(destination.previewRestore(backup))).added,180);
+ assert.deepEqual(destination.read(),canonical);
+ const a=f.open();
+ assert.equal(await a.migrate(a.previewMigration()),180);
+ assert.equal(f.raw,LEDGER_MARKER);
+ const reopened=f.open();await reopened.refresh();
+ assert.deepEqual(reopened.read(),canonical);
+ assert.equal(reopened.backup(),backup);
+});
+test('an irreducibly oversized restore fails without truncating or replacing earlier bytes',async()=>{
+ const envelope=(prefix)=>JSON.stringify({format:'Timekeeping Studio',version:1,records:
+   Array.from({length:135},(_,i)=>({...fixture,id:prefix+'-'+i,rev:1,updated:clock(),notes:'X'.repeat(8000)}))});
+ const f=fake(),before=envelope('existing');
+ f.storage.setItem(STORAGE_KEY,before);
+ const review=f.old.previewRestore(envelope('incoming'));
+ assert.equal(review.added,135);
+ await assert.rejects(f.old.restore(review),/2 MiB.*earlier saved data is unchanged/);
+ assert.equal(f.raw,before);
+ assert.equal(f.old.read().length,135);
+});
