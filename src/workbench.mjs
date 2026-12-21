@@ -371,6 +371,12 @@ export async function startWorkbench(bi){
   }
   const unfinishedNumbers=()=>Array.from(editor.querySelectorAll('input[type=number][data-row]')).filter(field=>field.validity.badInput);
   const finishNumberMessage='Finish entering the highlighted number before saving or exporting.';
+  // Rebuilding the row DOM destroys native unfinished number text. Reject structural
+  // changes before touching the model; the user can finish or clear the input first.
+  function blockUnfinishedRepaint(){
+    if(!unfinishedNumbers().length)return false;
+    exportMsg(finishNumberMessage);status(finishNumberMessage);return true;
+  }
   let leaveGuard=false,saveFailed=false,conflict=false;
   function beforeUnsavedLeave(event){
     // Native wording and availability are controlled by the browser.
@@ -387,7 +393,7 @@ export async function startWorkbench(bi){
     rescue.hidden=!saveFailed;
     id('save-separate').hidden=!conflict;
     id('save-separate').disabled=busy;
-    id('rescue-download').disabled=busy;
+    id('rescue-download').disabled=busy||unfinishedNumbers().length>0;
   }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
@@ -554,9 +560,16 @@ export async function startWorkbench(bi){
     }
     finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status('Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
-    id(idName).addEventListener('change',event=>{const v=convert(event.target);state[key]=v;update(repaint);});
+    id(idName).addEventListener('change',event=>{
+      const field=event.target;
+      if(repaint&&blockUnfinishedRepaint()){
+        if(field.type==='checkbox')field.checked=state[key];else field.value=state[key];
+        return;
+      }
+      const v=convert(field);state[key]=v;update(repaint);
+    });
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
@@ -615,6 +628,7 @@ export async function startWorkbench(bi){
   });
   editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
+    if(blockUnfinishedRepaint()){el.value=state.rows[ix][k];return;}
     if(k==='date'&&!el.validity.valid){el.value=state.rows[ix].date;return;}
     if(k==='date'&&!el.value){el.value=state.rows[ix].date;return;}
     state.rows[ix][k]=el.value;update(true);
@@ -622,6 +636,7 @@ export async function startWorkbench(bi){
   editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
     const i=+del.dataset.remove,row=state.rows[i];if(!row)return;
+    if(unfinishedNumbers().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
     const edited=Object.entries(row).some(([key,value])=>key!=='date'&&(key==='kind'?value!=='work':value!==false&&value!==''&&value!=null));
     const invalidDraft=Array.from(editor.querySelectorAll('input[data-row="'+i+'"]')).some(field=>field.validity.badInput);
     if((edited||invalidDraft)&&!confirm('Remove shift '+(i+1)+' on '+row.date+' and discard its entered values?'))return;
@@ -643,11 +658,13 @@ export async function startWorkbench(bi){
     }
   });
   id('add-shift').addEventListener('click',()=>{
+    if(blockUnfinishedRepaint())return;
     if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     state.rows.push(rowBlank(state.rows.at(-1)?.date||state.start));update(true);
     id('shift-'+(state.rows.length-1)).querySelector('input')?.focus();
   });
   id('apply-monday').addEventListener('click',()=>{
+    if(blockUnfinishedRepaint())return;
     const first=state.rows.slice(0,7).find(r=>new Date(dayNumber(r.date)*86400000).getUTCDay()===1&&r.in&&r.out&&r.kind==='work');
     if(!first){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
     const fields=['in','out','meal','mealStart','paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
@@ -697,7 +714,7 @@ export async function startWorkbench(bi){
   });
   id('rescue-download').addEventListener('click',()=>{
     try{
-      if(!saveFailed||!dirty)return;
+      if(!saveFailed||!dirty||unfinishedNumbers().length)return;
       const file=editableBackupCopy(state,makeId(),new Date().toISOString());
       saveDownload(file,'timekeeping-editable-copy.json','application/json;charset=utf-8');
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
