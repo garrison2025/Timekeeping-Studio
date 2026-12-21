@@ -908,6 +908,26 @@ try{
  assert.equal(await skippedFriday.js('document.querySelector("#csv").disabled'),false);
  assert.equal(await skippedFriday.js('localStorage.getItem("timekeeping-studio:v1")'),skippedFridayArchive);
  await cdp('Target.disposeBrowserContext',{browserContextId:skippedFridayCtx});
+ // A blank Tuesday can still collide with Wednesday's existing early shift.
+ const {browserContextId:overnightFillCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const overnightFill=await tab(overnightFillCtx);await overnightFill.go('/','#shift-0 input');
+ await overnightFill.fill('#period-start','2026-12-14');
+ await overnightFill.fill('#shift-0 [data-key=in]','22:00');
+ await overnightFill.fill('#shift-0 [data-key=out]','06:00');
+ await overnightFill.fill('#shift-2 [data-key=in]','05:00');
+ await overnightFill.fill('#shift-2 [data-key=out]','08:00');
+ await overnightFill.click('#save');
+ await overnightFill.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','original overnight worked time saved');
+ const overnightFillArchive=await overnightFill.js('localStorage.getItem("timekeeping-studio:v1")');
+ assert.match(await overnightFill.text('#totals'),/11:00/);
+ await overnightFill.click('#apply-monday');
+ assert.match(await overnightFill.text('#export-msg'),/No rows were changed.*2026-12-15.*Overlaps shift 3 by 60 minutes/);
+ assert.deepEqual(await overnightFill.js('[1,2,3,4].map(i=>document.querySelector("#shift-"+i+" [data-key=in]").value)'),['','05:00','','']);
+ assert.match(await overnightFill.text('#totals'),/11:00/);
+ assert.equal(await overnightFill.js('document.querySelector("#csv").disabled'),false);
+ assert.equal(await overnightFill.js('localStorage.getItem("timekeeping-studio:v1")'),overnightFillArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:overnightFillCtx});
+
  // A date-only leave entry has no midnight punch; a genuinely missing date still fails.
  const {browserContextId:dateOnlyLeaveCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const dateOnlyLeave=await tab(dateOnlyLeaveCtx);await dateOnlyLeave.go('/','#shift-0');
