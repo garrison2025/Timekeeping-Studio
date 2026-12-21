@@ -296,7 +296,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
       const minutes=overlap(prior.start,prior.end,item.start,item.end);
       const unit=mode==='elapsed'?'elapsed time':'wall clock';
       const withShift=other=>'Overlaps shift '+(other.index+1)+' by '+minutes+' '+(minutes===1?'minute':'minutes')+' ('+unit+').';
-      errors.push({index:prior.index,message:withShift(item)},{index:item.index,message:withShift(prior)});
+      errors.push({index:prior.index,code:'SHIFT_OVERLAP',message:withShift(item)},{index:item.index,code:'SHIFT_OVERLAP',message:withShift(prior)});
     }
     if (!prior || item.end>prior.end) prior=item;
   }
