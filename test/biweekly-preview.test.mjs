@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {biweeklyPreviewModel,mountBiweeklyPreview} from '../src/biweekly-preview.mjs';
-import {timecard} from '../src/core/time.mjs';
+import {dayNumber,previewDayWindow,timecard} from '../src/core/time.mjs';
 
 const make=()=>({
   mode:'biweekly', timeMode:'elapsed',zone:'America/New_York',start:'2026-12-09',weekAt:'06:00',
@@ -159,4 +159,25 @@ test('errors focus only the affected control, preserve existing descriptions and
   assert.equal(nodes.fieldError.hidden,true);
   assert.match(nodes.status.textContent,/already set to Elapsed/);
   press('clear');assert.equal(active,'anchorDate');assert.equal(nodes.anchorDate.value,'');
+});
+
+test('date-only preview includes time after a skipped midnight but an explicit missing anchor still fails',()=>{
+ const date='2026-09-06',zone='America/Santiago',day=dayNumber(date);
+ const window=previewDayWindow(day,day,zone);
+ assert.equal(window.to-window.from,23*60);
+ const source={...make(),start:'2026-09-01',zone,hideRate:true,federalOvertime:false,
+   rows:[{date,in:'09:00',out:'17:00',meal:'0'}]};
+ const before=structuredClone(source);
+ const narrow={...options,anchorDate:'2026-09-01',anchorTime:'06:00',from:date,through:date};
+ const view=biweeklyPreviewModel(source,narrow);
+ assert.equal(view.outsideRecordedRange,false);
+ assert.deepEqual(view.weeks,[{date:'2026-09-01',time:'06:00',worked:480,leave:0,partial:false}]);
+ assert.deepEqual(source,before);
+ assert.throws(()=>biweeklyPreviewModel(source,{...narrow,anchorDate:date,anchorTime:'00:00'}),/fixed workweek start time does not exist/i);
+});
+test('date-only window spanning a completely skipped local date counts only real days',()=>{
+ const skipped=dayNumber('2011-12-30'),zone='Pacific/Apia';
+ assert.throws(()=>previewDayWindow(skipped,skipped,zone),/valid elapsed range/);
+ const view=previewDayWindow(skipped-1,skipped+1,zone);
+ assert.equal(view.to-view.from,2*24*60);
 });
