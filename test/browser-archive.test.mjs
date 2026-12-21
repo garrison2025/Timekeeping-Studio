@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore,STORAGE_KEY} from '../src/core/store.mjs';
+import {createStore,STORAGE_KEY,copyPlan} from '../src/core/store.mjs';
 import {createBrowserArchive,LEDGER_MARKER} from '../src/core/browser-archive.mjs';
 const clock=()=> '2026-12-21T00:00:00.000Z';
 const fixture={id:'fake-archive-001',rev:0,mode:'weekly',start:'2026-12-21',weekAt:'00:00',timeMode:'wall',zone:'UTC',interval:1,employee:'Fictional Employee',notes:'Private synthetic note',rows:[{date:'2026-12-21',in:'09:00',out:'17:00',meal:'30',rate:'22'}]};
@@ -84,4 +84,24 @@ test('an irreducibly oversized restore fails without truncating or replacing ear
  await assert.rejects(f.old.restore(review),/2 MiB.*earlier saved data is unchanged/);
  assert.equal(f.raw,before);
  assert.equal(f.old.read().length,135);
+});
+
+test('next-period copy refuses same-day DST folds that would change into a new overnight or zero shift',async()=>{
+ const date='2026-11-01',zone='America/Toronto';
+ for(const [start,end] of [['01:45','01:15'],['01:30','01:30']]){
+  const f=fake(),row={date,in:start,out:end,startFold:'earlier',endFold:'later',meal:'0',rate:'22'};
+  const card=await f.old.save({...fixture,start:date,timeMode:'elapsed',zone,rows:[row]},0);
+  const before=f.raw;
+  assert.throws(()=>copyPlan(card,'dst-fold-copy'),/repeated clock hour.*No card was created/);
+  await assert.rejects(f.old.copyNext(card.id,card.rev,'dst-fold-copy',true,card),/repeated clock hour/);
+  assert.equal(f.raw,before);
+  assert.deepEqual(f.old.read(),[card]);
+ }
+ const f=fake();
+ const ordinary=await f.old.save({...fixture,start:date,timeMode:'elapsed',zone,
+  rows:[{date,in:'22:00',out:'06:00',meal:'0',overnight:true,rate:'22'}]},0);
+ const target=await f.old.copyNext(ordinary.id,ordinary.rev,'genuine-overnight-copy',true,ordinary);
+ assert.equal(target.rows[0].overnight,true);
+ assert.equal(target.rows[0].out,'06:00');
+ assert.equal(f.old.read().length,2);
 });
