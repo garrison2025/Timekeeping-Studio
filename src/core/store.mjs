@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId,timecard} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId,timecard,isShiftOverlapError} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -144,7 +144,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
             periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate});
           // Unresolved repeated-hour choices are still allowed in the new
           // editable card; only a definitively detected overlap blocks a copy.
-          const overlap=check.errors.find(issue=>issue.code==='SHIFT_OVERLAP');
+          const overlap=check.errors.find(isShiftOverlapError);
           if(overlap)throw new Error(saved.rows[overlap.index].date+' · '+overlap.message);
         }catch(error){
           throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
