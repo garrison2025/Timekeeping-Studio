@@ -1426,6 +1426,22 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 2\.00 h.*cap 6\.00 h.*2026-12-31: 8\.00 h; balance before 80\.00 h, after 72\.00 h/);
  await pto.fill('[name=usedDate]','');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*No use date entered: 8\.00 h deducted at the end/);
+ await pto.fill('[name=used]','0');
+ await pto.fill('[name=leaveLog]','2026-12-31 2\n2026-12-15 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 76\.00 h.*10\.00 h used across 2 dated entries/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[6].textContent,row.children[7].textContent])'),[
+  ['2026-12-15','8.00','70.00'],['2026-12-31','2.00','76.00']
+ ]);
+ await pto.fill('[name=balance]','2');
+ assert.equal(await pto.text('#pto-result'),'');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Balance falls below zero on 2026-12-15/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-15 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Combine PTO use on the same date/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),0);
+ await pto.fill('[name=leaveLog]','');
+ await pto.fill('[name=balance]','78');
+ await pto.fill('[name=used]','8');
  await pto.fill('[name=usedDate]','2026-12-01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date.*from the next day/);
  await pto.fill('[name=frequency]','hourly');
@@ -1444,12 +1460,14 @@ try{
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'2027-01-01');
  assert.equal(await pto.text('#pto-result'),priorPtoOutput);
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['4.25','2026-12-20,8','2026-12-18','credit']);
+ await pto.fill('[name=leaveLog]','2027-01-01 1');
  await pto.js('(window.ptoReview.allow=true)');
  await pto.click('#pto-example');
  assert.equal(await pto.js('window.ptoReview.calls'),2);
  await pto.js('window.ptoReview.restore()');
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','','']);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
+ assert.equal(await pto.js('document.querySelector("[name=leaveLog]").value'),'');
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
  // Opening and projection dates are both end-of-day: no next payroll is needed.
  for(const period of ['weekly','biweekly']){

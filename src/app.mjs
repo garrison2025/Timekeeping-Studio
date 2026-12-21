@@ -220,6 +220,8 @@ function startPto(){
         {kind:'stat',value:data.days.toFixed(2),tail:' workdays'},
         ...(adjusted?[{kind:'note',tail:'Pay calendar confirmed through '+confirmedPayThrough+'. Adjustments apply only to the dates entered.'}]:[]),
         ...(detail?[{kind:'note',tail:detail.slice(3)}]:[]),
+        ...(data.datedUses?[{kind:'note',tail:hours(data.datedUses.reduce((sum,row)=>sum+row.used,0))+' used across '+data.datedUses.length+' dated entries. See the activity ledger for each debit.'}]:[]),
+        ...(data.datedUses?.some(row=>row.belowZero)?[{kind:'warning',tail:'Balance falls below zero on '+data.datedUses.find(row=>row.belowZero).date+' in this estimate, even if later credits recover it.'}]:[]),
         ...(use?.belowZero?[{kind:'warning',tail:'Balance falls below zero on the use date in this estimate. Check your employer’s policy.'}]:[]),
         ...(data.shortfall?[{kind:'warning',tail:'Your planned leave exceeds the modeled balance.'}]:[])
       ]);}
@@ -231,7 +233,7 @@ function startPto(){
   let untouched=inputState();
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
-    const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
+    const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
     payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     syncOpeningBasis();untouched=inputState();calc();
