@@ -235,6 +235,26 @@ function foldWeek(area,card,openDays){
       title.textContent='Week '+(slot+1);
       deck.before(title);
     }
+    // On narrow screens a different card collapsing can move the newly
+    // opened editor well outside the viewport. Reveal it after the fold
+    // finishes, but never fight a subsequent user gesture or input focus.
+    function revealSelected(row){
+      if(!matchMedia('(max-width: 1000px)').matches)return;
+      const controller=new AbortController();
+      const cancel=()=>{clearTimeout(timer);controller.abort();};
+      const timer=setTimeout(()=>{
+        controller.abort();
+        if(!row.isConnected||!row.classList.contains('chosen')||
+           !matchMedia('(max-width: 1000px)').matches||
+           document.activeElement?.matches('input,select,textarea'))return;
+        const viewport=window.visualViewport;
+        const height=viewport?.height??innerHeight;
+        const target=row.getBoundingClientRect().height+24<=height?row:row.querySelector('.fold-day');
+        target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      },matchMedia('(prefers-reduced-motion: reduce)').matches?0:480);
+      for(const type of ['pointerdown','touchmove','wheel','keydown','focusin'])
+        document.addEventListener(type,cancel,{once:true,passive:true,signal:controller.signal});
+    }
     const select=j=>{
       const activePanel=document.activeElement?.closest('.fold-inputs');
       if(activePanel?.parentElement.parentElement===deck&&activePanel.parentElement!==deck.children[j])
@@ -265,7 +285,7 @@ function foldWeek(area,card,openDays){
       row.append(fields);deck.append(row);
       row.style.setProperty('--angle',(3-j)*1.25+'deg');
       row.style.setProperty('--rise',Math.abs(j-3)*4+'px');
-      button.onclick=()=>select(j);
+      button.onclick=e=>{select(j);if(e.isTrusted)revealSelected(row);};
       row.addEventListener('focusin',e=>{
         if(e.target.matches('input')&&!row.classList.contains('chosen'))select(j);
       });
@@ -275,6 +295,7 @@ function foldWeek(area,card,openDays){
         e.preventDefault();
         const next=(j+delta+7)%7;
         select(next);deck.children[next].querySelector('button').focus({preventScroll:true});
+        revealSelected(deck.children[next]);
       };
     });
     const current=week.findIndex(r=>r.date===today());

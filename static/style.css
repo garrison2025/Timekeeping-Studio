@@ -488,3 +488,10 @@
 .archive-danger small{color:var(--dim)}
 button.danger:not(:disabled){border-color:#963b30;background:#963b30;color:#fff}
 button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
+
+
+/* Maintain comfortable tap targets and prevent mobile form zoom. */
+@media screen and (max-width:1000px){
+ .fold-week>.quick{scroll-margin-block:12px}
+ #shifts .fold-inputs input:not([type=checkbox]){min-height:48px;font-size:16px}
+}
