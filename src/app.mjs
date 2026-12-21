@@ -7,6 +7,22 @@ import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+// Keep the accessible result text and qualifications. Use the
+// existing calculated values and qualification messages as visual groups.
+function resultMetrics(out,parts){
+  const fragment=document.createDocumentFragment();
+  parts.forEach(({kind,lead='',value='',tail=''},i)=>{
+    if(i){
+      const separator=document.createElement('span');separator.className='summary-separator';separator.textContent=' · ';fragment.append(separator);
+    }
+    const item=document.createElement('span');item.className='summary-'+kind;
+    if(lead){const label=document.createElement('span');label.className='summary-label';label.textContent=lead;item.append(label);}
+    if(value){const amount=document.createElement('strong');amount.className='summary-value';amount.textContent=value;item.append(amount);}
+    if(tail){const note=document.createElement('span');note.className='summary-tail';note.textContent=tail;item.append(note);}
+    fragment.append(item);
+  });
+  out.replaceChildren(fragment);
+}
 function startOvertime(){
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
@@ -29,7 +45,7 @@ function startOvertime(){
     container.innerHTML=rows.map((r,i)=>{
       const field=(k,l,type,attrs='')=>'<label>'+l+' <input type="'+type+'"'+mark(i,k)+' value="'+e(r[k])+'" '+attrs+'></label>';
       return '<div class="overtime-row">'+field('date','Date','date')+field('description','Description','text','maxlength="150"')+field('hours','Hours','number','min="0" max="24"')+field('minutes','Minutes','number','min="0" max="59"')+field('rate','Hourly rate','text','inputmode="decimal" maxlength="10"')+
-      '<label>Pay type <select'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><output id="pay-line-'+i+'">—</output><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
+      '<label>Pay type <select'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
     }).join('');
     calc();
   }
@@ -46,7 +62,13 @@ function startOvertime(){
       const row=id('ot-err-'+i).closest('.overtime-row');
       row.classList.toggle('invalid',!!error);for(const el of row.querySelectorAll('input,select')){if(error)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');}
     });
-    id('ot-result').textContent=overtimeScreenStatus(work,hide.checked);
+    const out=id('ot-result'),status=overtimeScreenStatus(work,hide.checked);
+    if(canExportOvertime(work))resultMetrics(out,[
+      {kind:'main',lead:'Estimated before deductions: ',value:money(work.cents)},
+      {kind:'stat',value:hhmm(work.minutes),tail:' total time'},
+      ...status.split(' · ').slice(2).map(tail=>({kind:'note',tail}))
+    ]);
+    else out.textContent=status;
   }
   csv.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
@@ -133,9 +155,16 @@ function startPto(){
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
-      out.textContent='Projected balance: '+hours(data.hundredths)+' · Estimated credits '+hours(data.accrued)+' in '+data.credits+' credit event(s) · Carryover removed '+hours(data.carryLost)+' · Not accrued at max cap '+hours(data.capLost)+detail+
-        (use?.belowZero?' · Balance falls below zero on the use date in this estimate. Check your employer’s policy.':'')+
-        (data.shortfall?' · Your planned leave exceeds the modeled balance.':'')+' · '+data.days.toFixed(2)+' workdays';}
+      resultMetrics(out,[
+        {kind:'main',lead:'Projected balance: ',value:hours(data.hundredths)},
+        {kind:'stat',lead:'Estimated credits ',value:hours(data.accrued),tail:' in '+data.credits+' credit event(s)'},
+        {kind:'stat',lead:'Carryover removed ',value:hours(data.carryLost)},
+        {kind:'stat',lead:'Not accrued at max cap ',value:hours(data.capLost)},
+        {kind:'stat',value:data.days.toFixed(2),tail:' workdays'},
+        ...(detail?[{kind:'note',tail:detail.slice(3)}]:[]),
+        ...(use?.belowZero?[{kind:'warning',tail:'Balance falls below zero on the use date in this estimate. Check your employer’s policy.'}]:[]),
+        ...(data.shortfall?[{kind:'warning',tail:'Your planned leave exceeds the modeled balance.'}]:[])
+      ]);}
     catch(error){out.textContent=error.message;}
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
