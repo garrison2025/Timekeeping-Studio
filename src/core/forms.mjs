@@ -132,7 +132,13 @@ export function ptoProjection(input) {
       if(useDay!==null)datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
     }
     const debit=day===(useDay??project)?used:0;
-    if(event||debit)ledger.push({date:iso,event:event||'Leave',opening:round(opening),expired:round(expired),added:round(added),skipped:round(skipped),used:debit,closing:round(bal)});
+    if(event||debit){
+      // Show the deltas between rounded stages, so the visible ledger adds up.
+      // Accrual and cap calculations above keep full precision.
+      const before=round(opening), afterExpiry=round(opening-expired), closing=round(bal);
+      ledger.push({date:iso,event:event||'Leave',opening:before,expired:before-afterExpiry,
+        added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing});
+    }
   }
   calendarYears.push(yearLedger);
   if(asOf===project&&used){
