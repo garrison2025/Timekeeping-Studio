@@ -43,6 +43,60 @@ export function ptoOpeningBalance(value,negativePolicy){
 
 const daysPeriod={weekly:7,biweekly:14}, count={weekly:52,biweekly:26,semimonthly:24,monthly:12,annual:1,hourly:10000};
 const lastOfMonth=(year,month)=>Math.trunc(Date.UTC(year,month,0)/86400000);
+export function parsePaydayAdjustments(raw){
+  if(typeof raw!=='string'||raw.length>3200)throw new RangeError('Use no more than 100 short payday adjustment lines.');
+  const result=[];
+  raw.split(/\r?\n/).forEach((record,index)=>{
+    const line=record.trim();
+    if(!line)return;
+    const pair=/^(\d{4}-\d{2}-\d{2})[ \t]+(\d{4}-\d{2}-\d{2})$/.exec(line);
+    if(!pair)throw new RangeError('Payday adjustment line '+(index+1)+': enter the scheduled and actual dates separated by a space (YYYY-MM-DD).');
+    if(result.length===100)throw new RangeError('Use at most 100 payday adjustments.');
+    result.push({scheduledDate:pair[1],actualDate:pair[2]});
+  });
+  return result;
+}
+
+const hasExactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+
+// A confirmed calendar changes individual dates, not the underlying pay slots.
+// Keep it entirely separate from recurrence so legacy projections need no migration.
+function confirmedPaydays(spec,{first,step,firstIncluded,project,asOf,yearStart}){
+  if(!step||first==null)throw new RangeError('Dated pay adjustments require a weekly or biweekly projection with new dates.');
+  if(!hasExactKeys(spec,['confirmedThrough','overrides'])||!Array.isArray(spec.overrides)||spec.overrides.length>100)
+    throw new RangeError('Provide a confirmed payroll date and at most 100 dated pay adjustments.');
+  const through=dayNumber(spec.confirmedThrough);
+  if(through<project)throw new RangeError('Confirm the dated pay calendar through the projection date.');
+  if(through-asOf>366*10)throw new RangeError('The confirmed pay calendar must be within ten years.');
+  const planYear=day=>{
+    const year=Number(isoDay(day).slice(0,4));return year-Number(day<yearStart(year));
+  };
+  const adjustments=new Map();
+  for(const item of spec.overrides){
+    if(!hasExactKeys(item,['scheduledDate','actualDate']))
+      throw new RangeError('Each pay adjustment needs its scheduled date and actual date.');
+    const slot=dayNumber(item.scheduledDate), pay=dayNumber(item.actualDate);
+    if(slot<firstIncluded||slot>through||pay<firstIncluded||pay>through)
+      throw new RangeError('Both pay dates must fall inside the confirmed projection window.');
+    if(slot<first||(slot-first)%step!==0)
+      throw new RangeError('An adjusted scheduled date must follow the regular payroll cadence.');
+    if(adjustments.has(slot))throw new RangeError('A scheduled pay date can be adjusted only once.');
+    if(pay===slot)throw new RangeError('Remove a pay adjustment that does not change its date.');
+    // There is no separate employer rule for assigning a cross-year pay slot.
+    if(planYear(slot)!==planYear(pay))throw new RangeError('A pay adjustment cannot move a credit across the plan-year boundary.');
+    adjustments.set(slot,pay);
+  }
+  const byDate=new Map();
+  let previous=-Infinity;
+  for(let slot=first;slot<=through;slot+=step){
+    const pay=adjustments.get(slot)??slot;
+    if(pay<=previous)throw new RangeError('Actual pay dates cannot duplicate or reverse the regular payroll order.');
+    byDate.set(pay,slot);previous=pay;
+  }
+  return byDate;
+}
+
 export function ptoProjection(input) {
   const hire=dayNumber(input.hireDate),asOf=dayNumber(input.balanceDate),project=dayNumber(input.projectDate);
   if(asOf<hire)throw new RangeError('Balance date cannot be before hire.');
@@ -94,6 +148,8 @@ export function ptoProjection(input) {
   if(first!=null&&(first<firstIncluded||first-firstIncluded>=periods))throw new RangeError(planOpening?
     'Enter the first pay date on or after the plan-year opening (within one pay period).':
     'Enter the first pay date after your balance date (within one pay period).');
+  const actualPaySlots=input.actualPaydays===undefined?null:
+    confirmedPaydays(input.actualPaydays,{first,step:periods,firstIncluded,project,asOf,yearStart});
   let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0;
   const calendarYears=[];
   let yearLedger={year:openingYear-Number(asOf<yearStart(openingYear)),scheduled:0,credited:0,carryLost:0};
@@ -109,8 +165,10 @@ export function ptoProjection(input) {
       yearLedger={year:y,scheduled:0,credited:0,carryLost:lost};
     }
     // Explicit zero dates are valid entries, but never earn or log a credit.
+    const scheduledSlot=periods?(actualPaySlots?actualPaySlots.get(day):
+      day>=first&&(day-first)%periods===0?day:undefined):undefined;
     const payday=frequency==='annual'?day===yearStart(y):frequency==='hourly'?(worked.get(day)??0)>0:
-      periods?(day>=first&&(day-first)%periods===0):day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
+      periods?scheduledSlot!==undefined:day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
     if(payday){
       let scheduled=frequency==='hourly'?annual*worked.get(day):annual;
       let label=frequency==='hourly'?'Hours worked':frequency==='annual'?'Annual grant':'Pay date';
@@ -118,7 +176,9 @@ export function ptoProjection(input) {
       else if(periods){
         // Count earlier pay dates even when a projection starts mid-year.
         const origin=Math.max(yearStart(yearLedger.year),eligible);
-        if(Math.floor((day-origin)/periods)>=scale){
+        // A moved date changes eligibility, balance and use chronology, but
+        // not the original slot's 27th/53rd status within this plan year.
+        if(Math.floor((scheduledSlot-origin)/periods)>=scale){
           if(!['skip','credit'].includes(input.extraPay))throw new RangeError('Choose how to handle an extra pay date on '+iso+'.');
           if(input.extraPay==='skip'){scheduled=0;label='Extra date skipped';}
           else label='Extra credit';
@@ -145,7 +205,8 @@ export function ptoProjection(input) {
       // Accrual and cap calculations above keep full precision.
       const before=round(opening), afterExpiry=round(opening-expired), closing=round(bal);
       ledger.push({date:iso,event:event||'Leave',opening:before,expired:before-afterExpiry,
-        added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing});
+        added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing,
+        ...(scheduledSlot!==undefined&&scheduledSlot!==day?{scheduledPayDate:isoDay(scheduledSlot)}:{})});
     }
   }
   calendarYears.push(yearLedger);
