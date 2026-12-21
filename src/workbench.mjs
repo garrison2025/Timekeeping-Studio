@@ -567,12 +567,22 @@ export async function startWorkbench(bi){
       const date=event.target.value, next=dayNumber(date), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
       if(!delta)return;
+      // A supported start date can still push an existing dated draft row
+      // outside the supported calendar. Build and validate before mutation.
+      let movedRows;
+      try{
+        movedRows=state.rows.map(r=>{const shifted=addDays(r.date,delta);dayNumber(shifted);return {...r,date:shifted};});
+      }catch{
+        event.target.value=state.start;
+        exportMsg('This move would place a shift outside 1900–2099. The card and its entries were not moved.');
+        return;
+      }
       const pristine=canCopyIntoEditor();
       if(!pristine&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.')){
         event.target.value=state.start;
         return;
       }
-      state.rows=state.rows.map(r=>({...r,date:addDays(r.date,delta)}));state.start=event.target.value;
+      state.rows=movedRows;state.start=date;
       // Moving an empty editor to the destination must not autosave a placeholder
       // that would then block its own guarded Copy Previous operation.
       if(pristine){reflect();exportMsg('');}else update(true);
