@@ -136,6 +136,25 @@ try{
  assert.notEqual(await main.js('document.querySelector("#period-start").value'),originalStart);
  await main.click('#prev-period');
  assert.equal(await main.js('document.querySelector("#period-start").value'),originalStart);
+ // A direct date change needs the same protection as period navigation.
+ const {browserContextId:moveContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const move=await tab(moveContext);await move.go('/','#shift-0 input');
+ await move.fill('#period-start','2026-12-14');
+ await move.fill('#shift-0 [data-key=in]','09:00');
+ await move.js('(()=>{window.moveReview={calls:[],allow:false};window.confirm=message=>{window.moveReview.calls.push(message);return window.moveReview.allow;};return true;})()');
+ await move.fill('#period-start','2026-12-14');
+ assert.equal(await move.js('window.moveReview.calls.length'),0);
+ await move.fill('#period-start','2026-12-21');
+ assert.equal(await move.js('window.moveReview.calls.length'),1);
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2026-12-14');
+ assert.match(await move.js('document.querySelector("#shift-0 [data-key=in]").ariaLabel'),/2026-12-14/);
+ await move.js('(window.moveReview.allow=true)');
+ await move.click('#next-period');
+ assert.equal(await move.js('window.moveReview.calls.length'),2);
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2026-12-21');
+ assert.match(await move.js('document.querySelector("#shift-0 [data-key=in]").ariaLabel'),/2026-12-21/);
+ assert.equal(await move.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+ await cdp('Target.disposeBrowserContext',{browserContextId:moveContext});
  // Real hit targets after animated layout, including both outside edges.
  for(const width of [1280,1024,768,390,320]){
   await main.cmd('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<800});
