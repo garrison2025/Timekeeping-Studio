@@ -1,0 +1,43 @@
+name: Timekeeping isolated rollback witness
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: timekeeping-rollback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-rollback:
+    if: github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'development/w4-rollback-companion'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact rollback PR head
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify and build the PR head before staging reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          npm run check
+      - name: Checkout pinned V2 reference from the same repository
+        uses: actions/checkout@v6
+        with:
+          ref: c1b6760953353f24d7bb93c452bd787050206122
+          path: rollback-reference
+          persist-credentials: false
+      - name: Verify and build the pinned V2 reference
+        working-directory: rollback-reference
+        run: |
+          test "$(git rev-parse HEAD)" = "c1b6760953353f24d7bb93c452bd787050206122"
+          npm run build
+      - name: Chromium host switch, offline backup, and restoration
+        run: node scripts/verify-rollback-switch.mjs rollback-reference/dist
