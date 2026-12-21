@@ -24,12 +24,17 @@ const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,P
 const serverLog=await once(server.stdout,'data');
 const base=String(serverLog[0]).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
 assert.ok(base,'local static site started');
-const network=[],debug=[],nativeDialogs=[],downloadEvents=[];
+const network=[],scopedNetwork=[],debug=[],nativeDialogs=[],downloadEvents=[];
 let chrome;
 const cdp=(...args)=>chrome.cdp(...args);
 function observe(message){
  if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
- else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
+ else if(message.method==='Network.requestWillBeSent'){
+  const url=message.params?.request?.url??'';
+  network.push(url);
+  scopedNetwork.push({session:message.sessionId,url,transport:'request'});
+ }
+ else if(message.method==='Network.webSocketCreated')scopedNetwork.push({session:message.sessionId,url:message.params?.url??'',transport:'socket'});
  else if(message.method==='Page.javascriptDialogOpening')nativeDialogs.push(message.params?.type);
  else if(message.method==='Browser.downloadWillBegin'||message.method==='Browser.downloadProgress')downloadEvents.push(message);
 }
@@ -62,7 +67,7 @@ async function tab(browserContextId){
  const tabKey=async()=>{await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});await cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});};
  // Chromium's native Enter key also emits the character event for button activation.
  const enterKey=async()=>{const key={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13};await cmd('Input.dispatchKeyEvent',{type:'keyDown',...key,text:'\r',unmodifiedText:'\r'});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...key});};
- return {go,js,until,fill,click,text,tabKey,enterKey,cmd};
+ return {go,js,until,fill,click,text,tabKey,enterKey,cmd,session:s};
 }
 try{
  chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
@@ -85,7 +90,14 @@ try{
    assert.equal(nativeDialogs.at(-1),'confirm');
    await page.cmd('Page.handleJavaScriptDialog',{accept});await click;
   };
-  await assertSavedWorkweekInBrowser(await tab(savedWorkweekCtx),confirmNative,downloadDir,downloadEvents);
+  const activePage=await tab(savedWorkweekCtx);
+  await assertSavedWorkweekInBrowser(activePage,confirmNative,downloadDir,downloadEvents);
+  const activeEvents=scopedNetwork.filter(e=>e.session===activePage.session);
+  const internal=e=>e.transport==='request'&&
+    (e.url.startsWith(base+'/')||e.url.startsWith('blob:'+base+'/')||e.url.startsWith('data:')||e.url==='about:blank');
+  assert.ok(activeEvents.some(e=>e.url.startsWith(base+'/')),'observe the saved workweek tab network before asserting no external requests');
+  assert.equal(activeEvents.filter(e=>!internal(e)).length,0,'saved workweek made no off-origin network or socket requests');
+  console.log('Saved workweek: retained raw recovery bytes and isolated tab with no external requests or WebSockets.');
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:savedWorkweekCtx});
  }

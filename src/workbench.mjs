@@ -1,7 +1,7 @@
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
-import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
+import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -889,7 +889,7 @@ export async function startSaved(){
       migrateButton.hidden=migrated;
       storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
       list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+(c.employee?' · '+c.employee:''))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
-    }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message;}
+    }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
   list.addEventListener('click',event=>{
     const remove=event.target.closest('[data-delete]')?.dataset.delete, copy=event.target.closest('[data-copy]')?.dataset.copy;
@@ -919,7 +919,17 @@ export async function startSaved(){
       },'Delete all '+review.count+' cards');
     }catch(e){notify(e.message);}
   });
-  id('backup').addEventListener('click',async()=>{try{await store.refresh();saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
+  id('backup').addEventListener('click',async()=>{try{await store.refresh();saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){
+    try{
+      const raw=await unmodifiedV2Recovery(window.localStorage,navigator.locks,indexedLedger(browserIndexedDB()));
+      if(raw!==null){
+        saveDownload(raw,'timekeeping-original-v2-recovery.json','application/json;charset=utf-8');
+        notify('Original V2 archive download started. This recovery export did not edit it. Keep it private; on a V2-compatible build, choose Review restore. Do not clear site data.');
+        return;
+      }
+    }catch{/* Preserve the primary failure if storage cannot supply a backup. */}
+    notify('Backup export did not start: '+e.message);
+  }});
   const restoreButton=id('restore-button'), restoreFile=id('restore-file');
   restoreFile.addEventListener('change',()=>{
     chosen=restoreFile.files?.[0]||null;restoreButton.disabled=!chosen;

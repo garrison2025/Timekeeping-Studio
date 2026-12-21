@@ -67,7 +67,7 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  assert.match(await page.text('#first-workweek-date-note'),/sets the workweek used to estimate overtime/);
  await confirmNative(page,control('apply-rule'),true);
  await page.until('document.querySelector("#save-state").textContent.includes("revision 2")','active independent rule autosaved once');
- const persisted=JSON.parse(await page.js(ledgerSource));assert.equal(persisted.version,2);assert.equal(persisted.records.length,1);
+ const persistedBytes=await page.js(ledgerSource), persisted=JSON.parse(persistedBytes);assert.equal(persisted.version,2);assert.equal(persisted.records.length,1);
  assert.deepEqual([persisted.records[0].id,persisted.records[0].rev,persisted.records[0].workweek],[cardId,2,
    {anchor:{date:'2026-12-05',time:'00:00',zone:'America/New_York'},payday:'2026-12-23'}]);
  assert.match(await page.text('#totals'),/\$950\.00/);
@@ -88,6 +88,9 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  assert.match(csv,/"Estimated gross USD","\$950\.00"/);
  assert.match(csv,/"Fixed workweek anchor","2026-12-05 00:00 · America\/New_York"/);
  assert.match(csv,/"Pay date","2026-12-23"/);
- assert.equal(await page.js(ledgerSource),JSON.stringify(persisted),'reload and download do not rewrite the native saved archive');
+ assert.equal(await page.js(ledgerSource),persistedBytes,'reload and download do not rewrite the native saved archive');
+ const retainedRecovery='(async()=>{const {indexedLedger,unmodifiedV2Recovery}=await import("/assets/core/browser-archive.mjs?v=ledger1");return unmodifiedV2Recovery(localStorage,navigator.locks,indexedLedger(indexedDB));})()';
+ assert.equal(await page.js(retainedRecovery),persistedBytes,'combined build preserves exact native rollback recovery bytes');
+ assert.equal(await page.js(ledgerSource),persistedBytes,'private recovery read did not alter the active archive');
  console.log('Saved workweek: Chromium IndexedDB V1→V2, native Cancel/confirmation, reopen and CSV all verified.');
 }
