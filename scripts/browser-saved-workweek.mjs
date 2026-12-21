@@ -36,6 +36,8 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  await confirmNative(page,control('apply-rule'),false);
  await page.until('document.querySelector('+JSON.stringify(control('rule-status'))+').textContent.includes("No change")','Cancel returned to untouched rule');
  assert.equal(await page.js(ledgerSource),before,'native Cancel preserved the exact archive');
+ assert.equal(await page.text('#period-start-caption'),'First workweek date');
+ assert.match(await page.text('#first-workweek-date-note'),/sets the workweek used to estimate overtime/);
  await confirmNative(page,control('apply-rule'),true);
  await page.until('document.querySelector("#save-state").textContent.includes("revision 2")','active independent rule autosaved once');
  const persisted=JSON.parse(await page.js(ledgerSource));assert.equal(persisted.version,2);assert.equal(persisted.records.length,1);
@@ -43,11 +45,14 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
    {anchor:{date:'2026-12-05',time:'00:00',zone:'America/New_York'},payday:'2026-12-23'}]);
  assert.match(await page.text('#totals'),/\$950\.00/);
  assert.equal(await page.js('document.querySelector("#week-time").disabled'),true);
+ assert.equal(await page.text('#period-start-caption'),'Pay period start date');
+ assert.match(await page.text('#first-workweek-date-note'),/does not change the saved fixed workweek anchor or pay date/);
  await page.cmd('Page.reload');
  await page.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','V2 card reload uses persistent rule');
  await page.click(panel+' summary');
  assert.equal(await page.js(domVal(control('anchorDate'))),'2026-12-05');
  assert.equal(await page.js(domVal(control('payday'))),'2026-12-23');
+ assert.equal(await page.text('#period-start-caption'),'Pay period start date');
  assert.match(await page.text('#totals'),/\$950\.00/);
  await page.click('#csv');
  let csv;

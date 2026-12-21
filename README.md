@@ -22,6 +22,13 @@ The optional local server binds to 127.0.0.1. Independent Chromium smoke require
 - If a pre-#19 build is already active, do not clear site data or delete, trim, or overwrite the backup. Return to a compatible build on the same origin and open **My Timesheets → Download JSON backup**. Keep a private original copy: the JSON can contain rates and notes. If recovering on a different origin or browser, use **Review restore** on a compatible build; the local archive does not follow automatically.
 - A backup containing a card with 101 or more rows is outside the supported format. The current build rejects the whole file without adding or truncating records. Keep the original and do not assume it can be restored by this app.
 
+
+### Independent workweeks and V2 rollback
+
+- A Biweekly card uses V2 archive bytes only when at least one card has a saved independent workweek. Viewing a detached preview does not upgrade storage. Archives without a saved independent rule stay V1 and retain their existing calculation and export behavior.
+- Builds before this change reject V2 archives rather than opening and stripping a workweek rule. If the site was rolled back after a V2 save, old tabs cannot safely read or edit that archive. Do not clear site data, overwrite the JSON or re-import it into the old build. Use a version that explicitly supports V2 on the same origin (or use its **Review restore** with a private V2 backup on the destination origin). Keep an untouched pre-upgrade V1 backup and a current private V2 backup separately; the V1 backup does not contain later V2 edits.
+- For an unrelated rollback, retain the V2 reader and writer. Turning off a saved rule is an explicit user action that changes its estimates; never automate it as a compatibility workaround. Only after explicitly removing the final saved rule does the archive become V1 again.
+
 ## Decision log (V3)
 
 - Six product routes: `/`, `/biweekly-time-card-calculator/`, `/overtime-calculator/`, `/pto-accrual-calculator/`, `/timesheet-templates/`, `/my-timesheets/`. About, Privacy and Contact are supporting information only. Monthly remains a print-only PDF.

@@ -227,6 +227,14 @@ export function createPrint(c,result){
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
+export function syncPayPeriodDateCaption(label,hint,card){
+  if(!label||!hint)return;
+  const independent=Boolean(card.workweek);
+  label.textContent=independent?'Pay period start date':'First workweek date';
+  hint.textContent=independent
+    ?'Changing this date moves entered shifts, but does not change the saved fixed workweek anchor or pay date. Moving shifts across that boundary can change overtime.'
+    :'Changing this date moves all entered shifts to new dates and sets the workweek used to estimate overtime.';
+}
 export function syncPeriodAnchorField(field,hint,card){
   const independent=Boolean(card.workweek);
   field.disabled=independent;
@@ -459,6 +467,7 @@ export async function startWorkbench(bi){
     id('hidden-pay-note').hidden=!state.hideRate;
     workweekPreview?.sourceChanged(state.zone);
     savedWorkweek?.sourceChanged(state);
+    if(bi)syncPayPeriodDateCaption(id('period-start-caption'),id('period-start-caption-hint'),state);
     let anchorMessage='';
     try {
       result=calculateStoredTimecard(state);
