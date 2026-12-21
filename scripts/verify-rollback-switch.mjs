@@ -41,12 +41,15 @@ for(const path of [v2,rollback]){
  policy.set(path,csp);
 }
 const traffic=[],events=[],served=[],outcomes=new Map(),sessions=new Map();
-const calibration='/__rollout-static-native-control-witness/';
-const calibrationHtml='<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Native form icons</title><main id="native-controls"><input type="date"><input type="time"><input type="datetime-local"><input type="month"><input type="week"><input type="number"><select><option></option></select></main>';
+const calibrations={
+ light:'/__rollout-static-native-control-witness/light/',
+ dark:'/__rollout-static-native-control-witness/dark/'
+};
+const calibrationHtml=variant=>'<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="'+variant+'"><title>Native form icons</title><main id="native-controls">'+(variant==='dark'?'<input type="time"><input type="time"><input type="number">':'<input type="date"><input type="time"><input type="datetime-local"><input type="month"><input type="week"><input type="number"><select><option></option></select>')+'</main>';
 // Independently witness constant resources emitted by Chrome's UA controls
 // in a new no-script page. Never learn from the application or its archive.
 // Chromium source: third_party/blink/renderer/core/html/resources/html.css
-const knownNativeImages=new Set();
+const knownNativeImages=new Set(), calibratedBy={light:new Set(),dark:new Set()};
 const nativeControlImage=e=>typeof e.url==='string'&&e.url.length<=32_768&&
  /^data:image\/(?:svg\+xml|png)(?:[;,])/i.test(e.url)&&e.type==='Image'&&['parser','other'].includes(e.initiator);
 const requesterMatches=(event,session)=>typeof event.frame==='string'&&session?.docs.get(event.doc)===event.frame;
@@ -56,10 +59,11 @@ const server=createServer(async(req,res)=>{
  try{
   assert.ok(req.method==='GET'||req.method==='HEAD');
   const path=new URL(req.url,'http://127.0.0.1').pathname;
-  if(path===calibration){
+  const variant=Object.keys(calibrations).find(key=>calibrations[key]===path);
+  if(variant){
    res.writeHead(200,{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8',
     'Content-Security-Policy':"default-src 'none'; script-src 'none'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
-   res.end(req.method==='HEAD'?undefined:calibrationHtml);return;
+   res.end(req.method==='HEAD'?undefined:calibrationHtml(variant));return;
   }
   let file=resolve(active,'.'+decodeURIComponent(path));
   assert.ok(file===active||file.startsWith(active+sep));
@@ -122,19 +126,25 @@ try{
   await app.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','saved card reopened');
   assert.ok((await app.text('#totals')).includes(amount));
  };
- phase='native-controls-calibration';
- const witness=await page('calibration');
- await witness.go(calibration,'#native-controls');
- // Completed page can still emit browser image-response notifications. Use
- // the actual matching CDP responses, never a guess about Chrome's payload.
- for(let i=0;i<20;i++){
-  const candidates=traffic.filter(e=>e.sessionId===witness.sessionId&&requesterMatches(e,sessions.get(e.sessionId))&&
-    e.doc===origin+calibration&&nativeControlImage(e));
-  for(const e of candidates)if(outcomes.get(e.id)?.status===200)knownNativeImages.add(e.url);
-  if(knownNativeImages.size&&candidates.every(e=>outcomes.has(e.id)))break;
-  await delay(50);
+ // Blank/well-formed app cards fold complete weeks, and the app CSS
+ // explicitly applies color-scheme:dark to their native date/time inputs.
+ // Restored sparse cards and the period controls can instead be light.
+ for(const [variant,calibration] of Object.entries(calibrations)){
+  phase='native-controls-'+variant;
+  const witness=await page('calibration-'+variant);
+  await witness.go(calibration,'#native-controls');
+  // Only the freshly navigated inert page may seed exact UA image bytes.
+  for(let i=0;i<20;i++){
+   const candidates=traffic.filter(e=>e.sessionId===witness.sessionId&&requesterMatches(e,sessions.get(e.sessionId))&&
+     e.doc===origin+calibration&&nativeControlImage(e));
+   for(const e of candidates)if(outcomes.get(e.id)?.status===200){
+    knownNativeImages.add(e.url);calibratedBy[variant].add(e.url);
+   }
+   if(calibratedBy[variant].size&&candidates.every(e=>outcomes.has(e.id)))break;
+   await delay(50);
+  }
+  await cdp('Target.disposeBrowserContext',{browserContextId:witness.ctx});
  }
- await cdp('Target.disposeBrowserContext',{browserContextId:witness.ctx});
  phase='seed-V2';
  const app=await page();
  await app.go(editor+'?qa=seed','#save');await seed(app);
@@ -225,25 +235,33 @@ try{
     return {scheme,dst};
    }catch{return {scheme:'missing-or-unparseable'};}
   }
+  const routes=new Map([['/','weekly-editor'],[editor,'biweekly-editor'],[shelf,'archive'],
+    [calibrations.light,'native-controls-light'],[calibrations.dark,'native-controls-dark']]);
+  function routeLabel(address){
+   try{const u=new URL(address);return u.origin===origin?routes.get(u.pathname)??'other-local-route':'outside-known-document';}
+   catch{return 'missing-document';}
+  }
   // Count every event matchup; no truncation can hide a network event.
   const group=list=>{
    const keys=new Map();
    for(const e of list){
     const got=outcomes.get(e.id),session=sessions.get(e.sessionId);
-    const label=JSON.stringify({target:summary(e.url),document:summary(e.doc),type:token(e.type),
+    const label=JSON.stringify({target:summary(e.url),document:summary(e.doc),route:routeLabel(e.doc),type:token(e.type),
      initiator:token(e.initiator),phase:e.phase,role:session?.role,
      requesterExact:requesterMatches(e,session),knownPayload:knownNativeImages.has(e.url),
+     variants:Object.keys(calibratedBy).filter(v=>calibratedBy[v].has(e.url)),
      status:Number.isInteger(got?.status)?got.status:undefined,blocked:token(got?.blocked),error:token(got?.error)});
     keys.set(label,(keys.get(label)??0)+1);
    }
    return [...keys].map(([label,count])=>({...JSON.parse(label),count}));
   };
   const result={observed:traffic.length,staticControlKinds:knownNativeImages.size,
+   controlKindsByVariant:Object.fromEntries(Object.entries(calibratedBy).map(([v,set])=>[v,set.size])),
    staticControlEvents:controlEvents.length,rejected:rejected.length,acceptedStatic:group(controlEvents),rejectedDetails:group(rejected)};
   const write=rejected.length?console.error:console.log;
   write('Privacy gate classified '+JSON.stringify(result));
  }
- assert.ok(knownNativeImages.size>0&&controlEvents.some(e=>sessions.get(e.sessionId)?.role==='app'),
+ assert.ok(calibratedBy.light.size>0&&calibratedBy.dark.size>0&&controlEvents.some(e=>sessions.get(e.sessionId)?.role==='app'),
   'Chrome did not independently prove fixed native controls from the application and the inert page');
  assert.equal(rejected.length,0,'no requests to another origin or unknown embedded resources');
  console.log('Chromium rollback: same-origin exact build switch, offline V2 backup byte-equality, edited V1, V2 reopen, fresh-profile restore and $950 verified.');
