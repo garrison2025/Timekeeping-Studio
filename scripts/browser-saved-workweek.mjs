@@ -3,9 +3,36 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
+
+// A download may create an empty destination before its content is ready. Pair a
+// frame-scoped start with Chromium completion and only then read its exact bytes.
+export async function readCompletedWorkweekCsv(events,{filename,frameId,trigger,read,pause=()=>delay(50),attempts=120}){
+ const startAt=events.length;
+ await trigger();
+ let begun,finished;
+ for(let i=0;i<attempts;i++){
+  if(!begun)begun=events.slice(startAt).find(e=>e.method==='Browser.downloadWillBegin'&&e.params.frameId===frameId&&e.params.suggestedFilename===filename);
+  if(begun){
+   const terminal=events.slice(startAt).find(e=>e.method==='Browser.downloadProgress'&&e.params.guid===begun.params.guid&&['completed','canceled'].includes(e.params.state));
+   if(terminal?.params.state==='canceled')throw new Error('Chromium canceled the saved-workweek CSV download.');
+   if(terminal?.params.state==='completed'){
+    finished=terminal.params;
+    assert.ok(Number.isSafeInteger(finished.receivedBytes)&&finished.receivedBytes>0,'Chromium completed a nonempty saved-workweek CSV');
+    try{
+     const csv=await read();
+     if(Buffer.byteLength(csv,'utf8')===finished.receivedBytes)return csv;
+    }catch(error){if(error.code!=='ENOENT')throw error;}
+   }
+  }
+  if(i+1<attempts)await pause();
+ }
+ if(!begun)throw new Error('Chromium did not start the saved-workweek CSV download for the expected frame and filename.');
+ if(!finished)throw new Error('Chromium did not finish the saved-workweek CSV download for the expected GUID.');
+ throw new Error('The completed saved-workweek CSV destination never reached the exact downloaded byte length.');
+}
 // This test only uses the real browser, live built local application and native IndexedDB.
 // It runs in one new disposable context; the fixture is wholly synthetic.
-export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDir){
+export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDir,downloadEvents){
  const cardId='ci-w4-fixed-workweek';
  const editor='/biweekly-time-card-calculator/?id='+cardId;
  const panel='#independent-week-preview',control=k=>panel+' [data-week-preview="'+k+'"]';
@@ -54,10 +81,10 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  assert.equal(await page.js(domVal(control('payday'))),'2026-12-23');
  assert.equal(await page.text('#period-start-caption'),'Pay period start date');
  assert.match(await page.text('#totals'),/\$950\.00/);
- await page.click('#csv');
- let csv;
- for(let i=0;i<40&&csv===undefined;i++)try{csv=await readFile(join(downloadDir,'timesheet-2026-12-01.csv'),'utf8');}catch(error){if(error.code!=='ENOENT')throw error;await delay(50);}
- assert.equal(typeof csv,'string','real browser completed the CSV download');
+ const filename='timesheet-2026-12-01.csv';
+ const {frameTree}=await page.cmd('Page.getFrameTree');
+ const csv=await readCompletedWorkweekCsv(downloadEvents,{filename,frameId:frameTree.frame.id,trigger:()=>page.click('#csv'),
+  read:()=>readFile(join(downloadDir,filename),'utf8')});
  assert.match(csv,/"Estimated gross USD","\$950\.00"/);
  assert.match(csv,/"Fixed workweek anchor","2026-12-05 00:00 · America\/New_York"/);
  assert.match(csv,/"Pay date","2026-12-23"/);

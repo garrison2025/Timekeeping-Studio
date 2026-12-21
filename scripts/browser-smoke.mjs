@@ -24,13 +24,14 @@ const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,P
 const serverLog=await once(server.stdout,'data');
 const base=String(serverLog[0]).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
 assert.ok(base,'local static site started');
-const network=[],debug=[],nativeDialogs=[];
+const network=[],debug=[],nativeDialogs=[],downloadEvents=[];
 let chrome;
 const cdp=(...args)=>chrome.cdp(...args);
 function observe(message){
  if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
  else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
  else if(message.method==='Page.javascriptDialogOpening')nativeDialogs.push(message.params?.type);
+ else if(message.method==='Browser.downloadWillBegin'||message.method==='Browser.downloadProgress')downloadEvents.push(message);
 }
 async function tab(browserContextId){
  const {targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId});
@@ -84,7 +85,7 @@ try{
    assert.equal(nativeDialogs.at(-1),'confirm');
    await page.cmd('Page.handleJavaScriptDialog',{accept});await click;
   };
-  await assertSavedWorkweekInBrowser(await tab(savedWorkweekCtx),confirmNative,downloadDir);
+  await assertSavedWorkweekInBrowser(await tab(savedWorkweekCtx),confirmNative,downloadDir,downloadEvents);
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:savedWorkweekCtx});
  }
