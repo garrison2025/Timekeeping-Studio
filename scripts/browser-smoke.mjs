@@ -972,6 +972,7 @@ try{
  await pto.fill('[name=workLog]','2026-12-20,8');
  await pto.fill('[name=frequency]','weekly');
  await pto.fill('[name=nextPayDate]','2026-12-18');
+ await pto.fill('[name=extraPay]','credit');
  await pto.fill('[name=frequency]','monthly');
  await pto.fill('[name=usedDate]','2027-01-01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/after the projection date/);
@@ -981,12 +982,12 @@ try{
  assert.equal(await pto.js('window.ptoReview.calls'),1);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'2027-01-01');
  assert.equal(await pto.text('#pto-result'),priorPtoOutput);
- assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['4.25','2026-12-20,8','2026-12-18']);
+ assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['4.25','2026-12-20,8','2026-12-18','credit']);
  await pto.js('(window.ptoReview.allow=true)');
  await pto.click('#pto-example');
  assert.equal(await pto.js('window.ptoReview.calls'),2);
  await pto.js('window.ptoReview.restore()');
- assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','']);
+ assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','','']);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
 
