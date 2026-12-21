@@ -1218,6 +1218,28 @@ try{
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','','']);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
+ // Opening and projection dates are both end-of-day: no next payroll is needed.
+ for(const period of ['weekly','biweekly']){
+  for(const [key,value] of Object.entries({frequency:period,hireDate:'2026-01-01',
+    balanceDate:'2026-12-21',projectDate:'2026-12-21',annual:'120',balance:'12',
+    used:'4',usedDate:'',max:'',carry:'',nextPayDate:''}))await pto.fill('[name='+key+']',value);
+  assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
+  await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\\.00 h.*credits 0\\.00 h/);
+  assert.match(await pto.text('#ledger'),/Leave.*12\\.00.*4\\.00.*8\\.00/s);
+  await pto.fill('[name=usedDate]','2026-12-21');await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+  await pto.fill('[name=usedDate]','');
+  await pto.fill('[name=projectDate]','2026-12-22');
+  assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required && !document.querySelector("[name=nextPayDate]").checkValidity()'),true);
+  await pto.fill('[name=nextPayDate]','2026-12-23');
+  await pto.fill('[name=projectDate]','2026-12-21');
+  await pto.fill('[name=projectDate]','2026-12-22');
+  assert.equal(await pto.js('document.querySelector("[name=nextPayDate]").value'),'2026-12-23');
+  await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\\.00 h.*credits 0\\.00 h/);
+ }
+
 
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
