@@ -1,6 +1,6 @@
 import {unpackXlsx,numeric} from './xlsx-witness.mjs';
 import assert from 'node:assert/strict';
-import {assertPrintedShiftTable} from './print-witness.mjs';
+import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
 import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
@@ -376,6 +376,57 @@ try{
  assert.equal(privateText.status,0);
  assert.match(privateText.stdout,/8:30/);
  assert.doesNotMatch(privateText.stdout,/PRIVATE-WAGE-8427|170[.]00/);
+ // Chromium must print the actual repeated clock note, not just leave it in screen DOM.
+ const {browserContextId:repeatPrintCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try {
+  const repeatPage=await tab(repeatPrintCtx);
+  await repeatPage.go('/','#shift-0 input');
+  await repeatPage.fill('#period-start','2026-10-26');
+  await repeatPage.click('.settings > summary');
+  await repeatPage.fill('#time-mode','elapsed');
+  await repeatPage.fill('#zone','America/New_York');
+  await repeatPage.click('#shift-6 .fold-day');
+  await repeatPage.fill('#shift-6 [data-key=in]','01:45');
+  await repeatPage.fill('#shift-6 [data-key=out]','01:15');
+  await repeatPage.click('#advanced-shifts > summary');
+  await repeatPage.fill('#advanced-shifts [data-row="6"][data-key=startFold]','earlier');
+  await repeatPage.fill('#advanced-shifts [data-row="6"][data-key=endFold]','later');
+  await repeatPage.fill('#advanced-shifts [data-row="6"][data-key=rate]','123.45');
+  await repeatPage.click('.sub:has(.names) > summary');
+  await repeatPage.fill('#notes','PRIVATE-FOLD-NOTE-805.37');
+  await repeatPage.fill('#signature','FOLD-SIGNOFF-QA');
+  assert.match(await repeatPage.text('#totals'),/0:30.*0\.50.*\$61\.73/);
+  await repeatPage.click('#privacy-switch');
+  assert.equal(await repeatPage.js('document.querySelector("#hide-rate").checked && !document.querySelector("#print").disabled'),true);
+  assert.equal(await repeatPage.js('document.querySelector("#notes").value'), 'PRIVATE-FOLD-NOTE-805.37');
+  assert.match(await repeatPage.text('#totals'),/0:30.*0\.50/);
+  for(const [paper,paperWidth,paperHeight] of [['Letter',8.5,11],['A4',8.2677,11.6929]]){
+   const pdf=await repeatPage.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
+   const path=join(artifacts,'repeated-clock-time-only-'+paper.toLowerCase()+'.pdf');
+   await writeFile(path,Buffer.from(pdf.data,'base64'));
+   const layout=spawnSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
+   assert.equal(layout.status,0,paper+': synthetic PDF opens in Poppler');
+   const pages=inspectPrintedShifts(layout.stdout);
+   assert.equal(pages.length,1,paper+': report fits on one printed page');
+   assert.deepEqual(pages[0].rows,['2026-11-01|01:45|01:15'],paper+': original punches print on exactly one shift row');
+   const line=pages[0].text.replace(/\s+/g,' ');
+   assert.match(line,/Total worked:\s*0:30.*0\.50 h/,paper+': correct net duration');
+   assert.match(line,/Repeated clock times\s+Entry 1:\s+2026-11-01.*In 01:45: first occurrence \(UTC-04:00\);\s+Out 01:15: second occurrence \(UTC-05:00\)/,paper+': both exact offset labels physically print');
+   assert.match(line,/Supervisor signature:\s*FOLD-SIGNOFF-QA/,paper+': intended signature remains');
+   assert.doesNotMatch(line,/PRIVATE-FOLD-NOTE|805\.37|123\.45|61\.73|Hourly rate|Estimated gross|\(\+1 day\)/i,paper+': Hide Pay and real same-day folds');
+   const bbox=spawnSync('pdftotext',['-bbox',path,'-'],{encoding:'utf8'});
+   assert.equal(bbox.status,0);
+   const physical=[...bbox.stdout.matchAll(/<page width="([\d.]+)" height="([\d.]+)">([\s\S]*?)<\/page>/g)];
+   assert.equal(physical.length,1,paper+': no blank physical continuation page');
+   const [,w,h,markup]=physical[0];
+   assert.ok(Math.abs(+w-paperWidth*72)<1.75&&Math.abs(+h-paperHeight*72)<1.75,paper+': expected physical paper size');
+   const words=[...markup.matchAll(/xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)"/g)];
+   assert.ok(words.length>0&&words.every(([,xmin,ymin,xmax,ymax])=>+xmin>=0&&+ymin>=0&&+xmax<=+w+.5&&+ymax<=+h+.5),paper+': text remains inside the physical page');
+  }
+  console.log('Real PDF: NY repeated clock, 30 minutes and exact two offsets on one private Letter page and one private A4 page.');
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:repeatPrintCtx});
+ }
  // Genuine browser calculation in one disposable context, using fictional shifts only.
  const {browserContextId:roundCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const roundingTab=await tab(roundCtx);await roundingTab.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
