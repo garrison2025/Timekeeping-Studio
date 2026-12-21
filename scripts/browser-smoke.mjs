@@ -860,8 +860,10 @@ try{
  assert.equal(persisted.records.find(c=>c.id==="restore-demo-new-card").employee,'Synthetic IndexedDB editor');
  await restoreTarget.cmd('Page.bringToFront');
  await restoreTarget.until('document.querySelector("#record-list").textContent.includes("Synthetic IndexedDB editor")','IndexedDB archive updates across tabs');
- await restoreTarget.click('#clear-cards');await restoreTarget.click('#confirm-dialog button[value=confirm]');
- await restoreTarget.until('document.querySelector("#clear-cards").disabled','IndexedDB clear succeeds');
+ await restoreTarget.click('#clear-cards');
+ await restoreTarget.until('document.querySelector("#confirm-dialog").open','IndexedDB clear review opens');
+ await restoreTarget.click('#confirm-dialog button[value=confirm]');
+ await restoreTarget.until('document.querySelector("#clear-cards").disabled && document.querySelector("#library-message").textContent.includes("removed")','IndexedDB clear succeeds');
  assert.equal(JSON.parse(await restoreTarget.js(ledgerBytes)).records.length,0);
  await selectFile(mixedBackup,restoreTarget);await restoreTarget.click('#restore-button');
  await restoreTarget.until('document.querySelector("#confirm-dialog").open','IndexedDB backup review');

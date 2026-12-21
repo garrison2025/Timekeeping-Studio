@@ -33,12 +33,14 @@ export function createBrowserArchive(storage,locks,ledger,notify=()=>{},now){
   const raw=()=>storage.getItem(STORAGE_KEY);
   const isMigrated=()=>raw()===LEDGER_MARKER;
   const readLedger=async()=>{
-    cache=null;
-    const value=await ledger.read();
-    if(typeof value!=='string')throw unavailable();
-    // Reuse the established parser, schema, size, duplicate and version checks.
-    validate(value);
-    cache=value;
+    // Keep the last validated snapshot visible while a background refresh is pending.
+    // Any mutation still rereads under the exclusive lock; stale reviews cannot commit.
+    try{
+      const value=await ledger.read();
+      if(typeof value!=='string')throw unavailable();
+      validate(value);
+      cache=value;
+    }catch(error){cache=null;throw error;}
   };
   const validate=value=>createStore({getItem:()=>value},null).read();
   const locked=action=>{
