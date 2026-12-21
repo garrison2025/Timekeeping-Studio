@@ -57,6 +57,17 @@ export function elapsedClockOccurrence(epoch,zone){
   const offset=civil-epoch;
   return {date:isoDay(Math.floor(civil/DAY)),label:(index===0?'first':'second')+' occurrence (UTC'+(offset<0?'-':'+')+clockLabel(Math.abs(offset))+')'};
 }
+// Report the exact placed unpaid interval used to allocate worked minutes.
+// Unplaced meals have no invented start or end; elapsed times use the resolved instants.
+export function placedMealLabel(line,mode,zone){
+  if(line.leave||!Number.isSafeInteger(line.mealStart)||!Number.isSafeInteger(line.mealEnd))return '';
+  const format=minute=>{
+    const civil=mode==='elapsed'?zonedCivil(minute,zone):minute;
+    const occurrence=mode==='elapsed'?elapsedClockOccurrence(minute,zone):null;
+    return isoDay(Math.floor(civil/DAY))+' '+clockLabel(civil)+(occurrence?' ('+occurrence.label+')':'');
+  };
+  return 'Unpaid meal: '+format(line.mealStart)+' to '+format(line.mealEnd);
+}
 const nonexistentClockMessage='This clock time does not exist in the selected time zone (daylight-saving change).';
 class NonexistentMealStartError extends RangeError {}
 function instant(civil, zone, fold, gapError) {
