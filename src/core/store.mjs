@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId,timecard} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -137,6 +137,15 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         try{
           assertDatedElapsedPunchesExist(saved);
           assertElapsedWeekAnchorExists(saved);
+          // Copy is an explicit action, not an editable partial-draft save.
+          // Refuse complete punches that conflict in the proposed card.
+          const check=timecard(saved.rows,{weekStart:saved.start,weekAt:saved.weekAt,
+            mode:saved.timeMode,zone:saved.zone,federalOvertime:saved.federalOvertime,
+            periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate});
+          if(!check.valid){
+            const issue=check.errors[0];
+            throw new Error(issue?(saved.rows[issue.index]?.date+' · '+issue.message):'Correct the proposed shifts before copying.');
+          }
         }catch(error){
           throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
         }
