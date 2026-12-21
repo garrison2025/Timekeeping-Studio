@@ -1,6 +1,7 @@
 import {mountBiweeklyPreview} from './biweekly-preview.mjs';
 import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,createStore,copyPlan,editableBackupCopy} from './core/store.mjs?v=spruce46';
+import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
+import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -20,7 +21,13 @@ const busyFields=['company','employee','department','signature','notes'];
 const typeNames={daily:'Daily',weekly:'Weekly',biweekly:'Biweekly'};
 const totalsFor=(n)=>hhmm(n)+' · '+decimalHours(n)+' h';
 const weekday = new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'UTC'});
-const localTimeStore=()=>createStore({getItem:k=>window.localStorage.getItem(k),setItem:(k,v)=>window.localStorage.setItem(k,v)},navigator.locks);
+const browserIndexedDB=()=>{try{return window.indexedDB;}catch{return null;}};
+const localTimeStore=()=>createBrowserArchive(
+  {getItem:k=>window.localStorage.getItem(k),setItem:(k,v)=>window.localStorage.setItem(k,v)},
+  navigator.locks,indexedLedger(browserIndexedDB()),
+  ()=>window.localStorage.setItem(LEDGER_CHANGE,crypto.randomUUID())
+);
+const archiveEvent=event=>event.key===null||event.key===STORAGE_KEY||event.key===LEDGER_CHANGE;
 function fictionalCard(mode,current,scenario){
   const preset=blankCard(mode,scenario==='retail'?'2026-12-07':scenario==='overnight'?'2026-12-14':anchorDate(mode));
   preset.id=current.id;preset.rev=current.rev;preset.updated=current.updated;
@@ -91,9 +98,9 @@ function loadedState(store,mode) {
   if(!q.has('id'))return {card:blankCard(mode),notice:''};
   try {
     const found=store.read().find(x=>x.id===q.get('id'));
-    if(!found||(mode==='biweekly')!==(found.mode==='biweekly'))throw 0;
+    if(!found||(mode==='biweekly')!==(found.mode==='biweekly'))return {card:blankCard(mode),notice:'This browser does not have that saved card; opened a new one.'};
     return {card:found,notice:'Opened a saved card from this browser.'};
-  }catch{return {card:blankCard(mode),notice:'This browser does not have that saved card; opened a new one.'};}
+  }catch(error){return {card:blankCard(mode),notice:'Could not read the saved card. '+error.message};}
 }
 function sourceRows(c,result){
   const model=new Map(result.lines.map(x=>[x.index,x]));
@@ -275,9 +282,10 @@ function foldWeek(area,card,openDays){
   }
 }
 
-export function startWorkbench(bi){
+export async function startWorkbench(bi){
   const openDays=[];
   const store=localTimeStore();
+  try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
   const loaded=loadedState(store,bi?'biweekly':'weekly');
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
   let loadedSnapshot=state.rev?structuredClone(state):null;
@@ -627,9 +635,11 @@ export function startWorkbench(bi){
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
     }catch(e){exportMsg('Editable copy did not download: '+e.message);}
   });
-  window.addEventListener('storage',event=>{
-    if((event.key!==null&&event.key!==STORAGE_KEY)||busy)return;
+  window.addEventListener('storage',async event=>{
+    if(!archiveEvent(event)||busy)return;
     try{
+      await store.refresh();
+      if(busy)return;
       const current=store.read().find(r=>r.id===state.id)??null;
       if(JSON.stringify(current)!==JSON.stringify(loadedSnapshot))status('This card changed in another tab. A new save will not overwrite it; use a download or reopen the saved card.');
     }catch(error){status(error.message);}
@@ -705,9 +715,11 @@ export function startWorkbench(bi){
 
   }
 }
-export function startSaved(){
+export async function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
+  try{await store.refresh();}catch{/* Render the unavailable archive without allowing destructive actions. */}
   const notify=msg=>message.textContent=msg;
+  const migrateButton=id('migrate-storage'), storageLabel=id('storage-label');
   const openCycleCopy=cycleCopy(store,notify);
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
   let chosen=null,task=null;
@@ -725,8 +737,11 @@ export function startSaved(){
     try{
       const data=store.read().slice().sort((a,b)=>b.start.localeCompare(a.start)||b.updated.localeCompare(a.updated));
       clearButton.disabled=!data.length;
+      const migrated=store.isMigrated();
+      migrateButton.hidden=migrated;
+      storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
       list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+(c.employee?' · '+c.employee:''))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
-    }catch(e){clearButton.disabled=true;list.textContent='Could not read your browser’s data. '+e.message;}
+    }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message;}
   }
   list.addEventListener('click',event=>{
     const remove=event.target.closest('[data-delete]')?.dataset.delete, copy=event.target.closest('[data-copy]')?.dataset.copy;
@@ -736,6 +751,15 @@ export function startSaved(){
       if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card);notify('Card removed from this browser.');});
       else openCycleCopy(card,saved=>{location.href=url(saved);});
     }catch(e){notify(e.message);}
+  });
+  migrateButton.addEventListener('click',()=>{
+    try{
+      const review=store.previewMigration();
+      dialog('Upgrade local storage?', 'Move '+review.count+' saved card(s) to IndexedDB on this device. Download a private JSON backup before upgrading. The original data is kept until the new archive is verified. Older open tabs may need to be refreshed.',async()=>{
+        const count=await store.migrate(review);
+        notify('Storage upgraded: '+count+' saved card(s) verified. Your data remains on this device.');
+      },'Upgrade storage');
+    }catch(error){notify(error.message);}
   });
   clearButton.addEventListener('click',()=>{
     try{
@@ -747,7 +771,7 @@ export function startSaved(){
       },'Delete all '+review.count+' cards');
     }catch(e){notify(e.message);}
   });
-  id('backup').addEventListener('click',()=>{try{saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
+  id('backup').addEventListener('click',async()=>{try{await store.refresh();saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
   const restoreButton=id('restore-button'), restoreFile=id('restore-file');
   restoreFile.addEventListener('change',()=>{
     chosen=restoreFile.files?.[0]||null;restoreButton.disabled=!chosen;
@@ -759,6 +783,7 @@ export function startSaved(){
     try{
       if(file.size>2*1024*1024)throw new Error('The JSON backup exceeds 2 MiB. Existing cards were not changed.');
       const incoming=await file.text();
+      await store.refresh();
       if(file!==chosen)return;
       const review=store.previewRestore(incoming);
       const details='New cards to add: '+review.added+'. Already present: '+review.duplicates+
@@ -771,5 +796,7 @@ export function startSaved(){
     }catch(e){if(file===chosen)notify(e.message);}
     finally{if(file===chosen)restoreButton.disabled=false;}
   });
-  window.addEventListener('storage',event=>{if(event.key===null||event.key===STORAGE_KEY)render();});render();
+  async function refreshArchive(){try{await store.refresh();}catch{}render();}
+  window.addEventListener('storage',event=>{if(archiveEvent(event))void refreshArchive();});
+  window.addEventListener('focus',refreshArchive);render();
 }
