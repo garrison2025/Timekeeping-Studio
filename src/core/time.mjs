@@ -325,9 +325,19 @@ export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,complete
   return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall',targetMet,remainingPaid,remainingMeal};
 }
 
+// Date-only preview boundaries start at the first real minute on or after
+// local midnight. A clock explicitly entered as an anchor is still strict.
+function previewCalendarBoundary(day,zone){
+  const midnight=day*DAY;
+  for(let minute=0;minute<=DAY;minute++){
+    const epochs=instantCandidates(midnight+minute,zone);
+    if(epochs.length)return epochs[0];
+  }
+  fail('Could not resolve a local start for this viewing date.');
+}
 // Preview-only display bounds; the calculator retains its recorded-period bounds.
 export function previewDayWindow(firstDay,lastDay,zone){
-  const from=boundaryTime(firstDay*DAY,'elapsed',zone),to=boundaryTime((lastDay+1)*DAY,'elapsed',zone);
+  const from=previewCalendarBoundary(firstDay,zone),to=previewCalendarBoundary(lastDay+1,zone);
   if(to<=from)fail('Viewing days do not form a valid elapsed range in this time zone.');
   return {from,to};
 }
