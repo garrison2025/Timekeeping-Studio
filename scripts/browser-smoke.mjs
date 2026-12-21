@@ -202,6 +202,32 @@ try{
  assert.match(biAfter[1][0][0],/2027-01-11/);
  assert.match(await move.text('#totals'),/14:00/);
  await cdp('Target.disposeBrowserContext',{browserContextId:moveContext});
+ const {browserContextId:boundsMoveContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const bound=await tab(boundsMoveContext);
+  for(const [start,rowDate,next,direction] of [['2099-12-10','2099-12-31','2099-12-18','next'],['1900-01-09','1900-01-01','1900-01-01','prev']]){
+   await bound.go('/terms/','main h1');
+   const card={id:'ci-period-bounds',rev:1,updated:'2026-12-21T00:00:00.000Z',mode:'weekly',start,
+    weekAt:'00:00',timeMode:'wall',zone:'UTC',interval:1,rows:[{date:rowDate,in:'09:00',out:'17:00'}]};
+   const raw=JSON.stringify({format:'Timekeeping Studio',version:1,records:[card]});
+   await bound.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(raw)+');return true})()');
+   await bound.go('/?id='+card.id,'#period-start');
+   await bound.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','boundary draft loaded');
+   await bound.js('(()=>{window.movePrompts=0;window.confirm=()=>{window.movePrompts++;return true};return true})()');
+   const snapshot=()=>bound.js('(()=>{const id=s=>document.getElementById(s);return [id("period-start").value,id("period-label").textContent,id("shift-0").querySelector("[data-key=in]").value,id("shift-0").querySelector("[data-key=in]").ariaLabel,id("save-state").textContent,localStorage.getItem("timekeeping-studio:v1")];})()');
+   const before=await snapshot();
+   assert.equal(before[0],start);assert.equal(before[2],'09:00');assert.ok(before[3].includes(rowDate));
+   await bound.fill('#period-start',next);
+   assert.match(await bound.text('#export-msg'),/outside 1900–2099/);
+   assert.deepEqual(await snapshot(),before);
+   await bound.click('#'+direction+'-period');
+   assert.match(await bound.text('#export-msg'),/not moved/);
+   assert.deepEqual(await snapshot(),before);
+   assert.equal(await bound.js('window.movePrompts'),0);
+  }
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:boundsMoveContext});
+ }
  const {browserContextId:removeContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const removal=await tab(removeContext);await removal.go('/','#shift-0 input');
  await removal.click('#advanced-shifts > summary');
