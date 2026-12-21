@@ -48,6 +48,22 @@ function parseEnvelope(text) {
   return good;
 }
 const payload = list => JSON.stringify({format:SIGNATURE,version:1,records:list});
+const fitsBackup=text=>new TextEncoder().encode(text).length<=BACKUP_LIMIT;
+function portablePayload(list){
+  const normal=payload(list);
+  if(fitsBackup(normal))return normal;
+  // Older/sparse v1 archives can grow past the restore limit after defaults
+  // are expanded. Omit only exact defaults that safeCard restores on read.
+  const omit=(obj,predicate)=>Object.fromEntries(Object.entries(obj).filter(([key,value])=>!predicate(key,value)));
+  const compact=payload(list.map(card=>({
+    ...omit(card,(key,value)=>(keys.includes(key)&&value==='')||
+      (['hideRate','showProject','federalOvertime'].includes(key)&&value===false)),
+    rows:card.rows.map(row=>omit(row,(key,value)=>(rowKeys.includes(key)&&key!=='date'&&value==='')||
+      (key==='kind'&&value==='work')||(key==='overnight'&&value===false)))
+  })));
+  if(!fitsBackup(compact))throw new Error('Local data exceeds the 2 MiB backup limit. The earlier saved data is unchanged.');
+  return compact;
+}
 export function editableBackupCopy(card,newId,updated){
   if(newId===card.id)throw new Error('Choose a separate identifier for this editable copy.');
   // This file represents an independent draft, not a new revision of the original.
@@ -57,8 +73,7 @@ export function editableBackupCopy(card,newId,updated){
 }
 const atomicSave=(s,list)=>{
   if(list.length>300)throw new Error('300 timesheet limit. Back up and remove older cards before adding more.');
-  const text=payload(list);
-  if(new TextEncoder().encode(text).length>BACKUP_LIMIT)throw new Error('Local data exceeds the 2 MiB backup limit. Back up the old cards before freeing space.');
+  const text=portablePayload(list);
   try{s.setItem(STORAGE_KEY,text);}catch{throw new Error('Browser storage is full or unavailable. The earlier saved data is unchanged; download a readable copy or try again.');}
 };
 
@@ -99,7 +114,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     atomicSave(storage,[...r.filter(x=>x.id!==candidate.id),candidate]);
     return candidate;
   });
-  return {read,backup:()=>payload(read()),
+  return {read,backup:()=>portablePayload(read()),
     async save(card,expectedRevision){return writeCard(card,expectedRevision);},
     async saveEditor(card,loadedCard){
       const loaded=loadedCard==null?null:safeCard(loadedCard);
