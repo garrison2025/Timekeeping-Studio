@@ -142,7 +142,7 @@ function startPto(){
     }
     const openingDate=form.elements.balanceDate.value;
     const sameDay=openingDate!==''&&form.elements.projectDate.value===openingDate;
-    const open=['weekly','biweekly'].includes(mode)&&!sameDay;
+    const open=['weekly','biweekly'].includes(mode)&&(!sameDay||form.elements.openingBasis.value==='plan-year-opening');
     id('next-pay').hidden=!open;
     form.elements.nextPayDate.disabled=!open;
     form.elements.nextPayDate.required=open;
@@ -154,6 +154,21 @@ function startPto(){
   }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
   const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
+  function syncOpeningBasis(){
+    const plan=form.elements.openingBasis.value==='plan-year-opening';
+    id('pto-opening-date-label').textContent=plan?'Plan-year opening date':'Current balance date (end of day)';
+    id('pto-opening-label').textContent=plan?'Plan-year opening balance (hours)':'Current balance (hours)';
+    id('pto-opening-basis-hint').textContent=plan?
+      'Use the first day of the selected plan year and its balance before that day’s carryover, credit and leave. Those events are included in this projection.':
+      'Credits and use on the current balance date are already included. Later dates are projected.';
+    id('pto-use-date-start').textContent=plan?
+      'Enter the opening balance before that date’s events. For a use date on or after the opening date,':
+      'Enter the opening balance at the end of its date, including that day’s credits and PTO use. For one later use date,';
+    id('pto-next-pay-label').textContent=plan?'First pay date on or after plan-year opening':'Next pay date after balance date';
+    freq();
+  }
+  form.elements.openingBasis.addEventListener('change',()=>{clearProjection();syncOpeningBasis();});
+  syncOpeningBasis();
   function checkOpening(force=false){
     opening.min=policy.value==='warn'?'-99999.99':'0';
     let message='';
@@ -201,9 +216,9 @@ function startPto(){
   let untouched=inputState();
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
-    const example={waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:''};
+    const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:''};
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
-    freq();untouched=inputState();calc();
+    syncOpeningBasis();untouched=inputState();calc();
   });
 }
 const page=document.body.dataset.app;

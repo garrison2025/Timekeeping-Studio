@@ -337,6 +337,58 @@ t('hourly PTO accepts a same-day end-of-day balance without inventing worked hou
  assert.deepEqual([actual.hundredths,actual.accrued,actual.credits],[1290,40,1]);
 });
 
+const planOpeningPto={openingBasis:'plan-year-opening',hireDate:'2027-01-01',balanceDate:'2027-01-01',
+ projectDate:'2027-01-01',annual:'80',balance:'0',used:'8',usedDate:'2027-01-01',
+ frequency:'annual',negative:'block',waitDays:'0',resetMonth:'1',dayHours:'8',carry:'40',max:'80'};
+t('plan-year opening processes a new hire’s annual grant and same-day use once',()=>{
+ const x=ptoProjection(planOpeningPto);
+ assert.deepEqual([x.hundredths,x.accrued,x.credits,x.undatedUsed],[7200,8000,1,0]);
+ assert.deepEqual(x.datedUse,{date:'2027-01-01',used:800,before:8000,after:7200,belowZero:false});
+ assert.deepEqual(x.ledger,[{date:'2027-01-01',event:'Carryover + Annual grant',opening:0,expired:0,
+  added:8000,skipped:0,used:800,closing:7200}]);
+ assert.deepEqual(x.calendarYears,[{year:2027,scheduled:8000,credited:8000,carryLost:0}]);
+ const undated=ptoProjection({...planOpeningPto,usedDate:''});
+ assert.deepEqual(undated.ledger,x.ledger);
+ assert.equal(undated.undatedUsed,800);
+ const extending=ptoProjection({...planOpeningPto,projectDate:'2027-01-02'});
+ assert.deepEqual(extending.ledger,x.ledger);
+ const nextYear=ptoProjection({...planOpeningPto,projectDate:'2028-01-01'});
+ assert.deepEqual(nextYear.calendarYears.map(y=>y.year),[2027,2028]);
+ assert.deepEqual(nextYear.ledger.map(y=>y.date),['2027-01-01','2028-01-01']);
+ assert.equal(nextYear.hundredths,8000);
+ const {openingBasis,...snapshot}=planOpeningPto;
+ assert.throws(()=>ptoProjection(snapshot),/opening balance is for the end/);
+ assert.throws(()=>ptoProjection({...snapshot,openingBasis:'snapshot'}),/opening balance is for the end/);
+ assert.equal(ptoProjection({...snapshot,used:'0',usedDate:''}).credits,0);
+});
+t('non-January plan-year opening orders carryover, grant, cap, then leave',()=>{
+ const x={...planOpeningPto,balanceDate:'2027-04-01',usedDate:'2027-04-01',projectDate:'2027-04-01',
+  resetMonth:'4',balance:'78',annual:'96'};
+ const y=ptoProjection(x);
+ assert.deepEqual([y.carryLost,y.accrued,y.capLost,y.hundredths],[3800,4000,5600,7200]);
+ assert.deepEqual(y.ledger.map(r=>[r.date,r.opening,r.expired,r.added,r.skipped,r.used,r.closing]),
+  [['2027-04-01',7800,3800,4000,5600,800,7200]]);
+ assert.throws(()=>ptoProjection({...x,hireDate:'2027-04-02'}),/before hire/);
+ assert.throws(()=>ptoProjection({...x,usedDate:'2027-03-31'}),/before the opening balance/);
+ assert.throws(()=>ptoProjection({...x,balanceDate:'2027-03-31'}),/first day of the selected plan year/);
+ assert.throws(()=>ptoProjection({...x,openingBasis:'unknown'}),/Choose whether/);
+ const waiting=ptoProjection({...planOpeningPto,waitDays:'1',used:'0',usedDate:''});
+ assert.equal(waiting.accrued,0);
+ assert.match(waiting.ledger[0].event,/Waiting period/);
+});
+t('plan-year hourly and payroll schedules can include, but never assume, day-one credit',()=>{
+ const hourly={...planOpeningPto,used:'0.05',frequency:'hourly',hourlyRate:'4.00',workLog:'2027-01-01 8'};
+ const h=ptoProjection(hourly);
+ assert.deepEqual([h.hundredths,h.accrued,h.credits],[27,32,1]);
+ assert.throws(()=>ptoProjection({...hourly,workLog:''}),/Use one date and actual hours per line/);
+ assert.throws(()=>ptoProjection({...hourly,workLog:'2026-12-31 8'}),/on or after the plan-year opening/);
+ assert.throws(()=>ptoProjection({...hourly,workLog:'2027-01-01 8\n2027-01-01 0'}),/unique work date/);
+ const week={...planOpeningPto,used:'0',usedDate:'',annual:'416',frequency:'weekly',nextPayDate:'2027-01-01'};
+ assert.deepEqual([ptoProjection(week).accrued,ptoProjection({...week,nextPayDate:'2027-01-07'}).accrued],[800,0]);
+ for(const nextPayDate of ['2026-12-31','2027-01-08'])assert.throws(()=>ptoProjection({...week,nextPayDate}),/first pay date on or after/);
+ assert.equal(ptoProjection({...week,openingBasis:'snapshot'}).accrued,0);
+});
+
 t('extra biweekly payday requires a choice even when the balance is from December',()=>{
  const x={...policy,frequency:'biweekly',balanceDate:'2026-12-25',projectDate:'2026-12-31',nextPayDate:'2026-12-31',usedDate:'',used:0,balance:0,annual:104,resetMonth:1};
  assert.throws(()=>ptoProjection(x),/extra pay date/);

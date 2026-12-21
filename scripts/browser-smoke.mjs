@@ -1485,6 +1485,30 @@ try{
  await pto.fill('[name=workLog]','2026-12-20 24.01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/0–24 hours worked/);
 
+ assert.equal(await pto.js('document.querySelector("[name=openingBasis]").value'),'snapshot');
+ for(const [key,value] of Object.entries({frequency:'annual',hireDate:'2027-01-01',balanceDate:'2027-01-01',
+   projectDate:'2027-01-01',balance:'0',annual:'80',used:'8',usedDate:'2027-01-01',max:'80',carry:'40',negative:'block'}))
+  await pto.fill('[name='+key+']',value);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ await pto.fill('[name=openingBasis]','plan-year-opening');
+ assert.equal(await pto.text('#pto-opening-date-label'),'Plan-year opening date');
+ assert.match(await pto.text('#pto-use-guide'),/on or after the opening date/);
+ assert.equal(await pto.text('#pto-result'),'','changing basis clears the old projection');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 80\.00 h in 1 credit event/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>[...r.children].map(c=>c.textContent))'),[
+  ['2027-01-01','Carryover + Annual grant','0.00','0.00','80.00','0.00','8.00','72.00'],
+ ]);
+ await pto.fill('[name=frequency]','weekly');
+ assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required'),true);
+ await pto.fill('[name=openingBasis]','snapshot');
+ assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
+ assert.equal(await pto.text('#ledger'),'');
+ assert.match(await pto.text('#pto-opening-date-label'),/end of day/);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ console.log('PTO plan-year opening: native controls, one +80/-8 opening-day row, next payday state and unchanged default guard.');
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
  for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
