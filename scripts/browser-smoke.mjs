@@ -1154,7 +1154,39 @@ try{
  await ot.fill(minutesFirst,'15');
  assert.match(await ot.text('#ot-result'),/\$165\.00.*6:15/);
  assert.equal(await ot.js(otButtonsOff),false);
+ // An unfinished input must survive structural actions until corrected or explicitly discarded.
+ await ot.click(minutesFirst);
+ await ot.cmd('Input.insertText',{text:'e'});
+ const otRowCount=await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length');
+ const minutesStillUnfinished=()=>ot.js('document.querySelector('+JSON.stringify(minutesFirst)+').validity.badInput');
+ assert.equal(await minutesStillUnfinished(),true);
+ await ot.click('#ot-add');
+ assert.match(await ot.text('#ot-export-message'),/Finish entering the highlighted number/);
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),otRowCount);
+ assert.equal(await minutesStillUnfinished(),true);
+ await ot.click('#ot-rows [data-remove="1"]');
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),otRowCount);
+ assert.equal(await minutesStillUnfinished(),true);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(minutesFirst,'15');
+ assert.match(await ot.text('#ot-result'),/\$165\.00.*6:15/);
+ assert.equal(await ot.js(otButtonsOff),false);
  await ot.fill(minutesFirst,'');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ // A malformed-only extra row still requires explicit confirmation to discard.
+ await ot.click('#ot-add');
+ await ot.click('#ot-rows [data-i="3"][data-k=minutes]');
+ await ot.cmd('Input.insertText',{text:'e'});
+ assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
+ await ot.js('(()=>{const native=window.confirm;window.otDiscardCheck={count:0,allow:false,restore:()=>window.confirm=native};window.confirm=()=>{window.otDiscardCheck.count++;return window.otDiscardCheck.allow;};return true;})()');
+ await ot.click('#ot-rows [data-remove="3"]');
+ assert.equal(await ot.js('window.otDiscardCheck.count'),1);
+ assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
+ await ot.js('(window.otDiscardCheck.allow=true)');
+ await ot.click('#ot-rows [data-remove="3"]');
+ assert.equal(await ot.js('window.otDiscardCheck.count'),2);
+ await ot.js('window.otDiscardCheck.restore();delete window.otDiscardCheck');
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),3);
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  const otPdf=async(tag,paperWidth=8.5,paperHeight=11)=>{
   const data=await ot.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
