@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -28,7 +28,7 @@ export function safeCard(data) {
   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(updated)||!Number.isFinite(Date.parse(updated)))throw new Error('The backup contains an invalid save date.');
   const mode=data.timeMode;
   const zone=boundText(data.zone,80);
-  if(!['wall','elapsed'].includes(mode)||!/^[A-Za-z_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone))throw new Error('Invalid clock mode or time zone.');
+  if(!['wall','elapsed'].includes(mode)||!isNamedTimeZoneId(zone))throw new Error('Invalid clock mode or time zone.');
   try{new Intl.DateTimeFormat('en',{timeZone:zone});}catch{throw new Error('Unknown time zone.');}
   const packing=Object.fromEntries(keys.map(k=>[k,boundText(data[k],k==='notes'?8000:150)]));
   const interval=+data.interval;
