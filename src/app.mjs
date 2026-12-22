@@ -49,22 +49,24 @@ function startOvertime(){
     }).join('');
     calc();
   }
-  const unfinishedRows=()=>new Set(Array.from(container.querySelectorAll('input[type=number]'))
-    .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+  const unfinishedFields=()=>Array.from(container.querySelectorAll('input:is([type=number],[type=date])'))
+    .filter(field=>field.validity.badInput);
+  const unfinishedRows=()=>new Set(unfinishedFields().map(field=>Number(field.dataset.i)));
   function blockUnfinished(ignoredIndex){
     if(![...unfinishedRows()].some(index=>index!==ignoredIndex))return false;
-    notice.textContent='Finish entering the highlighted number before adding or removing another pay line.';
+    const hasDate=unfinishedFields().some(field=>field.type==='date'&&Number(field.dataset.i)!==ignoredIndex);
+    notice.textContent='Finish entering the highlighted '+(hasDate?'date or number':'number')+' before adding or removing another pay line.';
     return true;
   }
   function calc(){
     work=overtimeWorksheet(rows);
-    // Chromium-compatible number inputs expose unfinished text (for example
-    // just "e") as an empty value. That is not a deliberate blank or zero.
-    const unfinished=unfinishedRows();
+    // Native numeric and date inputs can expose unfinished segment text
+    // as an empty value. That is not a deliberate blank or zero.
+    const draftFields=unfinishedFields(),unfinished=new Set(draftFields.map(field=>Number(field.dataset.i)));
     if(unfinished.size)work={...work,valid:false,minutes:null,cents:null,
       lines:work.lines.filter(line=>!unfinished.has(line.index)),
       errors:[...work.errors.filter(error=>!unfinished.has(error.index)),
-        ...Array.from(unfinished,index=>({index,message:'Finish entering a valid number of hours or minutes.'}))]};
+        ...Array.from(unfinished,index=>({index,message:draftFields.some(field=>Number(field.dataset.i)===index&&field.type==='date')?'Finish entering a valid date.':'Finish entering a valid number of hours or minutes.'}))]};
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
     excel.disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
@@ -102,7 +104,7 @@ function startOvertime(){
   container.addEventListener('input',event=>{
     const el=event.target;
     if(!el.dataset.k)return;
-    if(el.type!=='number'||!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
+    if(!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
     calc();
   });
   container.addEventListener('click',event=>{
