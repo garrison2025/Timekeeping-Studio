@@ -31,6 +31,28 @@ const anchorDate=s=>s==='daily'?today():monday();
 function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
 }
+const presetFields=['in','out','meal','mealStart'];
+const shiftDetailFields=[...presetFields,'paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
+const untouchedWorkShift=row=>row?.kind==='work'&&row.overnight!==true&&shiftDetailFields.every(key=>row[key]==null||row[key]==='');
+const SHIFT_PRESETS=Object.freeze({
+  day:{in:'07:00',out:'15:00',meal:'30',mealStart:''},
+  office:{in:'09:00',out:'17:00',meal:'30',mealStart:''},
+  night:{in:'22:00',out:'06:30',meal:'0',mealStart:''}
+});
+// Validate a proposed row using the real card policy and all existing shifts.
+// Never modify the input card, even if the proposed row is refused.
+export function prepareShiftPreset(card,index,values){
+  if(!Number.isInteger(index)||!untouchedWorkShift(card.rows[index]))throw new RangeError('Select a completely untouched worked-shift row.');
+  const proposed={...card.rows[index]};
+  for(const key of presetFields)proposed[key]=String(values?.[key]??'');
+  if(!proposed.in||!proposed.out||proposed.meal==='')throw new RangeError('Enter both clock times and the unpaid meal minutes (0 if none).');
+  const rows=card.rows.map((row,i)=>i===index?proposed:row);
+  const result=calculateStoredTimecard({...card,rows});
+  const conflict=result.errors.find(error=>error.index===index);
+  if(conflict)throw new RangeError(proposed.date+': '+conflict.message);
+  if(!result.lines.some(line=>line.index===index))throw new RangeError('The proposed shift is not complete.');
+  return proposed;
+}
 const busyFields=['company','employee','department','signature','notes'];
 const typeNames={daily:'Daily',weekly:'Weekly',biweekly:'Biweekly'};
 const totalsFor=(n)=>hhmm(n)+' · '+decimalHours(n)+' h';
@@ -466,7 +488,36 @@ export async function startWorkbench(bi){
     if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
+  const presetTarget=id('preset-shift'),presetKind=id('preset-kind'),presetApply=id('preset-apply');
+  const presetStatus=s=>id('preset-status').textContent=s;
+  function syncPresetTargets(){
+    const previous=presetTarget.value;
+    const options=state.rows.map((row,index)=>({row,index})).filter(({row})=>untouchedWorkShift(row));
+    presetTarget.replaceChildren();
+    if(!options.length){const opt=new Option('No untouched shifts available','');opt.disabled=true;presetTarget.add(opt);presetTarget.disabled=presetApply.disabled=true;return;}
+    options.forEach(({row,index})=>presetTarget.add(new Option(row.date+' · Shift '+(index+1),String(index))));
+    presetTarget.disabled=presetApply.disabled=false;
+    if(options.some(({index})=>String(index)===previous))presetTarget.value=previous;
+  }
+  presetKind.addEventListener('change',()=>{
+    const preset=SHIFT_PRESETS[presetKind.value];
+    if(preset)for(const key of presetFields)id('preset-'+key).value=preset[key];
+    presetStatus('');
+  });
+  for(const key of presetFields)id('preset-'+key).addEventListener('input',()=>{presetKind.value='custom';presetStatus('');});
+  presetApply.addEventListener('click',()=>{
+    if(blockUnfinishedRepaint()){presetStatus(finishInputMessage());return;}
+    for(const key of presetFields){const field=id('preset-'+key);if(!field.reportValidity())return;}
+    if(presetTarget.value==='')return;
+    const index=Number(presetTarget.value);
+    try{
+      const proposed=prepareShiftPreset(state,index,Object.fromEntries(presetFields.map(key=>[key,id('preset-'+key).value])));
+      state.rows[index]=proposed;update(true);
+      presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
+    }catch(error){presetStatus('No entries were changed. '+error.message);}
+  });
   function calculate(){
+    syncPresetTargets();
     // An older clipboard rejection must never reinsert a paid report after edits.
     shareGeneration++;
     id('print-report').replaceChildren();
