@@ -306,6 +306,26 @@ try{
   await num.until('document.querySelector("#save-state").textContent.includes("revision 2")','corrected 15-minute meal saved');
   assert.match(await num.text('#totals'),/7:45/);
   assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].meal'),'15');
+  // Native time controls can also become partially empty while editing one
+  // segment. Do not allow the empty exposed value to overwrite a saved punch.
+  const savedPunch=await num.js('localStorage.getItem("timekeeping-studio:v1")');
+  const punch='#shift-0 [data-key=out]';
+  assert.equal(await num.js('(()=>{const e=document.querySelector('+JSON.stringify(punch)+');e.focus();return document.activeElement===e})()'),true);
+  const del={key:'Delete',code:'Delete',windowsVirtualKeyCode:46,nativeVirtualKeyCode:46};
+  await num.cmd('Input.dispatchKeyEvent',{type:'keyDown',...del});
+  await num.cmd('Input.dispatchKeyEvent',{type:'keyUp',...del});
+  assert.equal(await num.js('document.querySelector('+JSON.stringify(punch)+').validity.badInput'),true,'partially cleared native punch');
+  await num.click('#save');
+  assert.match(await num.text('#save-state'),/Finish entering the highlighted number or time/);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary","mail"].every(k=>document.getElementById(k).disabled)'),true);
+  await num.click('#add-shift');
+  assert.equal(await num.js('document.querySelectorAll("#shifts [id^=shift-]").length'),rowCount);
+  assert.equal(await num.js('document.querySelector('+JSON.stringify(punch)+').validity.badInput'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),savedPunch);
+  await num.fill(punch,'18:00');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 3")','corrected clock punch saved');
+  assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].out'),'18:00');
+  assert.match(await num.text('#totals'),/8:45/);
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:numericDraftContext});
  }
