@@ -172,7 +172,7 @@ function startPto(){
       'Credits and use on the current balance date are already included. Later dates are projected.';
     id('pto-use-date-start').textContent=plan?
       'Enter the opening balance before that date’s events. For a use date on or after the opening date,':
-      'Enter the opening balance at the end of its date, including that day’s credits and PTO use. For one later use date,';
+      'Enter the opening balance at the end of its date, including that day’s credits and PTO use. For later use dates,';
     freq();
   }
   form.elements.openingBasis.addEventListener('change',()=>{clearProjection();syncOpeningBasis();});

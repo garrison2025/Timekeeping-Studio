@@ -125,10 +125,12 @@ export function ptoProjection(input) {
       if(!line.trim())continue;
       const match=/^(\d{4}-\d{2}-\d{2})[ \t]+(\d{1,5}(?:\.\d{1,2})?)$/.exec(line.trim());
       if(!match)throw new RangeError('PTO use line '+(index+1)+': enter a date and positive hours (YYYY-MM-DD 4.50).');
-      const day=dayNumber(match[1]),amount=asHundred(match[2],'PTO use hours');
+      let day;
+      try{day=dayNumber(match[1]);}catch(error){throw new RangeError('PTO use line '+(index+1)+': '+error.message);}
+      const amount=asHundred(match[2],'PTO use line '+(index+1)+' hours');
       if(day<firstIncluded||day>project)throw new RangeError('PTO use line '+(index+1)+': date must be inside the projection, excluding an end-of-day opening date.');
       if(!amount)throw new RangeError('PTO use line '+(index+1)+': enter positive hours.');
-      if(leaveByDay.has(day))throw new RangeError('Combine PTO use on the same date into one entry.');
+      if(leaveByDay.has(day))throw new RangeError('PTO use line '+(index+1)+': Combine PTO use on the same date into one entry.');
       if(leaveByDay.size===100)throw new RangeError('Use at most 100 dated PTO use entries.');
       leaveByDay.set(day,amount);
     }
@@ -214,6 +216,7 @@ export function ptoProjection(input) {
     // then any PTO used on that date.
     const debit=leaveByDay.get(day)??(day===(useDay??project)?used:0);
     if(debit){
+      event+=(event?' + ':'')+'Leave';
       const before=bal;
       bal-=debit*scale;
       if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance on '+iso+'.');
@@ -225,7 +228,7 @@ export function ptoProjection(input) {
       // Show the deltas between rounded stages, so the visible ledger adds up.
       // Accrual and cap calculations above keep full precision.
       const before=round(opening), afterExpiry=round(opening-expired), closing=round(bal);
-      ledger.push({date:iso,event:event||'Leave',opening:before,expired:before-afterExpiry,
+      ledger.push({date:iso,event,opening:before,expired:before-afterExpiry,
         added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing,
         ...(scheduledSlot!==undefined&&scheduledSlot!==day?{scheduledPayDate:isoDay(scheduledSlot)}:{})});
     }

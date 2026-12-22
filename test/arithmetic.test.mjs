@@ -283,7 +283,7 @@ t('a card refuses shifts dated outside its period but real overnight can spill t
 const policy={hireDate:'2025-01-01',balanceDate:'2026-03-31',projectDate:'2026-04-02',balance:'78',annual:'48',max:'80',carry:'40',used:'8',usedDate:'2026-04-01',frequency:'annual',resetMonth:'4'};
 t('custom year applies carry, grant, ceiling and use in order',()=>{
  const p=ptoProjection(policy);
- assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
+ assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant + Leave',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
  assert.equal(p.days,9);
 });
 t('PTO can resume an allowed negative opening without replaying older use or losing carryover expiry',()=>{
@@ -344,7 +344,7 @@ t('plan-year opening processes a new hire’s annual grant and same-day use once
  const x=ptoProjection(planOpeningPto);
  assert.deepEqual([x.hundredths,x.accrued,x.credits,x.undatedUsed],[7200,8000,1,0]);
  assert.deepEqual(x.datedUse,{date:'2027-01-01',used:800,before:8000,after:7200,belowZero:false});
- assert.deepEqual(x.ledger,[{date:'2027-01-01',event:'Carryover + Annual grant',opening:0,expired:0,
+ assert.deepEqual(x.ledger,[{date:'2027-01-01',event:'Carryover + Annual grant + Leave',opening:0,expired:0,
   added:8000,skipped:0,used:800,closing:7200}]);
  assert.deepEqual(x.calendarYears,[{year:2027,scheduled:8000,credited:8000,carryLost:0}]);
  const undated=ptoProjection({...planOpeningPto,usedDate:''});
@@ -534,15 +534,16 @@ t('multiple dated PTO uses free cap space, sort by date and debit after same-day
   {date:'2026-12-15',used:800,before:7800,after:7000,belowZero:false},
   {date:'2026-12-31',used:200,before:7800,after:7600,belowZero:false}
  ]);
- assert.deepEqual(result.ledger.map(r=>[r.date,r.added,r.used,r.closing]),[
-  ['2026-12-15',0,800,7000],['2026-12-31',800,200,7600]
+ assert.deepEqual(result.ledger.map(r=>[r.date,r.event,r.added,r.used,r.closing]),[
+  ['2026-12-15','Leave',0,800,7000],['2026-12-31','Pay date + Leave',800,200,7600]
  ]);
  assert.deepEqual(ptoProjection({...in0,leaveLog:'  '}),ptoProjection({...datedPtoBase,used:0}));
 });
 t('multiple dated PTO uses reject ambiguity, duplicates and dates outside the projection',()=>{
  const run=(leaveLog,other={})=>ptoProjection({...datedPtoBase,used:0,leaveLog,...other});
  assert.throws(()=>run('2026-12-15 4',{used:2}),/not both/);
- assert.throws(()=>run('2026-12-15 4\n2026-12-15 2'),/same date/);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-15 2'),/line 2:.*same date/);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-32 2'),/line 2:.*valid calendar date/);
  for(const log of ['2026-12-01 4','2027-01-01 4'])assert.throws(()=>run(log),/inside the projection/);
  for(const log of ['2026-12-15 0','2026-12-15 -1','2026-12-15 1.234'])assert.throws(()=>run(log),/positive hours/);
  const recovered=run('2026-12-15 4\n2026-12-31 2',{balance:2});

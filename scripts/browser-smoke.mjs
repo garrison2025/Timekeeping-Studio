@@ -1429,15 +1429,17 @@ try{
  await pto.fill('[name=used]','0');
  await pto.fill('[name=leaveLog]','2026-12-31 2\n2026-12-15 8');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 76\.00 h.*10\.00 h used across 2 dated entries/);
- assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[6].textContent,row.children[7].textContent])'),[
-  ['2026-12-15','8.00','70.00'],['2026-12-31','2.00','76.00']
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[1].textContent,row.children[6].textContent,row.children[7].textContent])'),[
+  ['2026-12-15','Leave','8.00','70.00'],['2026-12-31','Pay date + Leave','2.00','76.00']
  ]);
  await pto.fill('[name=balance]','2');
  assert.equal(await pto.text('#pto-result'),'');
  await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Balance falls below zero on 2026-12-15/);
  await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-15 2');await ptoSubmit();
- assert.match(await pto.text('#pto-result'),/Combine PTO use on the same date/);
+ assert.match(await pto.text('#pto-result'),/line 2:.*Combine PTO use on the same date/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-32 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*valid calendar date/);
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),0);
  await pto.fill('[name=leaveLog]','');
  await pto.fill('[name=balance]','78');
