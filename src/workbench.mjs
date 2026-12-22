@@ -378,9 +378,9 @@ export async function startWorkbench(bi){
   editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
 
   const previewSource=()=>{
-    // The model deliberately retains the last valid numeric value while native
+    // The model deliberately retains the last valid numeric or clock value while native
     // input is unfinished. Do not expose that stale value as a current preview.
-    if(unfinishedNumbers().length)throw new RangeError('Finish entering the highlighted number before previewing workweeks.');
+    if(unfinishedInputs().length)throw new RangeError('Finish entering the highlighted '+unfinishedInputLabel()+' before previewing workweeks.');
     return state;
   };
   const weekPanel=bi?id('independent-week-preview'):null;
@@ -412,13 +412,14 @@ export async function startWorkbench(bi){
       }
     });
   }
-  const unfinishedNumbers=()=>Array.from(editor.querySelectorAll('input[type=number][data-row]')).filter(field=>field.validity.badInput);
-  const finishNumberMessage='Finish entering the highlighted number before saving or exporting.';
-  // Rebuilding the row DOM destroys native unfinished number text. Reject structural
+  const unfinishedInputs=()=>Array.from(editor.querySelectorAll('input:is([type=number],[type=time])[data-row]')).filter(field=>field.validity.badInput);
+  const unfinishedInputLabel=()=>unfinishedInputs().some(field=>field.type==='time')?'number or time':'number';
+  const finishInputMessage=()=> 'Finish entering the highlighted '+unfinishedInputLabel()+' before saving or exporting.';
+  // Rebuilding the row DOM destroys native unfinished number or time text. Reject structural
   // changes before touching the model; the user can finish or clear the input first.
   function blockUnfinishedRepaint(){
-    if(!unfinishedNumbers().length)return false;
-    exportMsg(finishNumberMessage);status(finishNumberMessage);return true;
+    if(!unfinishedInputs().length)return false;
+    exportMsg(finishInputMessage());status(finishInputMessage());return true;
   }
   let leaveGuard=false,saveFailed=false,conflict=false;
   function beforeUnsavedLeave(event){
@@ -427,7 +428,7 @@ export async function startWorkbench(bi){
     event.returnValue=true;
   }
   function syncSaveProtection(){
-    const protect=dirty||busy||ruleSaving||unfinishedNumbers().length>0;
+    const protect=dirty||busy||ruleSaving||unfinishedInputs().length>0;
     if(protect!==leaveGuard){
       if(protect)window.addEventListener('beforeunload',beforeUnsavedLeave);
       else window.removeEventListener('beforeunload',beforeUnsavedLeave);
@@ -437,7 +438,7 @@ export async function startWorkbench(bi){
     rescue.hidden=!saveFailed;
     id('save-separate').hidden=!conflict;
     id('save-separate').disabled=busy;
-    id('rescue-download').disabled=busy||unfinishedNumbers().length>0;
+    id('rescue-download').disabled=busy||unfinishedInputs().length>0;
   }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
@@ -486,11 +487,11 @@ export async function startWorkbench(bi){
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
-    const unfinished=unfinishedNumbers();
+    const unfinished=unfinishedInputs();
     if(unfinished.length){
       const affected=new Set(unfinished.map(field=>Number(field.dataset.row)));
       result={...result,valid:false,lines:result.lines.filter(line=>!affected.has(line.index)),
-        errors:[...result.errors,...Array.from(affected,index=>({index,message:finishNumberMessage}))]};
+        errors:[...result.errors,...unfinished.map(field=>({index:Number(field.dataset.row),field:field.dataset.key,message:finishInputMessage()}))]};
     }
     const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[],advancedRows=id('extra-rows').children;
     state.rows.forEach((r,i)=>{
@@ -600,7 +601,7 @@ export async function startWorkbench(bi){
     }
   }
   async function save(asCopy=false, explicitRule=null){
-    if(unfinishedNumbers().length){status(finishNumberMessage);return false;}
+    if(unfinishedInputs().length){status(finishInputMessage());return false;}
     if(busy||(!dirty&&!explicitRule))return false;
     const hadDraft=dirty;let done;
     writeDone=new Promise(resolve=>{done=resolve;});
@@ -622,7 +623,7 @@ export async function startWorkbench(bi){
           assignWorkweek(state,data.workweek);
           calculate();
         }
-        status(unfinishedNumbers().length?finishNumberMessage:dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
+        status(unfinishedInputs().length?finishInputMessage():dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
         if(asCopy)exportMsg('Separate card saved. Your original was not changed. Further edits apply to this copy.');
       }
     }catch(e){
@@ -635,7 +636,7 @@ export async function startWorkbench(bi){
     finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
     return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{
       const field=event.target;
@@ -667,7 +668,7 @@ export async function startWorkbench(bi){
       const date=event.target.value, next=dayNumber(date), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
       if(!delta)return;
-      if(unfinishedNumbers().length){event.target.value=state.start;exportMsg(finishNumberMessage);return;}
+      if(unfinishedInputs().length){event.target.value=state.start;exportMsg(finishInputMessage());return;}
       // A supported start date can still push an existing dated draft row
       // outside the supported calendar. Build and validate before mutation.
       let movedRows;
@@ -692,15 +693,15 @@ export async function startWorkbench(bi){
   if(id('mode'))id('mode').addEventListener('change',async event=>{
     const mode=event.target.value;
     if(dirty)await save();
-    if(dirty||busy||unfinishedNumbers().length){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
+    if(dirty||busy||unfinishedInputs().length){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
     state=blankCard(mode);loadedSnapshot=null;address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
   });
   editor.addEventListener('input',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!k||k==='date'||k==='kind')return;
-    // A number's temporary text (such as "30e") can expose value="".
-    // Leave the last valid value in the model; do not autosave a missing break.
-    if(el.type==='number'&&el.validity.badInput){
-      clearTimeout(timer);syncSaveProtection();calculate();status(finishNumberMessage);return;
+    // Temporary native number or time input can expose value="".
+    // Preserve the last valid value; never autosave an accidental blank.
+    if(el.validity.badInput){
+      clearTimeout(timer);syncSaveProtection();calculate();status(finishInputMessage());return;
     }
     state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
   });
@@ -714,7 +715,7 @@ export async function startWorkbench(bi){
   editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
     const i=+del.dataset.remove,row=state.rows[i];if(!row)return;
-    if(unfinishedNumbers().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
+    if(unfinishedInputs().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
     const edited=Object.entries(row).some(([key,value])=>key!=='date'&&(key==='kind'?value!=='work':value!==false&&value!==''&&value!=null));
     const invalidDraft=Array.from(editor.querySelectorAll('input[data-row="'+i+'"]')).some(field=>field.validity.badInput);
     if((edited||invalidDraft)&&!confirm('Remove shift '+(i+1)+' on '+row.date+' and discard its entered values?'))return;
@@ -779,7 +780,7 @@ export async function startWorkbench(bi){
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){
-    return !dirty&&!busy&&!state.rev&&!unfinishedNumbers().length&&!busyFields.some(k=>Boolean(state[k]))&&
+    return !dirty&&!busy&&!state.rev&&!unfinishedInputs().length&&!busyFields.some(k=>Boolean(state[k]))&&
       !state.rows.some(r=>[r.in,r.out,r.meal,r.mealStart,r.paidBreak,r.leaveMinutes,r.rate,r.project,r.overnight].some(Boolean));
   }
   id('copy-prior').addEventListener('click',()=>{
@@ -799,7 +800,7 @@ export async function startWorkbench(bi){
     id(button).addEventListener('click',async()=>{
       // A fixture opens as a separate card; it does not overwrite the user’s card or auto-save.
       if(dirty)await save();
-      if(dirty||busy||unfinishedNumbers().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
+      if(dirty||busy||unfinishedInputs().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
       openDays.fill(0);
       state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
@@ -811,7 +812,7 @@ export async function startWorkbench(bi){
   });
   id('rescue-download').addEventListener('click',()=>{
     try{
-      if(!saveFailed||!dirty||unfinishedNumbers().length)return;
+      if(!saveFailed||!dirty||unfinishedInputs().length)return;
       const file=editableBackupCopy(state,makeId(),new Date().toISOString());
       saveDownload(file,'timekeeping-editable-copy.json','application/json;charset=utf-8');
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
