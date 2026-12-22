@@ -162,7 +162,30 @@ function startPto(){
     date.addEventListener('input',freq);date.addEventListener('change',freq);
   }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
-  const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
+  let ledger=id('ledger');
+  const ledgerHint=id('pto-ledger-scroll');
+  function syncLedgerHint(){
+    const overflow=ledger.childElementCount>0&&ledger.scrollWidth>ledger.clientWidth+1;
+    ledgerHint.hidden=!overflow;
+    if(overflow)ledger.setAttribute('aria-describedby',ledgerHint.id);
+    else ledger.removeAttribute('aria-describedby');
+  }
+  // A resize (including rotation) can change whether the table needs scrolling.
+  const ledgerObserver=new ResizeObserver(syncLedgerHint);
+  ledgerObserver.observe(ledger);
+  const clearLedger=()=>{
+    // A freshly rendered projection needs a fresh scrollport. WebKit can
+    // retain an old compositor scroll position when a hidden region is reused.
+    if(ledger.childElementCount){
+      const previous=ledger;
+      ledger=previous.cloneNode(false);
+      ledgerObserver.unobserve(previous);
+      previous.replaceWith(ledger);
+      ledgerObserver.observe(ledger);
+    }
+    syncLedgerHint();
+  };
+  const clearProjection=()=>{clearLedger();out.textContent='';};
   function syncOpeningBasis(){
     const plan=form.elements.openingBasis.value==='plan-year-opening';
     id('pto-opening-date-label').textContent=plan?'Plan-year opening date':'Current balance date (end of day)';
@@ -196,8 +219,7 @@ function startPto(){
   policy.addEventListener('change',()=>{clearProjection();checkOpening();});
   opening.addEventListener('invalid',()=>{clearProjection();checkOpening(true);});
   function calc(){
-    const ledger=id('ledger');
-    ledger.replaceChildren();
+    clearLedger();
     if(!checkOpening(true)){out.textContent='';opening.focus();return;}
     try{
       const {useConfirmedPayroll,confirmedPayThrough,changedPaydays,...input}=Object.fromEntries(new FormData(form));
@@ -209,6 +231,7 @@ function startPto(){
         ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
           data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
+      syncLedgerHint();
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
