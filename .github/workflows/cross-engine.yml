@@ -1,0 +1,40 @@
+name: Cross-engine browser verification
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'static/**'
+      - 'scripts/**'
+      - '.github/workflows/cross-engine.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '43 19 2 * *'
+permissions:
+  contents: read
+concurrency:
+  group: timekeeping-cross-engine-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: ${{ matrix.engine }} native engine smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm run build
+      - run: python -m pip install --disable-pip-version-check playwright==1.62.0
+      - run: python -m playwright install --with-deps ${{ matrix.engine }}
+      - run: python -u scripts/browser-cross-engine.py --engine ${{ matrix.engine }}

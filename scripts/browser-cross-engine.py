@@ -1,0 +1,207 @@
+"""Cross-engine smoke on isolated loopback data; no production network or user records."""
+import argparse
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE = "FICTIONAL-WAGE-NOTE-CROSS-ENGINE"
+EMPLOYEE = "=4+4 中文"
+
+
+def run(engine, base, mode):
+    mobile = mode == "narrow"
+    settings = {"viewport": {"width": 390 if mobile else 1280, "height": 844},
+                "locale": "en-US", "timezone_id": "America/New_York",
+                "accept_downloads": True}
+    if mobile and engine.name == "webkit":
+        settings.update(is_mobile=True, has_touch=True, device_scale_factor=2)
+
+    with engine.launch() as browser, browser.new_context(**settings) as context, TemporaryDirectory() as temp:
+        errors, external, failed = [], [], []
+        page = context.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        context.on("requestfailed", lambda req: failed.append((req.url, req.failure)))
+
+        def observe(req):
+            if not req.url.startswith((base + "/", "blob:" + base + "/", "data:", "about:blank")):
+                external.append(req.url)
+
+        context.on("request", observe)
+        # Block an unexpected network request even if a future regression tries it.
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+
+        def go(path, ready):
+            response = page.goto(base + path, wait_until="load")
+            assert response and response.ok, path
+            expect(page.locator(ready).first).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "page overflow " + path
+
+        def example(button):
+            page.locator("#examples > summary").click()
+            page.locator(button).click()
+
+        def download(selector, name):
+            with page.expect_download() as event:
+                page.locator(selector).click()
+            item = event.value
+            assert re.fullmatch(name, item.suggested_filename), item.suggested_filename
+            target = Path(temp) / item.suggested_filename
+            item.save_as(target)
+            assert item.failure() is None and target.stat().st_size > 0
+            return target
+
+        # Standard weekly example: no implicit persistence until edit/Save.
+        go("/", "#examples > summary")
+        example("#example-standard")
+        expect(page.locator("#totals")).to_contain_text(re.compile(r"37:30[\s\S]*37\.50"))
+        expect(page.locator("#save-state")).to_contain_text("not saved")
+        assert page.evaluate("localStorage.getItem('timekeeping-studio:v1') === null")
+
+        # Keyboard sequence on a desktop context. Do not assume a mobile
+        # soft keyboard behaves like a physical keyboard.
+        if not mobile:
+            page.locator("#shift-0 .fold-day").click()
+            first = page.locator("#shift-0 [data-key=in]")
+            first.focus()
+            page.keyboard.press("Tab")
+            assert page.evaluate("document.activeElement.dataset.key") == "out"
+            page.keyboard.press("Tab")
+            assert page.evaluate("document.activeElement.dataset.key") == "meal"
+
+        page.locator("#clock-out > summary").click()
+        page.locator("#clockform [name=start]").fill("08:00")
+        page.locator("#clockform button[type=submit]").click()
+        expect(page.locator("#clock-result")).to_contain_text("16:30")
+
+        # Verify both hands-off persistence and a real download without
+        # introducing an unsafe fallback on a browser missing Web Locks.
+        page.locator(".sub:has(.names) > summary").click()
+        page.locator("#employee").fill(EMPLOYEE)
+        page.locator("#notes").fill(PRIVATE)
+        page.locator(".options > summary").click()
+        page.locator("#hide-rate").check()
+        page.locator("#save").click()
+        has_locks = page.evaluate("typeof navigator.locks?.request === 'function'")
+        if has_locks:
+            expect(page.locator("#save-state")).to_contain_text("Saved in this browser", timeout=10000)
+            page.wait_for_function("""() => {
+                const data = JSON.parse(localStorage.getItem('timekeeping-studio:v1') || 'null');
+                return data?.records?.some(c => c.employee === '=4+4 中文' && c.hideRate === true);
+            }""")
+        else:
+            expect(page.locator("#save-state")).to_contain_text("Safe multi-tab saving is unavailable")
+            assert page.evaluate("localStorage.getItem('timekeeping-studio:v1') === null")
+            expect(page.locator("#rescue-card")).to_be_visible()
+            rescue = download("#rescue-download", r"timekeeping-editable-copy\.json")
+            assert json.loads(rescue.read_text())["records"][0]["employee"] == EMPLOYEE
+
+        page.locator("#deliver > summary").click()
+        csv = download("#csv", r"timesheet-.*\.csv").read_bytes()
+        assert csv.startswith(b"\xef\xbb\xbf")
+        assert ("'"+EMPLOYEE).encode() in csv and PRIVATE.encode() not in csv
+        assert b"Hourly rate USD" not in csv
+        page.locator("#deliver > summary").click()
+        workbook = download("#xlsx", r"timesheet-.*-filled-time-only\.xlsx")
+        with ZipFile(workbook) as book:
+            assert book.testzip() is None
+            assert set(book.namelist()) == {"[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
+                                            "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet1.xml"}
+            xml = b"".join(book.read(name) for name in book.namelist())
+            assert PRIVATE.encode() not in xml and b"Hourly rate USD" not in xml
+            assert b"Signature" in xml
+
+        if has_locks:
+            go("/my-timesheets/", "#record-list article")
+            assert page.locator("#record-list article").count() == 1
+            backup = download("#backup", r"timekeeping-backup\.json")
+            original = json.loads(backup.read_text(encoding="utf-8"))
+            assert original["records"][0]["employee"] == EMPLOYEE
+            assert original["records"][0]["notes"] == PRIVATE
+            # Idempotent import must not add or replace the saved card.
+            page.locator("#restore-file").set_input_files(backup)
+            page.locator("#restore-button").click()
+            expect(page.locator("#confirm-dialog")).to_be_visible()
+            expect(page.locator("#confirm-text")).to_contain_text("Already present: 1")
+            page.locator("#confirm-dialog button[value=confirm]").click()
+            expect(page.locator("#library-message")).to_contain_text("1 already present")
+            assert page.locator("#record-list article").count() == 1
+            page.locator("#record-list article a").click()
+            expect(page.locator("#save-state")).to_contain_text("Opened a saved card")
+            expect(page.locator("#employee")).to_have_value(EMPLOYEE)
+            expect(page.locator("#totals")).to_contain_text("37:30")
+        else:
+            # No attempt to leave a dirty unsaved editor: open other routes
+            # in a clean separate tab, retaining its recovery data.
+            page = context.new_page()
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+        go("/biweekly-time-card-calculator/", "#examples > summary")
+        example("#example-biweekly")
+        expect(page.locator("#totals")).to_contain_text(re.compile(r"45:00[\s\S]*OT 5:00[\s\S]*35:00[\s\S]*OT 0:00"))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+        go("/overtime-calculator/", "#ot-example")
+        page.locator("#ot-example").click()
+        expect(page.locator("#ot-result .summary-main .summary-value")).to_have_text("$160.00")
+        expect(page.locator("#ot-result .summary-stat .summary-value")).to_have_text("6:00")
+        assert page.evaluate("""() => {
+            const ctx = document.createElement("canvas").getContext("2d");
+            return [...document.querySelectorAll(".overtime-row select")].every(e => {
+                const s=getComputedStyle(e); ctx.font=s.font;
+                return e.clientWidth >= Math.ceil(Math.max(...Array.from(e.options, o=>ctx.measureText(o.textContent).width)) + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + 18);
+            });
+        }"""), "pay multiplier clipped"
+
+        go("/pto-accrual-calculator/", "#pto-example")
+        page.locator("#pto-example").click()
+        expect(page.locator("#pto-result .summary-main .summary-value")).to_have_text("14.00 h")
+        expect(page.locator("#ledger tbody tr")).to_have_count(2)
+
+        go("/timesheet-templates/", ".template-grid")
+        assert page.locator("a[download]").count() == 6
+        for name in ["weekly-timesheet.xlsx", "biweekly-timesheet.xlsx"]:
+            blank = download(f'a[href="/downloads/{name}"]', re.escape(name))
+            assert blank.read_bytes() == (ROOT / "dist" / "downloads" / name).read_bytes()
+        go("/my-timesheets/", "#backup")
+        assert page.locator('meta[name=robots]').get_attribute("content") == "noindex, follow"
+        assert not errors, errors
+        assert not external, external
+        # Resource cancellation during normal navigation is legitimate.
+        # Non-navigation app resource errors are not.
+        hard_failures = [(url, reason) for url, reason in failed if reason and not any(
+            soft in reason.lower() for soft in ("abort", "cancel", "ns_binding_aborted"))]
+        assert not hard_failures, hard_failures
+        print(f"{engine.name} {browser.version} {mode}: six routes, samples, exports, privacy, "
+              f"local archive {'save/reopen/restore' if has_locks else 'safe refusal/recovery'} passed",
+              flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", required=True, choices=["firefox", "webkit"])
+    args = parser.parse_args()
+    with subprocess.Popen(["node", "scripts/serve.mjs"], cwd=ROOT,
+                          env={**os.environ, "PORT": "0"},
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as server:
+        try:
+            line = server.stdout.readline()
+            match = re.search(r"http://127\.0\.0\.1:\d+", line)
+            assert match, line
+            with sync_playwright() as p:
+                engine = getattr(p, args.engine)
+                for mode in ["desktop", "narrow"]:
+                    run(engine, match.group(0), mode)
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
