@@ -275,12 +275,16 @@ try{
  try{
   const num=await tab(numericDraftContext);
   await num.go('/','#shift-0 input');
+  // Today may not be Monday. Expand this specific quick-day panel before
+  // sending real input to its controls, which are inert while collapsed.
+  if(await num.js('document.querySelector("#shift-0 .fold-day")?.getAttribute("aria-expanded")==="false"'))
+   await num.click('#shift-0 .fold-day');
   await num.fill('#shift-0 [data-key=in]','09:00');
   await num.fill('#shift-0 [data-key=out]','17:00');
   await num.fill('#shift-0 [data-key=meal]','30');
   await num.until('document.querySelector("#save-state").textContent.includes("revision 1")','initial 30-minute meal saved');
   const old=await num.js('localStorage.getItem("timekeeping-studio:v1")');
-  await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').focus()');
+  assert.equal(await num.js('(()=>{const e=document.querySelector(\'#shift-0 [data-key=meal]\');e.focus();return document.activeElement===e})()'),true,'meal input receives focus before native incomplete value');
   await num.cmd('Input.insertText',{text:'e'});
   assert.equal(await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').validity.badInput'),true);
   await num.click('#save');
@@ -1429,15 +1433,17 @@ try{
  await pto.fill('[name=used]','0');
  await pto.fill('[name=leaveLog]','2026-12-31 2\n2026-12-15 8');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 76\.00 h.*10\.00 h used across 2 dated entries/);
- assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[6].textContent,row.children[7].textContent])'),[
-  ['2026-12-15','8.00','70.00'],['2026-12-31','2.00','76.00']
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[1].textContent,row.children[6].textContent,row.children[7].textContent])'),[
+  ['2026-12-15','Leave','8.00','70.00'],['2026-12-31','Pay date + Leave','2.00','76.00']
  ]);
  await pto.fill('[name=balance]','2');
  assert.equal(await pto.text('#pto-result'),'');
  await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Balance falls below zero on 2026-12-15/);
  await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-15 2');await ptoSubmit();
- assert.match(await pto.text('#pto-result'),/Combine PTO use on the same date/);
+ assert.match(await pto.text('#pto-result'),/line 2:.*Combine PTO use on the same date/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-32 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*valid calendar date/);
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),0);
  await pto.fill('[name=leaveLog]','');
  await pto.fill('[name=balance]','78');
@@ -1523,7 +1529,7 @@ try{
  await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 80\.00 h in 1 credit event/);
  assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>[...r.children].map(c=>c.textContent))'),[
-  ['2027-01-01','Carryover + Annual grant','0.00','0.00','80.00','0.00','8.00','72.00'],
+  ['2027-01-01','Carryover + Annual grant + Leave','0.00','0.00','80.00','0.00','8.00','72.00'],
  ]);
  await pto.fill('[name=frequency]','weekly');
  assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required'),true);
