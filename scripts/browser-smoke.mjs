@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
-import {assertSavedWorkweekInBrowser} from './browser-saved-workweek.mjs';
+import {assertSavedWorkweekInBrowser,readCompletedWorkweekCsv} from './browser-saved-workweek.mjs';
 import {assertBiweeklyPaidBreakdown,assertWeeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
@@ -688,13 +688,12 @@ try{
  const roundingCsv=async()=>{
   const dir=await mkdtemp(join(temp,'rounding-csv-'));
   await cdp('Browser.setDownloadBehavior',{browserContextId:roundCtx,behavior:'allow',downloadPath:dir,eventsEnabled:true});
-  await roundingTab.click('#csv');
-  for(let i=0;i<40;i++){
-   const f=(await readdir(dir)).find(x=>x.endsWith('.csv'));
-   if(f)return readFile(join(dir,f));
-   await hold(60);
-  }
-  throw Error('Rounding exact CSV witness did not download.');
+  const {frameTree}=await roundingTab.cmd('Page.getFrameTree');
+  const filename='timesheet-2026-12-20.csv';
+  // A filename can appear before Chromium has written any bytes.
+  // Retain the exact byte comparison, but wait for the matching native completion.
+  return readCompletedWorkweekCsv(downloadEvents,{filename,frameId:frameTree.frame.id,
+   trigger:()=>roundingTab.click('#csv'),read:()=>readFile(join(dir,filename))});
  };
  const roundingPdf=async tag=>{
   const document=await roundingTab.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11,printBackground:true});

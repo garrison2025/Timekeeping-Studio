@@ -162,7 +162,8 @@ function startPto(){
     date.addEventListener('input',freq);date.addEventListener('change',freq);
   }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
-  const ledger=id('ledger'),ledgerHint=id('pto-ledger-scroll');
+  let ledger=id('ledger');
+  const ledgerHint=id('pto-ledger-scroll');
   function syncLedgerHint(){
     const overflow=ledger.childElementCount>0&&ledger.scrollWidth>ledger.clientWidth+1;
     ledgerHint.hidden=!overflow;
@@ -173,8 +174,15 @@ function startPto(){
   const ledgerObserver=new ResizeObserver(syncLedgerHint);
   ledgerObserver.observe(ledger);
   const clearLedger=()=>{
-    ledger.replaceChildren();
-    ledger.scrollLeft=ledger.scrollTop=0;
+    // A freshly rendered projection needs a fresh scrollport. WebKit can
+    // retain an old compositor scroll position when a hidden region is reused.
+    if(ledger.childElementCount){
+      const previous=ledger;
+      ledger=previous.cloneNode(false);
+      ledgerObserver.unobserve(previous);
+      previous.replaceWith(ledger);
+      ledgerObserver.observe(ledger);
+    }
     syncLedgerHint();
   };
   const clearProjection=()=>{clearLedger();out.textContent='';};
@@ -224,9 +232,6 @@ function startPto(){
           data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
       syncLedgerHint();
-      // WebKit retains offsets while the empty ledger is display:none.
-      // Reset after the new table is present and its layout is measurable.
-      if(ledger.childElementCount){ledger.getBoundingClientRect();ledger.scrollTo(0,0);}
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
