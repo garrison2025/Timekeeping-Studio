@@ -1009,6 +1009,35 @@ try{
   await h2.click('#header-pref-apply');
   assert.match(await h2.text('#header-pref-status'),/No saved details/);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:headerCtx});}
+ // Bulk rates fill only missing rates on complete work shifts, and the
+ // saved preference never changes a card without a separate Apply action.
+ const {browserContextId:bulkRateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const page=await tab(bulkRateCtx);await page.go('/','#shift-0 input');
+  for(const i of [0,1]){
+   await page.fill('#shift-'+i+' [data-key=in]','09:00');await page.fill('#shift-'+i+' [data-key=out]','17:00');await page.fill('#shift-'+i+' [data-key=meal]','30');
+  }
+  await page.fill('#extra-rows [data-row="1"][data-key=rate]','0');
+  await page.fill('#bulk-rate','20');
+  await page.click('#bulk-rate-save');
+  assert.equal(await page.js(`document.querySelector('#extra-rows [data-row="0"][data-key=rate]').value`),'');
+  await page.click('#bulk-rate-apply');
+  assert.match(await page.text('#bulk-rate-status'),/Filled 1 missing hourly rate/);
+  assert.deepEqual(await page.js('[...document.querySelectorAll("#extra-rows [data-key=rate]")].map(el=>el.value)'),['20.00','0','','','','','']);
+  assert.match(await page.text('#totals'),/\$150\.00/);
+  await page.click('#hide-rate');
+  assert.equal(await page.js('document.querySelector("#bulk-rate-panel").hidden'),true);
+  assert.equal(await page.js('document.querySelector("#bulk-rate").value'),'');
+  await page.click('#hide-rate');
+  const next=await tab(bulkRateCtx);await next.go('/biweekly-time-card-calculator/','#shift-0 input');
+  assert.equal(await next.js('document.querySelector("#bulk-rate").value'),'');
+  await next.click('#bulk-rate-load');
+  assert.equal(await next.js('document.querySelector("#bulk-rate").value'),'20.00');
+  assert.ok((await next.js('[...document.querySelectorAll("#extra-rows [data-key=rate]")].map(el=>el.value)')).every(value=>value===''));
+  const archive=await tab(bulkRateCtx);await archive.go('/my-timesheets/','#clear-rate-pref');
+  await archive.click('#clear-rate-pref');assert.match(await archive.text('#library-message'),/Saved hourly rate cleared/);
+  await next.click('#bulk-rate-load');assert.match(await next.text('#bulk-rate-status'),/No saved rate/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:bulkRateCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
