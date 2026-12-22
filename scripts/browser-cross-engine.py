@@ -164,6 +164,33 @@ def run(engine, base, mode):
         expect(page.locator("#pto-result .summary-main .summary-value")).to_have_text("14.00 h")
         expect(page.locator("#ledger tbody tr")).to_have_count(2)
 
+        # The date remains visible when the narrow ledger is panned sideways.
+        ledger = page.locator("#ledger")
+        hint = page.locator("#pto-ledger-scroll")
+        if mobile:
+            expect(hint).to_be_visible()
+            expect(ledger).to_have_attribute("aria-describedby", "pto-ledger-scroll")
+            assert ledger.evaluate("""e => {
+                const date=e.querySelector('tbody th');
+                const start=date.getBoundingClientRect().left;
+                e.scrollLeft=e.scrollWidth;
+                return e.scrollLeft>0 && Math.abs(date.getBoundingClientRect().left-start)<2;
+            }"""), "PTO date column lost during horizontal scroll"
+            ledger.focus()
+            expect(ledger).to_be_focused()
+            # Recalculate from the existing inputs, with no changes to arithmetic.
+            page.locator("#ptoform button[type=submit]").click()
+            expect(page.locator("#pto-result .summary-main .summary-value")).to_have_text("14.00 h")
+            assert ledger.evaluate("e => e.scrollLeft===0 && e.scrollTop===0")
+        else:
+            expect(hint).to_be_hidden()
+            assert ledger.get_attribute("aria-describedby") is None
+        # Editing inputs invalidates both the result and scroll instructions.
+        page.locator("#ptoform [name=balance]").fill("26")
+        expect(ledger).to_be_hidden()
+        expect(hint).to_be_hidden()
+        expect(page.locator("#pto-result")).to_be_empty()
+
         go("/timesheet-templates/", ".template-grid")
         assert page.locator("a[download]").count() == 6
         for name in ["weekly-timesheet.xlsx", "biweekly-timesheet.xlsx"]:
