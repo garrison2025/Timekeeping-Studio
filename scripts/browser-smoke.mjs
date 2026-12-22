@@ -62,12 +62,21 @@ async function tab(browserContextId){
  async function fill(selector,value){
   await js('(()=>{const el=document.querySelector('+JSON.stringify(selector)+'); if(!el)throw new Error("Missing field");el.focus();el.value='+JSON.stringify(value)+';el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));})()');
  }
+ // Native keystrokes are delivered to the active number input. Bring its target
+ // forward before typing so a background tab cannot swallow the character.
+ const typeIncompleteExponent=async(selector)=>{
+  await cmd('Page.bringToFront');
+  await js('(()=>{const el=document.querySelector('+JSON.stringify(selector)+');el.focus();return document.activeElement===el;})()');
+  const key={key:'e',code:'KeyE',windowsVirtualKeyCode:69,nativeVirtualKeyCode:69};
+  await cmd('Input.dispatchKeyEvent',{type:'keyDown',...key,text:'e',unmodifiedText:'e'});
+  await cmd('Input.dispatchKeyEvent',{type:'keyUp',...key});
+ };
  const click=selector=>js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e||e.disabled)throw new Error("Missing/disabled action");e.click();return true;})()');
  const text=s=>js('document.querySelector('+JSON.stringify(s)+')?.textContent?.trim()??""');
  const tabKey=async()=>{await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});await cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});};
  // Chromium's native Enter key also emits the character event for button activation.
  const enterKey=async()=>{const key={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13};await cmd('Input.dispatchKeyEvent',{type:'keyDown',...key,text:'\r',unmodifiedText:'\r'});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...key});};
- return {go,js,until,fill,click,text,tabKey,enterKey,cmd,session:s};
+ return {go,js,until,fill,click,text,tabKey,enterKey,typeIncompleteExponent,cmd,session:s};
 }
 try{
  chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
@@ -281,7 +290,7 @@ try{
   await num.until('document.querySelector("#save-state").textContent.includes("revision 1")','initial 30-minute meal saved');
   const old=await num.js('localStorage.getItem("timekeeping-studio:v1")');
   await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').focus()');
-  await num.cmd('Input.insertText',{text:'e'});
+  await num.typeIncompleteExponent('#shift-0 [data-key=meal]');
   assert.equal(await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').validity.badInput'),true);
   await num.click('#save');
   assert.match(await num.text('#save-state'),/Finish entering the highlighted number/);
@@ -1271,7 +1280,7 @@ try{
  // A native unfinished numeric value is not the optional blank minute zero.
  const minutesFirst='#ot-rows [data-i="0"][data-k=minutes]';
  await ot.fill(minutesFirst,'');
- await ot.cmd('Input.insertText',{text:'e'});
+ await ot.typeIncompleteExponent(minutesFirst);
  assert.equal(await ot.js('(()=>{const m=document.querySelector('+JSON.stringify(minutesFirst)+');return m.validity.badInput&&m.value===""})()'),true);
  assert.match(await ot.text('#ot-err-0'),/Finish entering a valid number/);
  assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
@@ -1281,7 +1290,7 @@ try{
  assert.equal(await ot.js(otButtonsOff),false);
  // An unfinished input must survive structural actions until corrected or explicitly discarded.
  await ot.click(minutesFirst);
- await ot.cmd('Input.insertText',{text:'e'});
+ await ot.typeIncompleteExponent(minutesFirst);
  const otRowCount=await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length');
  const minutesStillUnfinished=()=>ot.js('document.querySelector('+JSON.stringify(minutesFirst)+').validity.badInput');
  assert.equal(await minutesStillUnfinished(),true);
@@ -1303,7 +1312,7 @@ try{
  const minutesFourth='#ot-rows [data-i="3"][data-k=minutes]';
  await ot.fill(minutesFourth,'');
  assert.equal(await ot.js('document.activeElement===document.querySelector('+JSON.stringify(minutesFourth)+')'),true);
- await ot.cmd('Input.insertText',{text:'e'});
+ await ot.typeIncompleteExponent(minutesFourth);
  assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
  await ot.js('(()=>{const native=window.confirm;window.otDiscardCheck={count:0,allow:false,restore:()=>window.confirm=native};window.confirm=()=>{window.otDiscardCheck.count++;return window.otDiscardCheck.allow;};return true;})()');
  await ot.click('#ot-rows [data-remove="3"]');
