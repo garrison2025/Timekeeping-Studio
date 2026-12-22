@@ -1,4 +1,4 @@
-import {createShiftPreference,SHIFT_PRESET_FIELDS} from './core/shift-preferences.mjs';
+import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
@@ -518,6 +518,23 @@ export async function startWorkbench(bi){
     showSavedPreset(prefs.read());
     if(savedPreset){presetKind.value='saved';setPresetFields(savedPreset);}
   }catch{showSavedPreset(null,true);presetStatus('Saved shift preset could not be read. Clear it or save a replacement; time cards are unaffected.');}
+  // A preference may change in another same-origin editor. Keep the local
+  // draft untouched, but never offer an obsolete saved option.
+  window.addEventListener('storage',event=>{
+    if(event.key!==SHIFT_PREFERENCE_KEY&&event.key!==null)return;
+    try{
+      if(event.storageArea!==window.localStorage)return;
+      const next=prefs.read();
+      const wasSelected=presetKind.value==='saved';
+      if(wasSelected&&JSON.stringify(next)!==JSON.stringify(savedPreset))presetKind.value='custom';
+      showSavedPreset(next);
+      presetStatus(next?'Saved shift preset updated in another tab. Current fields are unchanged; choose My saved schedule to load it.':'Saved shift preset cleared in another tab. Current fields are unchanged.');
+    }catch{
+      if(presetKind.value==='saved')presetKind.value='custom';
+      showSavedPreset(null,true);
+      presetStatus('Saved shift preset could not be read. Current fields and time cards are unchanged.');
+    }
+  });
   presetKind.addEventListener('change',()=>{
     const preset=presetKind.value==='saved'?savedPreset:SHIFT_PRESETS[presetKind.value];
     if(preset)setPresetFields(preset);
