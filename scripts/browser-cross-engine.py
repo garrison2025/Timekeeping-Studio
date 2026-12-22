@@ -181,7 +181,8 @@ def run(engine, base, mode):
             # Recalculate from the existing inputs, with no changes to arithmetic.
             page.locator("#ptoform button[type=submit]").click()
             expect(page.locator("#pto-result .summary-main .summary-value")).to_have_text("14.00 h")
-            assert ledger.evaluate("e => e.scrollLeft===0 && e.scrollTop===0")
+            offsets = ledger.evaluate("e => [e.scrollLeft,e.scrollTop]")
+            assert offsets == [0, 0], f"PTO ledger did not return to start: {offsets}"
         else:
             expect(hint).to_be_hidden()
             assert ledger.get_attribute("aria-describedby") is None
