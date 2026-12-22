@@ -3,7 +3,7 @@ import {longShiftReviewMinutes} from '../src/workbench.mjs';
 import {biweeklyPreviewModel} from '../src/biweekly-preview.mjs';
 import assert from 'node:assert/strict';
 import {timecard, clock, dayNumber, addDays, clockOut, decimalHours, suggestRounding, compareWallPunches, clockLabel, NonexistentWeekAnchorError} from '../src/core/time.mjs';
-import {overtimeWorksheet, ptoProjection,ptoOpeningBalance} from '../src/core/forms.mjs';
+import {overtimeWorksheet, parsePaydayAdjustments,ptoProjection,ptoOpeningBalance} from '../src/core/forms.mjs';
 import {csvFromRows} from '../src/core/export.mjs';
 const weekStart='2026-12-13';
 const run=(rows,o={})=>timecard(rows,{weekStart,...o});
@@ -283,7 +283,7 @@ t('a card refuses shifts dated outside its period but real overnight can spill t
 const policy={hireDate:'2025-01-01',balanceDate:'2026-03-31',projectDate:'2026-04-02',balance:'78',annual:'48',max:'80',carry:'40',used:'8',usedDate:'2026-04-01',frequency:'annual',resetMonth:'4'};
 t('custom year applies carry, grant, ceiling and use in order',()=>{
  const p=ptoProjection(policy);
- assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
+ assert.deepEqual(p.ledger,[{date:'2026-04-01',event:'Carryover + Annual grant + Leave',opening:7800,expired:3800,added:4000,skipped:800,used:800,closing:7200}]);
  assert.equal(p.days,9);
 });
 t('PTO can resume an allowed negative opening without replaying older use or losing carryover expiry',()=>{
@@ -335,6 +335,127 @@ t('hourly PTO accepts a same-day end-of-day balance without inventing worked hou
  assert.throws(()=>ptoProjection({...input,projectDate:next}),/Use one date and actual hours per line/);
  const actual=ptoProjection({...input,projectDate:next,workLog:next+' 8'});
  assert.deepEqual([actual.hundredths,actual.accrued,actual.credits],[1290,40,1]);
+});
+
+const planOpeningPto={openingBasis:'plan-year-opening',hireDate:'2027-01-01',balanceDate:'2027-01-01',
+ projectDate:'2027-01-01',annual:'80',balance:'0',used:'8',usedDate:'2027-01-01',
+ frequency:'annual',negative:'block',waitDays:'0',resetMonth:'1',dayHours:'8',carry:'40',max:'80'};
+t('plan-year opening processes a new hire’s annual grant and same-day use once',()=>{
+ const x=ptoProjection(planOpeningPto);
+ assert.deepEqual([x.hundredths,x.accrued,x.credits,x.undatedUsed],[7200,8000,1,0]);
+ assert.deepEqual(x.datedUse,{date:'2027-01-01',used:800,before:8000,after:7200,belowZero:false});
+ assert.deepEqual(x.ledger,[{date:'2027-01-01',event:'Carryover + Annual grant + Leave',opening:0,expired:0,
+  added:8000,skipped:0,used:800,closing:7200}]);
+ assert.deepEqual(x.calendarYears,[{year:2027,scheduled:8000,credited:8000,carryLost:0}]);
+ const undated=ptoProjection({...planOpeningPto,usedDate:''});
+ assert.deepEqual(undated.ledger,x.ledger);
+ assert.equal(undated.undatedUsed,800);
+ const extending=ptoProjection({...planOpeningPto,projectDate:'2027-01-02'});
+ assert.deepEqual(extending.ledger,x.ledger);
+ const nextYear=ptoProjection({...planOpeningPto,projectDate:'2028-01-01'});
+ assert.deepEqual(nextYear.calendarYears.map(y=>y.year),[2027,2028]);
+ assert.deepEqual(nextYear.ledger.map(y=>y.date),['2027-01-01','2028-01-01']);
+ assert.equal(nextYear.hundredths,8000);
+ const {openingBasis,...snapshot}=planOpeningPto;
+ assert.throws(()=>ptoProjection(snapshot),/opening balance is for the end/);
+ assert.throws(()=>ptoProjection({...snapshot,openingBasis:'snapshot'}),/opening balance is for the end/);
+ assert.equal(ptoProjection({...snapshot,used:'0',usedDate:''}).credits,0);
+});
+t('non-January plan-year opening orders carryover, grant, cap, then leave',()=>{
+ const x={...planOpeningPto,balanceDate:'2027-04-01',usedDate:'2027-04-01',projectDate:'2027-04-01',
+  resetMonth:'4',balance:'78',annual:'96'};
+ const y=ptoProjection(x);
+ assert.deepEqual([y.carryLost,y.accrued,y.capLost,y.hundredths],[3800,4000,5600,7200]);
+ assert.deepEqual(y.ledger.map(r=>[r.date,r.opening,r.expired,r.added,r.skipped,r.used,r.closing]),
+  [['2027-04-01',7800,3800,4000,5600,800,7200]]);
+ assert.throws(()=>ptoProjection({...x,hireDate:'2027-04-02'}),/before hire/);
+ assert.throws(()=>ptoProjection({...x,usedDate:'2027-03-31'}),/before the opening balance/);
+ assert.throws(()=>ptoProjection({...x,balanceDate:'2027-03-31'}),/first day of the selected plan year/);
+ assert.throws(()=>ptoProjection({...x,openingBasis:'unknown'}),/Choose whether/);
+ const waiting=ptoProjection({...planOpeningPto,waitDays:'1',used:'0',usedDate:''});
+ assert.equal(waiting.accrued,0);
+ assert.match(waiting.ledger[0].event,/Waiting period/);
+});
+t('plan-year hourly and payroll schedules can include, but never assume, day-one credit',()=>{
+ const hourly={...planOpeningPto,used:'0.05',frequency:'hourly',hourlyRate:'4.00',workLog:'2027-01-01 8'};
+ const h=ptoProjection(hourly);
+ assert.deepEqual([h.hundredths,h.accrued,h.credits],[27,32,1]);
+ assert.throws(()=>ptoProjection({...hourly,workLog:''}),/Use one date and actual hours per line/);
+ assert.throws(()=>ptoProjection({...hourly,workLog:'2026-12-31 8'}),/on or after the plan-year opening/);
+ assert.throws(()=>ptoProjection({...hourly,workLog:'2027-01-01 8\n2027-01-01 0'}),/unique work date/);
+ const week={...planOpeningPto,used:'0',usedDate:'',annual:'416',frequency:'weekly',nextPayDate:'2027-01-01'};
+ assert.deepEqual([ptoProjection(week).accrued,ptoProjection({...week,nextPayDate:'2027-01-07'}).accrued],[800,0]);
+ for(const nextPayDate of ['2026-12-31','2027-01-08'])assert.throws(()=>ptoProjection({...week,nextPayDate}),/first pay date on or after/);
+ assert.equal(ptoProjection({...week,openingBasis:'snapshot'}).accrued,0);
+});
+
+t('payday adjustment text accepts only bounded scheduled and actual date pairs',()=>{
+ assert.deepEqual(parsePaydayAdjustments(' 2027-03-05 2027-03-04\r\n\r\n2027-03-12\t2027-03-13 '),[
+  {scheduledDate:'2027-03-05',actualDate:'2027-03-04'},{scheduledDate:'2027-03-12',actualDate:'2027-03-13'},
+ ]);
+ assert.deepEqual(parsePaydayAdjustments('  \n  '),[]);
+ for(const line of ['03/05/2027 03/04/2027','2027-03-05','2027-03-05,2027-03-04','2027-03-05 2027-03-04 8'])
+  assert.throws(()=>parsePaydayAdjustments('\n'+line),/line 2.*YYYY-MM-DD/);
+ assert.throws(()=>parsePaydayAdjustments('2027-03-05 2027-03-04\n'.repeat(101)),/at most 100/);
+ assert.throws(()=>parsePaydayAdjustments(' '.repeat(3201)),/no more than 100/);
+});
+const weeklyPtoCalendar={hireDate:'2026-09-01',balanceDate:'2027-03-03',projectDate:'2027-03-11',
+ balance:'0',annual:'416',frequency:'weekly',negative:'block',resetMonth:'1',waitDays:'0',dayHours:'8',
+ used:'0',usedDate:'',nextPayDate:'2027-03-05'};
+const actualPto=(pairs,confirmedThrough='2027-03-19')=>({confirmedThrough,
+ overrides:pairs.map(([scheduledDate,actualDate])=>({scheduledDate,actualDate}))});
+t('one early or late PTO pay date does not move another slot',()=>{
+ const in0=weeklyPtoCalendar;
+ const actualPaydays=Object.freeze(actualPto([['2027-03-05','2027-03-04']]));
+ const result=ptoProjection({...in0,actualPaydays});
+ assert.deepEqual(result.ledger.map(x=>[x.date,x.scheduledPayDate,x.added,x.closing]),[['2027-03-04','2027-03-05',800,800]]);
+ assert.throws(()=>ptoProjection({...in0,actualPaydays,used:'12',usedDate:'2027-03-11'}),/exceeds.*2027-03-11/);
+ const next=ptoProjection({...in0,projectDate:'2027-03-12',actualPaydays,used:'12',usedDate:'2027-03-12'});
+ assert.deepEqual(next.ledger.map(x=>[x.date,x.added,x.used,x.closing]),[
+  ['2027-03-04',800,0,800],['2027-03-12',800,1200,400],
+ ]);
+ const delayed=ptoProjection({...in0,projectDate:'2027-03-12',actualPaydays:actualPto([['2027-03-12','2027-03-13']])});
+ assert.deepEqual(delayed.ledger.map(x=>x.date),['2027-03-05']);
+ const delayedAndLater=ptoProjection({...in0,projectDate:'2027-03-19',actualPaydays:actualPto([['2027-03-12','2027-03-13']])});
+ assert.deepEqual(delayedAndLater.ledger.map(x=>x.date),['2027-03-05','2027-03-13','2027-03-19']);
+ assert.deepEqual(ptoProjection({...in0,actualPaydays:actualPto([])}),ptoProjection(in0));
+ assert.deepEqual(actualPaydays,actualPto([['2027-03-05','2027-03-04']]));
+});
+t('dated PTO pay validation rejects unsupported, unconfirmed, off-cadence, duplicate, cross-year and reversed entries',()=>{
+ const run=(pairs,confirmedThrough)=>ptoProjection({...weeklyPtoCalendar,actualPaydays:actualPto(pairs,confirmedThrough)});
+ assert.throws(()=>run([], '2027-03-10'),/through the projection date/);
+ assert.throws(()=>run([], '2037-04-10'),/within ten years/);
+ assert.throws(()=>run([['2027-03-06','2027-03-07']]),/regular payroll cadence/);
+ assert.throws(()=>run([['2027-03-05','2027-03-04'],['2027-03-05','2027-03-06']]),/only once/);
+ assert.throws(()=>run([['2027-03-05','2027-03-05']]),/does not change/);
+ assert.throws(()=>run([['2027-03-05','2027-03-03']]),/inside the confirmed/);
+ assert.throws(()=>run([['2027-03-12','2027-03-20']]),/inside the confirmed/);
+ assert.throws(()=>run([['2027-03-19','2027-03-18']], '2027-03-18'),/inside the confirmed/);
+ assert.throws(()=>run([['2027-03-05','2027-03-12']]),/duplicate or reverse/);
+ assert.throws(()=>run([['2027-03-05','2027-03-13']]),/duplicate or reverse/);
+ assert.throws(()=>ptoProjection({...weeklyPtoCalendar,frequency:'monthly',actualPaydays:actualPto([])}),/weekly or biweekly/);
+ assert.throws(()=>ptoProjection({...weeklyPtoCalendar,actualPaydays:null}),/confirmed payroll date/);
+ assert.throws(()=>ptoProjection({...weeklyPtoCalendar,actualPaydays:{confirmedThrough:'2027-03-19',overrides:[{scheduledDate:'2027-03-05',actualDate:'2027-03-04',amount:0}]}}),/scheduled date and actual date/);
+ assert.throws(()=>ptoProjection({...weeklyPtoCalendar,balanceDate:'2026-12-28',projectDate:'2027-01-08',nextPayDate:'2027-01-01',
+  actualPaydays:actualPto([['2027-01-01','2026-12-31']],'2027-01-08')}),/across the plan-year boundary/);
+});
+t('moved PTO pay dates preserve 27th/53rd elections while actual eligibility and caps stay chronological',()=>{
+ for(const [frequency,annual,credited] of [['weekly','416',800],['biweekly','104',400]]){
+  const x={...weeklyPtoCalendar,frequency,annual,hireDate:'2026-01-01',balanceDate:'2026-12-27',projectDate:'2026-12-31',nextPayDate:'2026-12-31',
+   actualPaydays:actualPto([['2026-12-31','2026-12-30']],'2026-12-31')};
+  assert.throws(()=>ptoProjection(x),/extra pay date on 2026-12-30/);
+  const skip=ptoProjection({...x,extraPay:'skip'});
+  assert.deepEqual(skip.ledger.map(row=>[row.date,row.event,row.added]),[['2026-12-30','Extra date skipped',0]]);
+  assert.equal(ptoProjection({...x,extraPay:'credit'}).accrued,credited);
+ }
+ const moved=actualPto([['2027-03-05','2027-03-04']]);
+ const wait=ptoProjection({...weeklyPtoCalendar,hireDate:'2027-03-03',waitDays:'2',projectDate:'2027-03-12',actualPaydays:moved});
+ assert.deepEqual(wait.ledger.map(x=>[x.date,x.event,x.added]),[['2027-03-04','Waiting period',0],['2027-03-12','Pay date',800]]);
+ const year=ptoProjection({...weeklyPtoCalendar,hireDate:'2026-09-01',resetMonth:'4',openingBasis:'plan-year-opening',
+  balanceDate:'2027-04-01',projectDate:'2027-04-02',nextPayDate:'2027-04-02',balance:'44',carry:'40',max:'45',
+  used:'8',usedDate:'2027-04-01',actualPaydays:actualPto([['2027-04-02','2027-04-01']],'2027-04-02')});
+ assert.deepEqual(year.ledger.map(x=>[x.date,x.opening,x.expired,x.added,x.skipped,x.used,x.closing]),
+  [['2027-04-01',4400,400,500,300,800,3700]]);
 });
 
 t('extra biweekly payday requires a choice even when the balance is from December',()=>{
@@ -403,4 +524,31 @@ t('only a nonexistent elapsed meal start is classified as the advanced meal fiel
  }
  const recovered=run([{...sample,mealStart:'03:00'}],opts);
  assert.deepEqual([recovered.valid,recovered.totalMinutes,recovered.grossCents,recovered.errors],[true,45,1800,[]]);
+});
+
+t('multiple dated PTO uses free cap space, sort by date and debit after same-day credit',()=>{
+ const in0={...datedPtoBase,used:0,leaveLog:'2026-12-31 2\n\n2026-12-15 8'};
+ const result=ptoProjection(in0);
+ assert.deepEqual([result.hundredths,result.accrued,result.capLost],[7600,800,0]);
+ assert.deepEqual(result.datedUses,[
+  {date:'2026-12-15',used:800,before:7800,after:7000,belowZero:false},
+  {date:'2026-12-31',used:200,before:7800,after:7600,belowZero:false}
+ ]);
+ assert.deepEqual(result.ledger.map(r=>[r.date,r.event,r.added,r.used,r.closing]),[
+  ['2026-12-15','Leave',0,800,7000],['2026-12-31','Pay date + Leave',800,200,7600]
+ ]);
+ assert.deepEqual(ptoProjection({...in0,leaveLog:'  '}),ptoProjection({...datedPtoBase,used:0}));
+});
+t('multiple dated PTO uses reject ambiguity, duplicates and dates outside the projection',()=>{
+ const run=(leaveLog,other={})=>ptoProjection({...datedPtoBase,used:0,leaveLog,...other});
+ assert.throws(()=>run('2026-12-15 4',{used:2}),/not both/);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-15 2'),/line 2:.*same date/);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-32 2'),/line 2:.*valid calendar date/);
+ for(const log of ['2026-12-01 4','2027-01-01 4'])assert.throws(()=>run(log),/inside the projection/);
+ for(const log of ['2026-12-15 0','2026-12-15 -1','2026-12-15 1.234'])assert.throws(()=>run(log),/positive hours/);
+ const recovered=run('2026-12-15 4\n2026-12-31 2',{balance:2});
+ assert.equal(recovered.shortfall,false);assert.equal(recovered.datedUses[0].belowZero,true);
+ assert.throws(()=>run('2026-12-15 4\n2026-12-31 2',{balance:2,negative:'block'}),/2026-12-15/);
+ const plan=run('2027-01-01 4',{openingBasis:'plan-year-opening',balanceDate:'2027-01-01',projectDate:'2027-01-01',frequency:'annual',annual:8,balance:2});
+ assert.equal(plan.hundredths,600);
 });

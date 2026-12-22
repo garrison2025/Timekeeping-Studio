@@ -43,19 +43,97 @@ export function ptoOpeningBalance(value,negativePolicy){
 
 const daysPeriod={weekly:7,biweekly:14}, count={weekly:52,biweekly:26,semimonthly:24,monthly:12,annual:1,hourly:10000};
 const lastOfMonth=(year,month)=>Math.trunc(Date.UTC(year,month,0)/86400000);
+export function parsePaydayAdjustments(raw){
+  if(typeof raw!=='string'||raw.length>3200)throw new RangeError('Use no more than 100 short payday adjustment lines.');
+  const result=[];
+  raw.split(/\r?\n/).forEach((record,index)=>{
+    const line=record.trim();
+    if(!line)return;
+    const pair=/^(\d{4}-\d{2}-\d{2})[ \t]+(\d{4}-\d{2}-\d{2})$/.exec(line);
+    if(!pair)throw new RangeError('Payday adjustment line '+(index+1)+': enter the scheduled and actual dates separated by a space (YYYY-MM-DD).');
+    if(result.length===100)throw new RangeError('Use at most 100 payday adjustments.');
+    result.push({scheduledDate:pair[1],actualDate:pair[2]});
+  });
+  return result;
+}
+
+const hasExactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+
+// A confirmed calendar changes individual dates, not the underlying pay slots.
+// Keep it entirely separate from recurrence so legacy projections need no migration.
+function confirmedPaydays(spec,{first,step,firstIncluded,project,asOf,yearStart}){
+  if(!step||first==null)throw new RangeError('Dated pay adjustments require a weekly or biweekly projection with new dates.');
+  if(!hasExactKeys(spec,['confirmedThrough','overrides'])||!Array.isArray(spec.overrides)||spec.overrides.length>100)
+    throw new RangeError('Provide a confirmed payroll date and at most 100 dated pay adjustments.');
+  const through=dayNumber(spec.confirmedThrough);
+  if(through<project)throw new RangeError('Confirm the dated pay calendar through the projection date.');
+  if(through-asOf>366*10)throw new RangeError('The confirmed pay calendar must be within ten years.');
+  const planYear=day=>{
+    const year=Number(isoDay(day).slice(0,4));return year-Number(day<yearStart(year));
+  };
+  const adjustments=new Map();
+  for(const item of spec.overrides){
+    if(!hasExactKeys(item,['scheduledDate','actualDate']))
+      throw new RangeError('Each pay adjustment needs its scheduled date and actual date.');
+    const slot=dayNumber(item.scheduledDate), pay=dayNumber(item.actualDate);
+    if(slot<firstIncluded||slot>through||pay<firstIncluded||pay>through)
+      throw new RangeError('Both pay dates must fall inside the confirmed projection window.');
+    if(slot<first||(slot-first)%step!==0)
+      throw new RangeError('An adjusted scheduled date must follow the regular payroll cadence.');
+    if(adjustments.has(slot))throw new RangeError('A scheduled pay date can be adjusted only once.');
+    if(pay===slot)throw new RangeError('Remove a pay adjustment that does not change its date.');
+    // There is no separate employer rule for assigning a cross-year pay slot.
+    if(planYear(slot)!==planYear(pay))throw new RangeError('A pay adjustment cannot move a credit across the plan-year boundary.');
+    adjustments.set(slot,pay);
+  }
+  const byDate=new Map();
+  let previous=-Infinity;
+  for(let slot=first;slot<=through;slot+=step){
+    const pay=adjustments.get(slot)??slot;
+    if(pay<=previous)throw new RangeError('Actual pay dates cannot duplicate or reverse the regular payroll order.');
+    byDate.set(pay,slot);previous=pay;
+  }
+  return byDate;
+}
+
 export function ptoProjection(input) {
   const hire=dayNumber(input.hireDate),asOf=dayNumber(input.balanceDate),project=dayNumber(input.projectDate);
   if(asOf<hire)throw new RangeError('Balance date cannot be before hire.');
   if(project<asOf||project-asOf>366*10)throw new RangeError('Projection must be on or after the balance date and within ten years.');
+  const basis=input.openingBasis??'snapshot';
+  if(!['snapshot','plan-year-opening'].includes(basis))throw new RangeError('Choose whether your opening balance is end of day or before plan-year events.');
+  const planOpening=basis==='plan-year-opening', firstIncluded=asOf+(planOpening?0:1);
   const frequency=input.frequency;
   if(!Object.hasOwn(count,frequency))throw new RangeError('Choose a supported pay frequency.');
   const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):asHundred(input.annual,'Annual allowance'), start=ptoOpeningBalance(input.balance,input.negative), used=asHundred(input.used||'0','Additional PTO used');
   const useDay=input.usedDate===''||input.usedDate==null?null:dayNumber(input.usedDate);
   if(useDay!=null){
     if(useDay<asOf)throw new RangeError('This use date is before the opening balance. Earlier use should already be included in that balance.');
-    if(useDay===asOf)throw new RangeError('The opening balance is for the end of that date. Include that day’s use in the opening balance and project additional use from the next day.');
+    if(!planOpening&&useDay===asOf)throw new RangeError('The opening balance is for the end of that date. Include that day’s use in the opening balance and project additional use from the next day.');
     if(useDay>project)throw new RangeError('PTO use cannot be after the projection date.');
     if(!used)throw new RangeError('Enter the hours used on the selected PTO use date.');
+  }
+  // Multiple dated debits are an alternative to the legacy single-use fields.
+  // Sort through calendar iteration, not the order in which lines were entered.
+  const leaveByDay=new Map(), datedUses=[];
+  const leaveLog=input.leaveLog??'';
+  if(typeof leaveLog!=='string'||leaveLog.length>3200)throw new RangeError('Use at most 100 short dated PTO use lines.');
+  if(leaveLog.trim()){
+    if(used||useDay!==null)throw new RangeError('Use either the single PTO amount and date or the dated PTO list, not both.');
+    for(const [index,line] of leaveLog.split(/\r?\n/).entries()){
+      if(!line.trim())continue;
+      const match=/^(\d{4}-\d{2}-\d{2})[ \t]+(\d{1,5}(?:\.\d{1,2})?)$/.exec(line.trim());
+      if(!match)throw new RangeError('PTO use line '+(index+1)+': enter a date and positive hours (YYYY-MM-DD 4.50).');
+      let day;
+      try{day=dayNumber(match[1]);}catch(error){throw new RangeError('PTO use line '+(index+1)+': '+error.message);}
+      const amount=asHundred(match[2],'PTO use line '+(index+1)+' hours');
+      if(day<firstIncluded||day>project)throw new RangeError('PTO use line '+(index+1)+': date must be inside the projection, excluding an end-of-day opening date.');
+      if(!amount)throw new RangeError('PTO use line '+(index+1)+': enter positive hours.');
+      if(leaveByDay.has(day))throw new RangeError('PTO use line '+(index+1)+': Combine PTO use on the same date into one entry.');
+      if(leaveByDay.size===100)throw new RangeError('Use at most 100 dated PTO use entries.');
+      leaveByDay.set(day,amount);
+    }
   }
   const max=input.max===''||input.max==null?null:asHundred(input.max,'Maximum balance');
   const carry=input.carry===''||input.carry==null?null:asHundred(input.carry,'Annual carryover');
@@ -63,46 +141,55 @@ export function ptoProjection(input) {
   const eligible=hire+int(input.waitDays||0,'Waiting days',3650);
   const reset=int(input.resetMonth||1,'Start month',12);
   if(!reset)throw new RangeError('Choose a start month from 1 to 12.');
+  const yearStart=year=>Date.UTC(year,reset-1,1)/86400000;
+  const openingYear=Number(isoDay(asOf).slice(0,4));
+  if(planOpening&&asOf!==yearStart(openingYear))throw new RangeError('For a plan-year opening, enter the first day of the selected plan year.');
   const scale=count[frequency],ledger=[],worked=new Map();
   const dayHours=asHundred(input.dayHours||8,'Hours per day');
   if(!dayHours||dayHours>2400)throw new RangeError('Enter more than 0 and at most 24 hours per day.');
   if(frequency==='hourly'){
     const log=String(input.workLog||'').trim();
-    // No work dates can follow an end-of-day opening in a zero-day projection.
-    // Still validate supplied entries, and require actual entries for a forward projection.
-    const lines=(log!==''||project>asOf)?log.split(/\r?\n/):[];
+    // A same-day snapshot has no new work to include, but a plan-year opening
+    // includes that first date. Validate any supplied log in either mode.
+    const lines=(log!==''||project>=firstIncluded)?log.split(/\r?\n/):[];
     for(const line of lines){
       const [date,hours,extra]=line.trim().split(/\s+/);
       if(!date||!hours||extra)throw new RangeError('Use one date and actual hours per line, for example 2026-12-14 8.');
       const day=dayNumber(date),amount=asHundred(hours,'Hours worked');
-      if(day<=asOf||day>project||worked.has(day)||amount>2400)throw new RangeError('Enter one unique date after the opening date through the projection date, with 0–24 hours worked.');
+      if(day<firstIncluded||day>project||worked.has(day)||amount>2400)throw new RangeError(planOpening?
+        'Enter one unique work date on or after the plan-year opening through the projection date, with 0–24 hours worked.':
+        'Enter one unique date after the opening date through the projection date, with 0–24 hours worked.');
       worked.set(day,amount);
     }
   }
   const maxScaled=max==null?Infinity:max*scale,carryScaled=carry==null?Infinity:carry*scale;
   const periods=daysPeriod[frequency];
-  // An end-of-day opening already includes that date's pay credit.
-  // There is no next payroll event to model in a same-day projection.
-  const first=periods&&project>asOf?dayNumber(input.nextPayDate):null;
-  if(first!=null&&(first<=asOf||first-asOf>periods))throw new RangeError('Enter the first pay date after your balance date (within one pay period).');
+  // A regular pay date may land on day one only in before-events mode.
+  const first=periods&&project>=firstIncluded?dayNumber(input.nextPayDate):null;
+  if(first!=null&&(first<firstIncluded||first-firstIncluded>=periods))throw new RangeError(planOpening?
+    'Enter the first pay date on or after the plan-year opening (within one pay period).':
+    'Enter the first pay date after your balance date (within one pay period).');
+  const actualPaySlots=input.actualPaydays===undefined?null:
+    confirmedPaydays(input.actualPaydays,{first,step:periods,firstIncluded,project,asOf,yearStart});
   let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0;
   const calendarYears=[];
-  const yearStart=year=>Date.UTC(year,reset-1,1)/86400000;
-  const openingYear=Number(isoDay(asOf).slice(0,4));
   let yearLedger={year:openingYear-Number(asOf<yearStart(openingYear)),scheduled:0,credited:0,carryLost:0};
   const round=x=>Math.round(x/count[frequency]);
   let datedUse=null;
-  for(let day=asOf+1;day<=project;day++){
+  for(let day=firstIncluded;day<=project;day++){
     const iso=isoDay(day),y=+iso.slice(0,4),m=+iso.slice(5,7),d=+iso.slice(8);
     const opening=bal;
     let expired=0,added=0,skipped=0,event='';
     if(day===yearStart(y)){
       const lost=Math.max(0,bal-carryScaled); bal-=lost; lostCarry+=lost;expired=lost;event='Carryover';
-      calendarYears.push(yearLedger); yearLedger={year:y,scheduled:0,credited:0,carryLost:lost};
+      if(day!==asOf)calendarYears.push(yearLedger);
+      yearLedger={year:y,scheduled:0,credited:0,carryLost:lost};
     }
     // Explicit zero dates are valid entries, but never earn or log a credit.
+    const scheduledSlot=periods?(actualPaySlots?actualPaySlots.get(day):
+      day>=first&&(day-first)%periods===0?day:undefined):undefined;
     const payday=frequency==='annual'?day===yearStart(y):frequency==='hourly'?(worked.get(day)??0)>0:
-      periods?(day>=first&&(day-first)%periods===0):day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
+      periods?scheduledSlot!==undefined:day===lastOfMonth(y,m)||(frequency==='semimonthly'&&d===15);
     if(payday){
       let scheduled=frequency==='hourly'?annual*worked.get(day):annual;
       let label=frequency==='hourly'?'Hours worked':frequency==='annual'?'Annual grant':'Pay date';
@@ -110,7 +197,9 @@ export function ptoProjection(input) {
       else if(periods){
         // Count earlier pay dates even when a projection starts mid-year.
         const origin=Math.max(yearStart(yearLedger.year),eligible);
-        if(Math.floor((day-origin)/periods)>=scale){
+        // A moved date changes eligibility, balance and use chronology, but
+        // not the original slot's 27th/53rd status within this plan year.
+        if(Math.floor((scheduledSlot-origin)/periods)>=scale){
           if(!['skip','credit'].includes(input.extraPay))throw new RangeError('Choose how to handle an extra pay date on '+iso+'.');
           if(input.extraPay==='skip'){scheduled=0;label='Extra date skipped';}
           else label='Extra credit';
@@ -125,23 +214,27 @@ export function ptoProjection(input) {
     }
     // Each date applies any carryover cutoff, then any new credit and cap,
     // then any PTO used on that date.
-    if(day===useDay||(useDay===null&&day===project&&used)){
+    const debit=leaveByDay.get(day)??(day===(useDay??project)?used:0);
+    if(debit){
+      event+=(event?' + ':'')+'Leave';
       const before=bal;
-      bal-=used*count[frequency];
+      bal-=debit*scale;
       if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance on '+iso+'.');
-      if(useDay!==null)datedUse={date:iso,used,before:round(before),after:round(bal),belowZero:bal<0};
+      const entry={date:iso,used:debit,before:round(before),after:round(bal),belowZero:bal<0};
+      if(leaveByDay.has(day))datedUses.push(entry);
+      else if(useDay!==null)datedUse=entry;
     }
-    const debit=day===(useDay??project)?used:0;
     if(event||debit){
       // Show the deltas between rounded stages, so the visible ledger adds up.
       // Accrual and cap calculations above keep full precision.
       const before=round(opening), afterExpiry=round(opening-expired), closing=round(bal);
-      ledger.push({date:iso,event:event||'Leave',opening:before,expired:before-afterExpiry,
-        added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing});
+      ledger.push({date:iso,event,opening:before,expired:before-afterExpiry,
+        added:closing+debit-afterExpiry,skipped:round(skipped),used:debit,closing,
+        ...(scheduledSlot!==undefined&&scheduledSlot!==day?{scheduledPayDate:isoDay(scheduledSlot)}:{})});
     }
   }
   calendarYears.push(yearLedger);
-  if(asOf===project&&used){
+  if(!planOpening&&asOf===project&&used){
     bal-=used*scale;
     if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance.');
     ledger.push({date:input.projectDate,event:'Leave',opening:start,expired:0,added:0,skipped:0,used,closing:round(bal)});
@@ -149,5 +242,6 @@ export function ptoProjection(input) {
   const result=bal;
   return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
+    ...(leaveByDay.size?{datedUses}:{}),
     calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
 }

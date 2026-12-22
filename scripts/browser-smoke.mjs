@@ -275,12 +275,16 @@ try{
  try{
   const num=await tab(numericDraftContext);
   await num.go('/','#shift-0 input');
+  // Today may not be Monday. Expand this specific quick-day panel before
+  // sending real input to its controls, which are inert while collapsed.
+  if(await num.js('document.querySelector("#shift-0 .fold-day")?.getAttribute("aria-expanded")==="false"'))
+   await num.click('#shift-0 .fold-day');
   await num.fill('#shift-0 [data-key=in]','09:00');
   await num.fill('#shift-0 [data-key=out]','17:00');
   await num.fill('#shift-0 [data-key=meal]','30');
   await num.until('document.querySelector("#save-state").textContent.includes("revision 1")','initial 30-minute meal saved');
   const old=await num.js('localStorage.getItem("timekeeping-studio:v1")');
-  await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').focus()');
+  assert.equal(await num.js('(()=>{const e=document.querySelector(\'#shift-0 [data-key=meal]\');e.focus();return document.activeElement===e})()'),true,'meal input receives focus before native incomplete value');
   await num.cmd('Input.insertText',{text:'e'});
   assert.equal(await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').validity.badInput'),true);
   await num.click('#save');
@@ -628,6 +632,13 @@ try{
   assert.equal(await repeatPage.js('document.querySelector("#hide-rate").checked && !document.querySelector("#print").disabled'),true);
   assert.equal(await repeatPage.js('document.querySelector("#notes").value'), 'PRIVATE-FOLD-NOTE-805.37');
   assert.match(await repeatPage.text('#totals'),/0:30.*0\.50/);
+  await repeatPage.js('window.foldCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.foldCopies.push(s);return Promise.resolve();}}})');
+  await repeatPage.click('#copy-summary');
+  await repeatPage.until('window.foldCopies.length===1','real time-only Copy summary invokes the clipboard once');
+  const foldCopy=await repeatPage.js('window.foldCopies[0]');
+  assert.match(foldCopy,/Repeated clock entries:\n2026-11-01 · In 01:45: first occurrence \(UTC-04:00\); Out 01:15: second occurrence \(UTC-05:00\)/);
+  assert.match(foldCopy,/Worked: 0:30 · 0\.50 h/);
+  assert.doesNotMatch(foldCopy,/PRIVATE-FOLD-NOTE|805\.37|123\.45|61\.73|Hourly rate|Estimated gross|\(\+1 day\)/i);
   for(const [paper,paperWidth,paperHeight] of [['Letter',8.5,11],['A4',8.2677,11.6929]]){
    const pdf=await repeatPage.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
    const path=join(artifacts,'repeated-clock-time-only-'+paper.toLowerCase()+'.pdf');
@@ -1419,6 +1430,24 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 2\.00 h.*cap 6\.00 h.*2026-12-31: 8\.00 h; balance before 80\.00 h, after 72\.00 h/);
  await pto.fill('[name=usedDate]','');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*No use date entered: 8\.00 h deducted at the end/);
+ await pto.fill('[name=used]','0');
+ await pto.fill('[name=leaveLog]','2026-12-31 2\n2026-12-15 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 76\.00 h.*10\.00 h used across 2 dated entries/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[1].textContent,row.children[6].textContent,row.children[7].textContent])'),[
+  ['2026-12-15','Leave','8.00','70.00'],['2026-12-31','Pay date + Leave','2.00','76.00']
+ ]);
+ await pto.fill('[name=balance]','2');
+ assert.equal(await pto.text('#pto-result'),'');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Balance falls below zero on 2026-12-15/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-15 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*Combine PTO use on the same date/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-32 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*valid calendar date/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),0);
+ await pto.fill('[name=leaveLog]','');
+ await pto.fill('[name=balance]','78');
+ await pto.fill('[name=used]','8');
  await pto.fill('[name=usedDate]','2026-12-01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date.*from the next day/);
  await pto.fill('[name=frequency]','hourly');
@@ -1437,12 +1466,14 @@ try{
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'2027-01-01');
  assert.equal(await pto.text('#pto-result'),priorPtoOutput);
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['4.25','2026-12-20,8','2026-12-18','credit']);
+ await pto.fill('[name=leaveLog]','2027-01-01 1');
  await pto.js('(window.ptoReview.allow=true)');
  await pto.click('#pto-example');
  assert.equal(await pto.js('window.ptoReview.calls'),2);
  await pto.js('window.ptoReview.restore()');
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','','']);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
+ assert.equal(await pto.js('document.querySelector("[name=leaveLog]").value'),'');
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
  // Opening and projection dates are both end-of-day: no next payroll is needed.
  for(const period of ['weekly','biweekly']){
@@ -1485,6 +1516,83 @@ try{
  await pto.fill('[name=workLog]','2026-12-20 24.01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/0–24 hours worked/);
 
+ assert.equal(await pto.js('document.querySelector("[name=openingBasis]").value'),'snapshot');
+ for(const [key,value] of Object.entries({frequency:'annual',hireDate:'2027-01-01',balanceDate:'2027-01-01',
+   projectDate:'2027-01-01',balance:'0',annual:'80',used:'8',usedDate:'2027-01-01',max:'80',carry:'40',negative:'block'}))
+  await pto.fill('[name='+key+']',value);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ await pto.fill('[name=openingBasis]','plan-year-opening');
+ assert.equal(await pto.text('#pto-opening-date-label'),'Plan-year opening date');
+ assert.match(await pto.text('#pto-use-guide'),/on or after the opening date/);
+ assert.equal(await pto.text('#pto-result'),'','changing basis clears the old projection');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 80\.00 h in 1 credit event/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>[...r.children].map(c=>c.textContent))'),[
+  ['2027-01-01','Carryover + Annual grant + Leave','0.00','0.00','80.00','0.00','8.00','72.00'],
+ ]);
+ await pto.fill('[name=frequency]','weekly');
+ assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required'),true);
+ await pto.fill('[name=openingBasis]','snapshot');
+ assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
+ assert.equal(await pto.text('#ledger'),'');
+ assert.match(await pto.text('#pto-opening-date-label'),/end of day/);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ console.log('PTO plan-year opening: native controls, one +80/-8 opening-day row, next payday state and unchanged default guard.');
+ for(const [key,value] of Object.entries({frequency:'weekly',hireDate:'2026-09-01',balanceDate:'2027-03-03',
+   projectDate:'2027-03-11',balance:'0',annual:'416',used:'0',usedDate:'',max:'',carry:'',negative:'block',
+   nextPayDate:'2027-03-05',extraPay:'skip',resetMonth:'1',waitDays:'0'}))
+  await pto.fill('[name='+key+']',value);
+ const adjustmentState=()=>pto.js('(()=>{const form=document.querySelector("#ptoform");return [document.querySelector("#pto-pay-adjustments").open,document.querySelector("#pto-pay-adjustment-fields").disabled,form.elements.useConfirmedPayroll.checked,form.elements.confirmedPayThrough.required];})()');
+ const firstRow=()=>pto.js('[...document.querySelectorAll("#ledger tbody tr:first-child > *")].slice(0,2).map(e=>e.textContent)');
+ await ptoSubmit();
+ assert.deepEqual(await adjustmentState(),[false,true,false,false],'ordinary PTO defaults to a collapsed, disabled pay calendar');
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h/);
+ assert.deepEqual(await firstRow(),['2027-03-05','Pay date']);
+ await pto.click('#pto-pay-adjustments > summary');
+ await pto.click('[name=useConfirmedPayroll]');
+ assert.deepEqual(await adjustmentState(),[true,false,true,true]);
+ assert.match(await pto.text('#pto-next-pay-label'),/normal scheduled payday/);
+ assert.equal(await pto.text('#pto-result'),'','switching schedule clears the prior projection');
+ await pto.click('#pto-pay-adjustments > summary');
+ await ptoSubmit();
+ assert.deepEqual(await adjustmentState(),[true,false,true,true],'missing required coverage reveals the closed optional fields');
+ await pto.fill('[name=confirmedPayThrough]','2027-03-10');
+ await pto.fill('[name=changedPaydays]','2027-03-05 2027-03-04');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Confirm the dated pay calendar through the projection date/);
+ assert.equal(await pto.text('#ledger'),'');
+ await pto.fill('[name=confirmedPayThrough]','2027-03-19');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*calendar confirmed through 2027-03-19/);
+ assert.deepEqual(await firstRow(),['2027-03-04','Pay date · originally scheduled 2027-03-05']);
+ assert.equal(await pto.text('#ledger thead th:first-child'),'Actual date');
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
+ await pto.fill('[name=used]','12');
+ await pto.fill('[name=usedDate]','2027-03-11');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/exceeds the available balance on 2027-03-11/);
+ assert.equal(await pto.text('#ledger'),'');
+ await pto.fill('[name=projectDate]','2027-03-12');
+ await pto.fill('[name=usedDate]','2027-03-12');
+ await pto.click('#pto-pay-adjustments > summary');
+ assert.deepEqual(await adjustmentState(),[false,false,true,true],'closing the disclosure preserves the opted-in schedule');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 4\.00 h/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody th")].map(e=>e.textContent)'),['2027-03-04','2027-03-12']);
+ await pto.click('#pto-pay-adjustments > summary');
+ await pto.click('[name=useConfirmedPayroll]');
+ await pto.fill('[name=used]','0');await pto.fill('[name=usedDate]','');
+ await ptoSubmit();
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody th")].map(e=>e.textContent)'),['2027-03-05','2027-03-12']);
+ assert.equal(await pto.text('#ledger thead th:first-child'),'Date');
+ assert.doesNotMatch(await pto.text('#pto-result'),/calendar confirmed/);
+ await pto.click('[name=useConfirmedPayroll]');
+ await pto.fill('[name=frequency]','monthly');
+ assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=useConfirmedPayroll]").disabled && document.querySelector("#pto-pay-adjustment-fields").disabled'),true);
+ assert.deepEqual(await pto.js('[...new FormData(document.querySelector("#ptoform")).keys()].filter(k=>/Confirmed|confirmed|changedPaydays/.test(k))'),[]);
+ console.log('PTO actual-payday override: fixed schedule unchanged, one moved date audited, confirmed coverage and no false pre-payday leave.');
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
  for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){

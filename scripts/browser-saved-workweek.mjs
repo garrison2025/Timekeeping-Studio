@@ -96,6 +96,21 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  assert.equal(await page.js(domVal(control('payday'))),'2026-12-23');
  assert.equal(await page.text('#period-start-caption'),'Pay period start date');
  assert.match(await page.text('#totals'),/\$950\.00/);
+ const readPaidCopy=async()=>{
+  await page.js('window.workweekCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.workweekCopies.push(s);return Promise.resolve();}}})');
+  await page.click('#copy-summary');
+  const preview=await page.js(domVal('#pay-copy-preview'));
+  assert.equal(await page.js('window.workweekCopies.length'),0);
+  await page.click('#confirm-pay-copy');
+  await page.until('window.workweekCopies.length===1','paid fixed-workweek summary copied after consent');
+  assert.equal(await page.js('window.workweekCopies[0]'),preview);
+  return preview;
+ };
+ const ruledCopy=await readPaidCopy();
+ assert.match(ruledCopy,/Biweekly timesheet 2026-12-01 to 2026-12-14/);
+ assert.match(ruledCopy,/Fixed workweek anchor: 2026-12-05 00:00 · America\/New_York/);
+ assert.match(ruledCopy,/Pay date: 2026-12-23/);
+ assert.match(ruledCopy,/Estimated gross: \$950\.00/);
  const filename='timesheet-2026-12-01.csv';
  const {frameTree}=await page.cmd('Page.getFrameTree');
  const csv=await readCompletedWorkweekCsv(downloadEvents,{filename,frameId:frameTree.frame.id,trigger:()=>page.click('#csv'),
@@ -123,5 +138,22 @@ export async function assertSavedWorkweekInBrowser(page,confirmNative,downloadDi
  await page.cmd('Page.reload');
  await page.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','reload after durable removal');
  assert.match(await page.text('#totals'),/\$900\.00/);
+ const legacyCopy=await readPaidCopy();
+ assert.doesNotMatch(legacyCopy,/Fixed workweek anchor:|Pay date:/);
+ assert.match(legacyCopy,/Estimated gross: \$900\.00/);
+ await page.click(panel+' summary');
+ for(const [key,value] of Object.entries({anchorDate:'2026-12-05',anchorTime:'00:00',from:'2026-12-05',through:'2026-12-09',payday:''}))await page.fill(control(key),value);
+ await page.click(control('run'));
+ await confirmNative(page,control('apply-rule'),true);
+ await page.until('document.querySelector("#save-state").textContent.includes("revision 4")','saved same independent rule without a pay date');
+ assert.equal(await page.js(domVal(control('payday'))),'');
+ await page.fill('#notes','PRIVATE-WORKWEEK-NOTES');
+ await page.click('#privacy-switch');
+ await page.click('#copy-summary');
+ await page.until('window.workweekCopies.length===2','time-only summary copied without paid confirmation');
+ const privateCopy=await page.js('window.workweekCopies[1]');
+ assert.match(privateCopy,/Fixed workweek anchor: 2026-12-05 00:00 · America\/New_York/);
+ assert.match(privateCopy,/Worked: 45:00/);
+ assert.doesNotMatch(privateCopy,/Pay date:|PRIVATE-WORKWEEK-NOTES|Estimated gross|\$950\.00|20\.00/);
  console.log('Saved workweek: native confirm queues immediate verified save or removal; pending controls and old estimate stay honest until durably written.');
 }
