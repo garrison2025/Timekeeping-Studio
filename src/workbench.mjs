@@ -1,3 +1,4 @@
+import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
@@ -576,6 +577,9 @@ export async function startWorkbench(bi){
     id('print-report').replaceChildren();
     if(id('export-msg').querySelector('textarea'))exportMsg('');
     id('hidden-pay-note').hidden=!state.hideRate;
+    id('bulk-rate-panel').hidden=state.hideRate;
+    if(state.hideRate){id('bulk-rate').value='';id('bulk-rate-status').textContent='';}
+
     workweekPreview?.sourceChanged(state.zone);
     savedWorkweek?.sourceChanged(state);
     if(bi)syncPayPeriodDateCaption(id('period-start-caption'),id('period-start-caption-hint'),state);
@@ -783,6 +787,38 @@ export async function startWorkbench(bi){
   id('header-pref-clear').addEventListener('click',()=>{
     try{headerPrefs.clear();headerMessage('Saved details cleared. Existing time cards are unchanged.');}
     catch{headerMessage('Could not clear saved details in this browser.');}
+  });
+  const ratePrefs=createRatePreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const bulkRate=id('bulk-rate'),rateMessage=message=>id('bulk-rate-status').textContent=message;
+  id('bulk-rate-apply').addEventListener('click',()=>{
+    if(state.hideRate||blockUnfinishedRepaint())return;
+    try{
+      const {rate,indices}=prepareRateFill(state,bulkRate.value);
+      if(!indices.length){rateMessage('No completed worked shifts have missing rates. Nothing changed.');return;}
+      for(const index of indices)state.rows[index].rate=rate;
+      update(true);rateMessage('Filled '+indices.length+' missing hourly rate(s). Existing rates and paid leave were not changed.');
+    }catch(error){rateMessage('No rates changed. '+error.message);}
+  });
+  id('bulk-rate-save').addEventListener('click',()=>{
+    if(state.hideRate)return;
+    try{bulkRate.value=ratePrefs.save(bulkRate.value);rateMessage('Hourly rate saved on this private browser only. No card changed.');}
+    catch{rateMessage('Rate not saved. Enter a valid hourly rate and allow local storage.');}
+  });
+  id('bulk-rate-load').addEventListener('click',()=>{
+    if(state.hideRate)return;
+    try{
+      const rate=ratePrefs.read();
+      if(rate===null){rateMessage('No saved rate. Enter one and save it first.');return;}
+      bulkRate.value=rate;rateMessage('Saved rate loaded. Review it before filling shifts.');
+    }catch{rateMessage('Saved rate could not be read. Clear or replace it.');}
+  });
+  id('bulk-rate-clear').addEventListener('click',()=>{
+    try{ratePrefs.clear();rateMessage('Saved rate cleared. Existing rates and cards were not changed.');}
+    catch{rateMessage('Could not clear the saved rate in this browser.');}
   });
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
@@ -1032,6 +1068,10 @@ export async function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
   try{await store.refresh();}catch{/* Render the unavailable archive without allowing destructive actions. */}
   const notify=msg=>message.textContent=msg;
+  id('clear-rate-pref').addEventListener('click',()=>{
+    try{createRatePreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved hourly rate cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear the saved hourly rate in this browser.');}
+  });
   id('clear-header-pref').addEventListener('click',()=>{
     try{createHeaderPreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved header details cleared. Existing cards are unchanged.');}
     catch{notify('Could not clear saved header details in this browser.');}
