@@ -986,6 +986,29 @@ try{
   assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
   assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:prefCtx});}
+ // Header details are opt-in, applied only to blank fields, and can be
+ // cleared from the archive without deleting existing time cards.
+ const {browserContextId:headerCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const h1=await tab(headerCtx);await h1.go('/','#shift-0 input');
+  await h1.fill('#company','FICTIONAL-COMPANY');await h1.fill('#employee','FICTIONAL-EMPLOYEE');await h1.fill('#department','FICTIONAL-DEPT');
+  await h1.fill('#signature','DO-NOT-SAVE-SIGNATURE');await h1.fill('#notes','DO-NOT-SAVE-NOTES');
+  await h1.click('#header-pref-save');
+  assert.match(await h1.text('#header-pref-status'),/Details saved on this browser only/);
+  assert.deepEqual(await h1.js('JSON.parse(localStorage.getItem("timekeeping-studio:header:v1")).header'),{company:'FICTIONAL-COMPANY',employee:'FICTIONAL-EMPLOYEE',department:'FICTIONAL-DEPT'});
+  const h2=await tab(headerCtx);await h2.go('/biweekly-time-card-calculator/','#shift-0 input');
+  assert.equal(await h2.js('document.querySelector("#employee").value'),'','profile does not automatically populate a blank card');
+  await h2.fill('#company','OTHER-COMPANY');await h2.click('#header-pref-apply');
+  assert.match(await h2.text('#header-pref-status'),/Filled 2 empty field/);
+  assert.deepEqual(await h2.js('["company","employee","department","signature","notes"].map(k=>document.getElementById(k).value)'),['OTHER-COMPANY','FICTIONAL-EMPLOYEE','FICTIONAL-DEPT','','']);
+  const archive=await tab(headerCtx);await archive.go('/my-timesheets/','#clear-header-pref');
+  await archive.click('#clear-header-pref');
+  assert.match(await archive.text('#library-message'),/Saved header details cleared/);
+  assert.equal(await archive.js('localStorage.getItem("timekeeping-studio:header:v1")'),null);
+  assert.equal(await h2.js('document.querySelector("#employee").value'),'FICTIONAL-EMPLOYEE');
+  await h2.click('#header-pref-apply');
+  assert.match(await h2.text('#header-pref-status'),/No saved details/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:headerCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
