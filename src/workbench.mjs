@@ -1,3 +1,4 @@
+import {createShiftPreference,SHIFT_PRESET_FIELDS} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
@@ -31,7 +32,7 @@ const anchorDate=s=>s==='daily'?today():monday();
 function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
 }
-const presetFields=['in','out','meal','mealStart'];
+const presetFields=SHIFT_PRESET_FIELDS;
 const shiftDetailFields=[...presetFields,'paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
 const untouchedWorkShift=row=>row?.kind==='work'&&row.overnight!==true&&shiftDetailFields.every(key=>row[key]==null||row[key]==='');
 const SHIFT_PRESETS=Object.freeze({
@@ -499,19 +500,53 @@ export async function startWorkbench(bi){
     presetTarget.disabled=presetApply.disabled=false;
     if(options.some(({index})=>String(index)===previous))presetTarget.value=previous;
   }
+  const prefs=createShiftPreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const savedOption=presetKind.querySelector('option[value=saved]'),clearPreset=id('preset-clear');
+  let savedPreset=null;
+  const setPresetFields=preset=>{for(const key of presetFields)id('preset-'+key).value=preset[key];};
+  const readPresetFields=()=>Object.fromEntries(presetFields.map(key=>[key,id('preset-'+key).value]));
+  const validPresetFields=()=>presetFields.every(key=>id('preset-'+key).reportValidity());
+  function showSavedPreset(preset,allowClear=false){
+    savedPreset=preset;savedOption.disabled=!preset;savedOption.hidden=!preset;
+    clearPreset.disabled=!preset&&!allowClear;
+  }
+  try{
+    showSavedPreset(prefs.read());
+    if(savedPreset){presetKind.value='saved';setPresetFields(savedPreset);}
+  }catch{showSavedPreset(null,true);presetStatus('Saved shift preset could not be read. Clear it or save a replacement; time cards are unaffected.');}
   presetKind.addEventListener('change',()=>{
-    const preset=SHIFT_PRESETS[presetKind.value];
-    if(preset)for(const key of presetFields)id('preset-'+key).value=preset[key];
+    const preset=presetKind.value==='saved'?savedPreset:SHIFT_PRESETS[presetKind.value];
+    if(preset)setPresetFields(preset);
     presetStatus('');
+  });
+  id('preset-save').addEventListener('click',()=>{
+    if(!validPresetFields())return;
+    try{
+      const preset=prefs.save(readPresetFields());
+      showSavedPreset(preset);presetKind.value='saved';setPresetFields(preset);
+      presetStatus('Shift preset saved only in this browser. No time card was changed.');
+    }catch(error){presetStatus('Preset not saved. '+error.message);}
+  });
+  clearPreset.addEventListener('click',()=>{
+    try{
+      prefs.clear();
+      if(presetKind.value==='saved')presetKind.value='custom';
+      showSavedPreset(null);
+      presetStatus('Saved shift preset cleared. Current values and time cards are unchanged.');
+    }catch{presetStatus('Could not clear the saved preset in this browser.');}
   });
   for(const key of presetFields)id('preset-'+key).addEventListener('input',()=>{presetKind.value='custom';presetStatus('');});
   presetApply.addEventListener('click',()=>{
     if(blockUnfinishedRepaint()){presetStatus(finishInputMessage());return;}
-    for(const key of presetFields){const field=id('preset-'+key);if(!field.reportValidity())return;}
+    if(!validPresetFields())return;
     if(presetTarget.value==='')return;
     const index=Number(presetTarget.value);
     try{
-      const proposed=prepareShiftPreset(state,index,Object.fromEntries(presetFields.map(key=>[key,id('preset-'+key).value])));
+      const proposed=prepareShiftPreset(state,index,readPresetFields());
       state.rows[index]=proposed;update(true);
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}

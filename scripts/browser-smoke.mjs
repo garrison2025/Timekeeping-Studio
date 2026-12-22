@@ -951,6 +951,27 @@ try{
   const persisted=await preset.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0]');
   assert.deepEqual([persisted.rows[0].in,persisted.rows[0].meal,persisted.rows[0].rate,persisted.rows[1].meal,persisted.rows[2].in,persisted.rows[2].out],['09:00','30','','0','22:00','06:30']);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:presetCtx});}
+ // A saved preference is isolated from actual cards and shared by both editors.
+ const {browserContextId:prefCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const pref=await tab(prefCtx);await pref.go('/','#shift-0 input');
+  const archiveBefore=await pref.js('localStorage.getItem("timekeeping-studio:v1")');
+  await pref.click('#shift-presets > summary');
+  await pref.fill('#preset-in','10:00');await pref.fill('#preset-out','18:30');await pref.fill('#preset-meal','45');await pref.fill('#preset-mealStart','13:00');
+  await pref.click('#preset-save');
+  assert.match(await pref.text('#preset-status'),/Shift preset saved only in this browser/);
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
+  assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
+  await pref.go('/biweekly-time-card-calculator/','#shift-0 input');
+  await pref.click('#shift-presets > summary');
+  assert.equal(await pref.js('document.querySelector("#preset-kind").value'),'saved');
+  assert.deepEqual(await pref.js('["in","out","meal","mealStart"].map(k=>document.getElementById("preset-"+k).value)'),['10:00','18:30','45','13:00']);
+  await pref.click('#preset-clear');
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:shift-preset:v1")'),null);
+  assert.equal(await pref.js('document.querySelector("#preset-in").value'),'10:00');
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
+  assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:prefCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
