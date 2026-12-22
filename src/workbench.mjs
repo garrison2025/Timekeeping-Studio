@@ -1,3 +1,4 @@
+import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
@@ -757,6 +758,32 @@ export async function startWorkbench(bi){
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
   id('week-time').addEventListener('change',e=>{if(applyPeriodAnchorEdit(state,e.target))update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
+  const headerPrefs=createHeaderPreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const headerMessage=message=>id('header-pref-status').textContent=message;
+  id('header-pref-save').addEventListener('click',()=>{
+    try{
+      headerPrefs.save(Object.fromEntries(HEADER_FIELDS.map(key=>[key,id(key).value])));
+      headerMessage('Details saved on this browser only. No other card was changed.');
+    }catch{headerMessage('Details not saved. Enter at least one valid header field and allow local storage.');}
+  });
+  id('header-pref-apply').addEventListener('click',()=>{
+    try{
+      const profile=headerPrefs.read();
+      if(!profile){headerMessage('No saved details. Enter and save them first.');return;}
+      const changes=headerFill(state,profile),keys=Object.keys(changes);
+      if(!keys.length){headerMessage('No empty matching fields. Existing details are unchanged.');return;}
+      for(const key of keys){state[key]=changes[key];id(key).value=changes[key];}
+      update();headerMessage('Filled '+keys.length+' empty field(s). Review the details before sharing.');
+    }catch{headerMessage('Saved details could not be read. Clear or replace them; the card was not changed.');}
+  });
+  id('header-pref-clear').addEventListener('click',()=>{
+    try{headerPrefs.clear();headerMessage('Saved details cleared. Existing time cards are unchanged.');}
+    catch{headerMessage('Could not clear saved details in this browser.');}
+  });
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
     id(name).onclick=()=>{
@@ -1005,6 +1032,11 @@ export async function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
   try{await store.refresh();}catch{/* Render the unavailable archive without allowing destructive actions. */}
   const notify=msg=>message.textContent=msg;
+  id('clear-header-pref').addEventListener('click',()=>{
+    try{createHeaderPreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved header details cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear saved header details in this browser.');}
+  });
+
   const migrateButton=id('migrate-storage'), storageLabel=id('storage-label');
   const openCycleCopy=cycleCopy(store,notify);
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
