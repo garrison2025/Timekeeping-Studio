@@ -1,4 +1,4 @@
-import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists} from './time.mjs';
+import {addDays,dayNumber,clock,rateCents,assertDatedElapsedPunchesExist,assertElapsedWeekAnchorExists,needsSameDayFoldToCopy,isNamedTimeZoneId,timecard,isShiftOverlapError,isUnplacedCrossWeekMealError} from './time.mjs';
 export const STORAGE_KEY='timekeeping-studio:v1';
 export const BACKUP_LIMIT=2*1024*1024;
 export const MAX_CARD_START='2099-12-18';
@@ -11,6 +11,18 @@ const getString=(x,max)=>typeof x==='number'&&Number.isFinite(x)?boundText(Strin
 const validObj=x=>x!=null&&typeof x==='object'&&!Array.isArray(x);
 const goodId=x=>typeof x==='string'&&/^[a-zA-Z0-9_\-]{8,80}$/.test(x);
 const limits={date:10,rate:10,in:5,out:5,mealStart:5,meal:5,paidBreak:5,project:160,startFold:8,endFold:8,mealFold:8,leaveMinutes:5};
+function savedWorkweek(raw,cardMode,timeMode,zone) {
+  if(!validObj(raw)||Object.keys(raw).some(k=>!['anchor','payday'].includes(k)))throw new Error('Invalid saved workweek settings.');
+  if(cardMode!=='biweekly'||timeMode!=='elapsed')throw new Error('Saved workweek settings require an Elapsed biweekly card.');
+  const a=raw.anchor;
+  if(!validObj(a)||Object.keys(a).some(k=>!['date','time','zone','occurrence'].includes(k))||a.zone!==zone)throw new Error('Invalid saved workweek anchor or time zone.');
+  const anchor={date:boundText(a.date,10),time:boundText(a.time,5),zone};
+  if(Object.hasOwn(a,'occurrence'))anchor.occurrence=a.occurrence;
+  timecard([],{weekStart:anchor.date,mode:'elapsed',zone,periodDays:14,policyAnchor:anchor});
+  const payday=boundText(raw.payday,10);
+  if(payday)dayNumber(payday);
+  return {anchor,payday};
+}
 export function safeCard(data) {
   if(!validObj(data)||!goodId(data.id)||!allowedModes.includes(data.mode)||!Array.isArray(data.rows)||data.rows.length>100) throw new Error('The backup contains an invalid timesheet or too many shifts.');
   const rev=data.rev;
@@ -28,12 +40,13 @@ export function safeCard(data) {
   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(updated)||!Number.isFinite(Date.parse(updated)))throw new Error('The backup contains an invalid save date.');
   const mode=data.timeMode;
   const zone=boundText(data.zone,80);
-  if(!['wall','elapsed'].includes(mode)||!/^[A-Za-z_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone))throw new Error('Invalid clock mode or time zone.');
+  if(!['wall','elapsed'].includes(mode)||!isNamedTimeZoneId(zone))throw new Error('Invalid clock mode or time zone.');
   try{new Intl.DateTimeFormat('en',{timeZone:zone});}catch{throw new Error('Unknown time zone.');}
   const packing=Object.fromEntries(keys.map(k=>[k,boundText(data[k],k==='notes'?8000:150)]));
   const interval=+data.interval;
   if(![1,5,6,15].includes(interval))throw new Error('Invalid rounding comparison.');
-  return {id:data.id,rev,updated,mode:data.mode,start:data.start,weekAt:data.weekAt,timeMode:mode,zone,interval,rows:each,
+  const workweek=Object.hasOwn(data,'workweek')?savedWorkweek(data.workweek,data.mode,mode,zone):null;
+  return {id:data.id,rev,updated,mode:data.mode,start:data.start,weekAt:data.weekAt,timeMode:mode,zone,interval,rows:each,...(workweek?{workweek}:{}),
     hideRate:data.hideRate===true,showProject:data.showProject===true,federalOvertime:data.federalOvertime===true,...packing};
 }
 function parseEnvelope(text) {
@@ -41,13 +54,30 @@ function parseEnvelope(text) {
   if(typeof text!=='string'||new TextEncoder().encode(text).length>BACKUP_LIMIT)throw new Error('The JSON backup is too large (2 MiB limit).');
   try{x=JSON.parse(text);}catch{throw new Error('The file is not valid JSON. Your timesheets were not changed.');}
   if(!validObj(x)||x.format!==SIGNATURE)throw new Error('This is not a Timekeeping Studio backup.');
-  if(x.version!==1)throw new Error('This backup version is unsupported. Keep the original file; your timesheets were not changed.');
+  if(x.version!==1&&x.version!==2)throw new Error('This backup version is unsupported. Keep the original file; your timesheets were not changed.');
   if(!Array.isArray(x.records)||x.records.length>300)throw new Error('The backup contains too many records or an invalid record list.');
+  if(x.version===1&&x.records.some(card=>validObj(card)&&Object.hasOwn(card,'workweek')))throw new Error('Version 1 cannot contain saved workweek settings. Existing cards were not changed.');
   const good=x.records.map(safeCard);
   if(new Set(good.map(x=>x.id)).size!==good.length)throw new Error('The backup repeats an identifier. Your timesheets were not changed.');
   return good;
 }
-const payload = list => JSON.stringify({format:SIGNATURE,version:1,records:list});
+const payload = list => JSON.stringify({format:SIGNATURE,version:list.some(c=>Object.hasOwn(c,'workweek'))?2:1,records:list});
+const fitsBackup=text=>new TextEncoder().encode(text).length<=BACKUP_LIMIT;
+function portablePayload(list){
+  const normal=payload(list);
+  if(fitsBackup(normal))return normal;
+  // Older/sparse v1 archives can grow past the restore limit after defaults
+  // are expanded. Omit only exact defaults that safeCard restores on read.
+  const omit=(obj,predicate)=>Object.fromEntries(Object.entries(obj).filter(([key,value])=>!predicate(key,value)));
+  const compact=payload(list.map(card=>({
+    ...omit(card,(key,value)=>(keys.includes(key)&&value==='')||
+      (['hideRate','showProject','federalOvertime'].includes(key)&&value===false)),
+    rows:card.rows.map(row=>omit(row,(key,value)=>(rowKeys.includes(key)&&key!=='date'&&value==='')||
+      (key==='kind'&&value==='work')||(key==='overnight'&&value===false)))
+  })));
+  if(!fitsBackup(compact))throw new Error('Local data exceeds the 2 MiB backup limit. The earlier saved data is unchanged.');
+  return compact;
+}
 export function editableBackupCopy(card,newId,updated){
   if(newId===card.id)throw new Error('Choose a separate identifier for this editable copy.');
   // This file represents an independent draft, not a new revision of the original.
@@ -57,8 +87,7 @@ export function editableBackupCopy(card,newId,updated){
 }
 const atomicSave=(s,list)=>{
   if(list.length>300)throw new Error('300 timesheet limit. Back up and remove older cards before adding more.');
-  const text=payload(list);
-  if(new TextEncoder().encode(text).length>BACKUP_LIMIT)throw new Error('Local data exceeds the 2 MiB backup limit. Back up the old cards before freeing space.');
+  const text=portablePayload(list);
   try{s.setItem(STORAGE_KEY,text);}catch{throw new Error('Browser storage is full or unavailable. The earlier saved data is unchanged; download a readable copy or try again.');}
 };
 
@@ -95,11 +124,11 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
       throw editorConflict();
     const candidate=safeCard({...card,rev:expectedRevision+1,updated:now()});
     assertDatedElapsedPunchesExist(candidate);
-    assertElapsedWeekAnchorExists(candidate);
+    if(!candidate.workweek)assertElapsedWeekAnchorExists(candidate);
     atomicSave(storage,[...r.filter(x=>x.id!==candidate.id),candidate]);
     return candidate;
   });
-  return {read,backup:()=>payload(read()),
+  return {read,backup:()=>portablePayload(read()),
     async save(card,expectedRevision){return writeCard(card,expectedRevision);},
     async saveEditor(card,loadedCard){
       const loaded=loadedCard==null?null:safeCard(loadedCard);
@@ -121,7 +150,17 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         // Apply the same dated checks as editor save; keep legacy reads structural.
         try{
           assertDatedElapsedPunchesExist(saved);
-          assertElapsedWeekAnchorExists(saved);
+          if(!saved.workweek)assertElapsedWeekAnchorExists(saved);
+          // Copy is an explicit action, not an editable partial-draft save.
+          // Refuse complete punches that conflict in the proposed card.
+          const check=timecard(saved.rows,{weekStart:saved.start,weekAt:saved.weekAt,
+            mode:saved.timeMode,zone:saved.zone,federalOvertime:saved.federalOvertime,
+            periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate,
+            ...(saved.workweek?{policyAnchor:saved.workweek.anchor}:{})});
+          // Unresolved repeated-hour choices are still allowed in the new
+          // editable card; only a definitively detected overlap blocks a copy.
+          const rejected=check.errors.find(issue=>isShiftOverlapError(issue)||(saved.workweek&&isUnplacedCrossWeekMealError(issue)));
+          if(rejected)throw new Error(saved.rows[rejected.index].date+' · '+rejected.message);
         }catch(error){
           throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
         }
@@ -188,6 +227,7 @@ export function copyPlan(card,id,withUniformRate=false) {
     let sourceDay;
     try{sourceDay=dayNumber(row.date);clock(row.in);clock(row.out);}catch{incompleteSkipped++;continue;}
     if(sourceDay<sourceStart||sourceDay>=sourceStart+days){incompleteSkipped++;continue;}
+    if(needsSameDayFoldToCopy(row,card.timeMode,card.zone))throw new Error('The shift on '+row.date+' relies on a repeated clock hour. Enter it manually in the new period so it cannot become an overnight or zero-length shift. No card was created.');
     let rate=null;
     try{rate=rateCents(row.rate);}catch{}
     const targetDate=addDays(row.date,days);
@@ -202,7 +242,8 @@ export function copyPlan(card,id,withUniformRate=false) {
   const rows=shifts.map(x=>x.row), seen=new Set(rows.map(row=>row.date));
   for(let i=0;i<days&&rows.length<100;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
   rows.sort((a,b)=>a.date.localeCompare(b.date));
-  const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows};
+  const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows,
+    ...(card.workweek?{workweek:{anchor:{...card.workweek.anchor},payday:''}}:{})};
   return {candidate,shifts,leaveSkipped,incompleteSkipped,rateAllowed,uniformRate,end};
 }
 export const copyPrior=(card,id)=>copyPlan(card,id).candidate;

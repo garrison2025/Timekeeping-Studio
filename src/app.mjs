@@ -1,6 +1,6 @@
 import {startWorkbench,startSaved} from './workbench.mjs?v=mobile1';
 import {addDays,hhmm,money} from './core/time.mjs';
-import {overtimeWorksheet,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
+import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -49,8 +49,22 @@ function startOvertime(){
     }).join('');
     calc();
   }
+  const unfinishedRows=()=>new Set(Array.from(container.querySelectorAll('input[type=number]'))
+    .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+  function blockUnfinished(ignoredIndex){
+    if(![...unfinishedRows()].some(index=>index!==ignoredIndex))return false;
+    notice.textContent='Finish entering the highlighted number before adding or removing another pay line.';
+    return true;
+  }
   function calc(){
     work=overtimeWorksheet(rows);
+    // Chromium-compatible number inputs expose unfinished text (for example
+    // just "e") as an empty value. That is not a deliberate blank or zero.
+    const unfinished=unfinishedRows();
+    if(unfinished.size)work={...work,valid:false,minutes:null,cents:null,
+      lines:work.lines.filter(line=>!unfinished.has(line.index)),
+      errors:[...work.errors.filter(error=>!unfinished.has(error.index)),
+        ...Array.from(unfinished,index=>({index,message:'Finish entering a valid number of hours or minutes.'}))]};
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
     excel.disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
@@ -86,32 +100,38 @@ function startOvertime(){
   window.addEventListener('afterprint',()=>report.replaceChildren());
   rows.push(blank(),blank(),blank());render();
   container.addEventListener('input',event=>{
-    const el=event.target;if(el.dataset.k){rows[+el.dataset.i][el.dataset.k]=el.value;calc();}
+    const el=event.target;
+    if(!el.dataset.k)return;
+    if(el.type!=='number'||!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
+    calc();
   });
   container.addEventListener('click',event=>{
     const button=event.target.closest('button[data-remove]');
     if(!button)return;
     const index=Number(button.dataset.remove),row=rows[index];
-    if(!row)return;
-    const unfinished=Array.from(button.closest('.overtime-row').querySelectorAll('input')).some(field=>field.validity.badInput);
+    if(!row||blockUnfinished(index))return;
+    const unfinished=unfinishedRows().has(index);
     if((hasEntry(row)||unfinished)&&!window.confirm('Remove pay line '+(index+1)+' and discard its entered values?'))return;
     rows.splice(index,1);if(!rows.length)rows.push(blank());render();
     const next=container.querySelectorAll('button[data-remove]')[Math.min(index,rows.length-1)];
     (next||id('ot-add')).focus();
   });
   id('ot-add').addEventListener('click',()=>{
+    if(blockUnfinished())return;
     if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
     rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{
     // Preserve partial input as well as already calculable rows.
-    if(rows.some(hasEntry)&&
+    if((rows.some(hasEntry)||unfinishedRows().size)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
     rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours,minutes:'0',rate:'20',multiplier})));render();
   });
 }
 function startPto(){
   const form=id('ptoform'),out=id('pto-result');
+  const payrollBox=id('pto-pay-adjustments'),payrollToggle=form.elements.useConfirmedPayroll,
+    payrollFields=id('pto-pay-adjustment-fields'),confirmedThrough=form.elements.confirmedPayThrough;
   form.elements.balanceDate.value=localToday();
   form.elements.projectDate.value=addDays(localToday(),90);
   function freq(){
@@ -122,10 +142,43 @@ function startPto(){
       field.closest('label').hidden=field.disabled=!active;
       field.required=active;
     }
-    const open=['weekly','biweekly'].includes(mode);id('next-pay').hidden=!open;form.elements.nextPayDate.required=open;}
+    const openingDate=form.elements.balanceDate.value;
+    const sameDay=openingDate!==''&&form.elements.projectDate.value===openingDate;
+    const open=['weekly','biweekly'].includes(mode)&&(!sameDay||form.elements.openingBasis.value==='plan-year-opening');
+    id('next-pay').hidden=!open;
+    form.elements.nextPayDate.disabled=!open;
+    form.elements.nextPayDate.required=open;
+    form.elements.extraPay.disabled=!open;
+    const adjusted=open&&payrollToggle.checked;
+    payrollToggle.disabled=!open;
+    payrollFields.hidden=payrollFields.disabled=!adjusted;
+    confirmedThrough.required=adjusted;
+    id('pto-pay-adjustments-summary').textContent=adjusted?'Confirmed pay calendar in use':'Optional: adjust actual paydays';
+    id('pto-next-pay-label').textContent=adjusted?'First normal scheduled payday (before adjustments)':
+      form.elements.openingBasis.value==='plan-year-opening'?'First pay date on or after plan-year opening':'Next pay date after balance date';
+  }
   freq();id('frequency').addEventListener('change',freq);
+  for(const date of [form.elements.balanceDate,form.elements.projectDate]){
+    date.addEventListener('input',freq);date.addEventListener('change',freq);
+  }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
   const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
+  function syncOpeningBasis(){
+    const plan=form.elements.openingBasis.value==='plan-year-opening';
+    id('pto-opening-date-label').textContent=plan?'Plan-year opening date':'Current balance date (end of day)';
+    id('pto-opening-label').textContent=plan?'Plan-year opening balance (hours)':'Current balance (hours)';
+    id('pto-opening-basis-hint').textContent=plan?
+      'Use the first day of the selected plan year and its balance before that day’s carryover, credit and leave. Those events are included in this projection.':
+      'Credits and use on the current balance date are already included. Later dates are projected.';
+    id('pto-use-date-start').textContent=plan?
+      'Enter the opening balance before that date’s events. For a use date on or after the opening date,':
+      'Enter the opening balance at the end of its date, including that day’s credits and PTO use. For later use dates,';
+    freq();
+  }
+  form.elements.openingBasis.addEventListener('change',()=>{clearProjection();syncOpeningBasis();});
+  payrollToggle.addEventListener('change',()=>{clearProjection();freq();});
+  confirmedThrough.addEventListener('invalid',()=>{clearProjection();payrollBox.open=true;});
+  syncOpeningBasis();
   function checkOpening(force=false){
     opening.min=policy.value==='warn'?'-99999.99':'0';
     let message='';
@@ -146,11 +199,15 @@ function startPto(){
     const ledger=id('ledger');
     ledger.replaceChildren();
     if(!checkOpening(true)){out.textContent='';opening.focus();return;}
-    try{const data=ptoProjection(Object.fromEntries(new FormData(form)));const hours=c=>(c/100).toFixed(2)+' h';
+    try{
+      const {useConfirmedPayroll,confirmedPayThrough,changedPaydays,...input}=Object.fromEntries(new FormData(form));
+      const adjusted=useConfirmedPayroll==='yes';
+      if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
+      const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
       if(data.ledger.length){
         const columns=['opening','expired','added','skipped','used','closing'];
-        ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>Date</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
-          data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event)+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+        ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
+          data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
@@ -161,7 +218,10 @@ function startPto(){
         {kind:'stat',lead:'Carryover removed ',value:hours(data.carryLost)},
         {kind:'stat',lead:'Not accrued at max cap ',value:hours(data.capLost)},
         {kind:'stat',value:data.days.toFixed(2),tail:' workdays'},
+        ...(adjusted?[{kind:'note',tail:'Pay calendar confirmed through '+confirmedPayThrough+'. Adjustments apply only to the dates entered.'}]:[]),
         ...(detail?[{kind:'note',tail:detail.slice(3)}]:[]),
+        ...(data.datedUses?[{kind:'note',tail:hours(data.datedUses.reduce((sum,row)=>sum+row.used,0))+' used across '+data.datedUses.length+' dated entries. See the activity ledger for each debit.'}]:[]),
+        ...(data.datedUses?.some(row=>row.belowZero)?[{kind:'warning',tail:'Balance falls below zero on '+data.datedUses.find(row=>row.belowZero).date+' in this estimate, even if later credits recover it.'}]:[]),
         ...(use?.belowZero?[{kind:'warning',tail:'Balance falls below zero on the use date in this estimate. Check your employer’s policy.'}]:[]),
         ...(data.shortfall?[{kind:'warning',tail:'Your planned leave exceeds the modeled balance.'}]:[])
       ]);}
@@ -169,13 +229,14 @@ function startPto(){
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
   const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name)
-    .map(field=>[field.name,field.value,field.validity?.badInput===true]));
+    .map(field=>[field.name,field.value,field.validity?.badInput===true,field.type==='checkbox'&&field.checked]));
   let untouched=inputState();
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
-    const example={waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:''};
+    const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
+    payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
-    freq();untouched=inputState();calc();
+    syncOpeningBasis();untouched=inputState();calc();
   });
 }
 const page=document.body.dataset.app;

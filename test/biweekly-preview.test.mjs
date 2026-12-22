@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {biweeklyPreviewModel,mountBiweeklyPreview} from '../src/biweekly-preview.mjs';
-import {timecard} from '../src/core/time.mjs';
+import {biweeklyPreviewModel,mountBiweeklyPreview,mountSavedWorkweek} from '../src/biweekly-preview.mjs';
+import {dayNumber,previewDayWindow,timecard} from '../src/core/time.mjs';
+import {createCsv} from '../src/workbench.mjs';
 
 const make=()=>({
   mode:'biweekly', timeMode:'elapsed',zone:'America/New_York',start:'2026-12-09',weekAt:'06:00',
@@ -159,4 +160,90 @@ test('errors focus only the affected control, preserve existing descriptions and
   assert.equal(nodes.fieldError.hidden,true);
   assert.match(nodes.status.textContent,/already set to Elapsed/);
   press('clear');assert.equal(active,'anchorDate');assert.equal(nodes.anchorDate.value,'');
+});
+
+test('date-only preview includes time after a skipped midnight but an explicit missing anchor still fails',()=>{
+ const date='2026-09-06',zone='America/Santiago',day=dayNumber(date);
+ const window=previewDayWindow(day,day,zone);
+ assert.equal(window.to-window.from,23*60);
+ const source={...make(),start:'2026-09-01',zone,hideRate:true,federalOvertime:false,
+   rows:[{date,in:'09:00',out:'17:00',meal:'0'}]};
+ const before=structuredClone(source);
+ const narrow={...options,anchorDate:'2026-09-01',anchorTime:'06:00',from:date,through:date};
+ const view=biweeklyPreviewModel(source,narrow);
+ assert.equal(view.outsideRecordedRange,false);
+ assert.deepEqual(view.weeks,[{date:'2026-09-01',time:'06:00',worked:480,leave:0,partial:false}]);
+ assert.deepEqual(source,before);
+ assert.throws(()=>biweeklyPreviewModel(source,{...narrow,anchorDate:date,anchorTime:'00:00'}),/fixed workweek start time does not exist/i);
+});
+test('date-only window spanning a completely skipped local date counts only real days',()=>{
+ const skipped=dayNumber('2011-12-30'),zone='Pacific/Apia';
+ assert.throws(()=>previewDayWindow(skipped,skipped,zone),/valid elapsed range/);
+ const view=previewDayWindow(skipped-1,skipped+1,zone);
+ assert.equal(view.to-view.from,2*24*60);
+});
+
+
+test('independent anchor can produce real overtime while official CSV remains the original estimate',()=>{
+  const card=Object.freeze({mode:'biweekly',timeMode:'elapsed',zone:'America/New_York',start:'2026-12-01',
+    weekAt:'00:00',federalOvertime:true,hideRate:false,rows:Object.freeze(
+      ['2026-12-05','2026-12-06','2026-12-07','2026-12-08','2026-12-09'].map(date=>
+        Object.freeze({date,in:'09:00',out:'18:00',meal:'0',rate:'20.00'})))});
+  const live={weekStart:card.start,weekAt:card.weekAt,mode:card.timeMode,zone:card.zone,periodDays:14,federalOvertime:true};
+  const before=timecard(card.rows,live), official=createCsv(card,before);
+  assert.deepEqual(before.weeks.map(w=>[w.worked,w.overtime,w.gross]),[[1620,0,54000],[1080,0,36000]]);
+  assert.match(official,/"Estimated gross USD","\$900\.00"/);
+  const controls={anchorDate:'2026-12-05',anchorTime:'00:00',from:'2026-12-05',through:'2026-12-08',payday:'2026-12-23'};
+  const hypothetical=biweeklyPreviewModel(card,controls);
+  assert.deepEqual(hypothetical.weeks,[{date:'2026-12-05',time:'00:00',worked:2700,leave:0,overtime:300,gross:95000,partial:false}]);
+  assert.equal(hypothetical.outsideRecordedRange,false);
+  assert.deepEqual(biweeklyPreviewModel(card,{...controls,payday:'2026-12-24'}).weeks,hypothetical.weeks);
+  assert.equal(biweeklyPreviewModel(card,{...controls,from:'2026-11-30',through:'2026-12-25'}).outsideRecordedRange,true);
+  const after=timecard(card.rows,live);
+  assert.deepEqual(after,before);
+  assert.equal(createCsv(card,after),official);
+  assert.doesNotMatch(official,/\$950\.00/);
+});
+
+test('confirmed workweek UI waits for durable commit and keeps failed changes reversible',async()=>{
+ class Node extends EventTarget{constructor(){super();this.value='';this.textContent='';this.disabled=false;}}
+ const nodes=new Map(['apply-rule','remove-rule','rule-status','anchorDate','anchorTime','occurrence','payday'].map(k=>[k,new Node()]));
+ const get=k=>nodes.get(k);
+ const panel={querySelector:s=>get(s.match(/"([^"]+)"/)[1])};
+ const options={anchorDate:'2026-12-09',anchorTime:'06:00',occurrence:'',payday:'2026-12-24'};
+ let card=make(), confirm=false,next,calls=0;
+ const ui=mountSavedWorkweek(panel,()=>card,rule=>{
+   calls++;
+   return new Promise(r=>next=success=>{
+    if(success){card={...card};if(rule)card.workweek=rule;else delete card.workweek;ui.sourceChanged(card);}
+    r(success);
+   });
+ },()=>confirm);
+ ui.sourceChanged(card);
+ for(const [k,v] of Object.entries(options))get(k).value=v;
+ const click=k=>get(k).dispatchEvent(new Event('click'));
+ click('apply-rule');
+ assert.equal(calls,0);
+ assert.match(get('rule-status').textContent,/No change/);
+ confirm=true;
+ click('apply-rule');
+ assert.equal(calls,1);assert.equal(card.workweek,undefined);
+ assert.match(get('rule-status').textContent,/^Saving this fixed workweek/);
+ assert.equal(get('apply-rule').disabled,true);assert.equal(get('remove-rule').disabled,true);
+ click('apply-rule');assert.equal(calls,1);
+ next(true);await Promise.resolve();
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/^Fixed workweek saved/);
+ assert.equal(get('remove-rule').disabled,false);
+ click('remove-rule');
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/Saving the removal/);
+ next(false);await Promise.resolve();
+ assert.equal(card.workweek.payday,'2026-12-24');
+ assert.match(get('rule-status').textContent,/previous estimate is still active/);
+ assert.equal(get('remove-rule').disabled,false);
+ click('remove-rule');next(true);await Promise.resolve();
+ assert.equal(card.workweek,undefined);
+ assert.match(get('rule-status').textContent,/removed and saved/);
+ assert.equal(get('remove-rule').disabled,true);
 });

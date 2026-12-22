@@ -130,3 +130,48 @@ export function mountBiweeklyPreview(panel,getSource){
     if(invalid||result.childNodes.length||status.textContent)clear('Time card changed. Recalculate the preview to use the current entries.');
   }};
 }
+
+// A preview is read-only. Only these explicitly labeled actions change the saved rule.
+export function mountSavedWorkweek(panel,getSource,applyRule,confirmRule){
+  const find=part=>panel?.querySelector('[data-week-preview="'+part+'"]');
+  const apply=find('apply-rule'),remove=find('remove-rule'),notice=find('rule-status');
+  if(!apply||!remove||!notice)return null;
+  const current=()=>getSource();
+  let saving=false;
+  const disableButtons=source=>{apply.disabled=saving||source.timeMode!=='elapsed';remove.disabled=saving||!source.workweek;};
+  async function updateRule(replacement){
+    if(saving)return;
+    try{
+      const source=current();
+      if(source.mode!=='biweekly'||source.timeMode!=='elapsed')throw new RangeError('Set this Biweekly card to Elapsed time first.');
+      const raw=replacement?Object.fromEntries(['anchorDate','anchorTime','occurrence','payday'].map(k=>[k,find(k).value])):null;
+      let rule=null;
+      if(raw){
+        const report=biweeklyPreviewModel(source,{...raw,from:source.start,through:isoDay(dayNumber(source.start)+13)});
+        rule={anchor:{...report.anchor},payday:report.payday};if(rule.anchor.occurrence===undefined)delete rule.anchor.occurrence;
+      }else if(!source.workweek)return;
+      const prompt=rule?'Use this fixed workweek for this card’s saved estimates and exports? Existing punches and period dates will not move.':'Remove the saved workweek rule and return this card to its period-based estimate?';
+      if(!confirmRule(prompt)){notice.textContent='No change to the saved workweek.';return;}
+      saving=true;disableButtons(source);
+      notice.textContent=rule?'Saving this fixed workweek…':'Saving the removal of this fixed workweek…';
+      const saved=await applyRule(rule);
+      notice.textContent=!saved?'The workweek change was not saved. The previous estimate is still active. Check the card’s save status.':
+        rule?'Fixed workweek saved. It now applies to this card’s estimates and exports.':'Fixed workweek removed and saved. The card is using its period-based estimate.';
+    }catch(error){notice.textContent=error instanceof RangeError?error.message:'Workweek settings were not changed.';}
+    finally{if(saving){saving=false;try{disableButtons(current());}catch{disableButtons({});}}}
+  }
+  apply.addEventListener('click',()=>updateRule(true));
+  remove.addEventListener('click',()=>updateRule(false));
+  // Populate restored settings when switching cards, never overwrite pending edits
+  // to the preview merely because another shift was typed.
+  let key;
+  return {sourceChanged(source){
+    const next=JSON.stringify([source.id,source.timeMode,source.zone,source.workweek??null]);
+    disableButtons(source);
+    if(key===next)return;
+    key=next;
+    const rule=source.workweek;
+    for(const [control,v] of Object.entries({anchorDate:rule?.anchor.date,anchorTime:rule?.anchor.time,occurrence:rule?.anchor.occurrence,payday:rule?.payday}))find(control).value=v??'';
+    if(!saving)notice.textContent=rule?'A fixed workweek is active for this card’s estimates and exports.':'No saved fixed workweek; the preview does not change estimates or exports.';
+  }};
+}

@@ -1,7 +1,7 @@
-import {mountBiweeklyPreview} from './biweekly-preview.mjs';
-import {DAY,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,NonexistentWeekAnchorError} from './core/time.mjs';
+import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
+import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
-import {createBrowserArchive,indexedLedger,LEDGER_CHANGE} from './core/browser-archive.mjs?v=ledger1';
+import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -13,6 +13,20 @@ const makeId=()=>crypto.randomUUID();
 const rowBlank=date=>({date,in:'',out:'',meal:'',mealStart:'',paidBreak:'',rate:'',project:'',kind:'work',overnight:false,leaveMinutes:'',startFold:'',endFold:'',mealFold:''});
 const count={daily:1,weekly:7,biweekly:14};
 const zoneDefault='America/New_York';
+function reflectSavedZone(select,zone){
+  const previous=select.querySelector('option[data-saved-zone]');
+  if(previous&&previous.value!==zone)previous.remove();
+  if(!Array.from(select.options).some(option=>option.value===zone)){
+    // An older/imported card can use a valid zone outside the default choices.
+    // Show that exact zone for this card without changing the chooser catalog.
+    const option=select.ownerDocument.createElement('option');
+    option.value=zone;
+    option.textContent=zone+' (saved)';
+    option.setAttribute('data-saved-zone','');
+    select.append(option);
+  }
+  select.value=zone;
+}
 const anchorDate=s=>s==='daily'?today():monday();
 function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
@@ -83,7 +97,7 @@ function cycleCopy(store,say){
     if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
     if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
     id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
-    id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
+    id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.candidate.workweek?'The fixed workweek anchor is retained; the new pay date is blank. ':'')+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
     const grouped=new Map();
     for(const shift of plan.shifts){const key=shift.sourceDate+' → '+shift.targetDate;grouped.set(key,(grouped.get(key)??0)+1);}
     const dates=id('cycle-copy-dates');
@@ -122,8 +136,8 @@ export function biweeklyWorkweekHeading(start,index,week){
   return week?'Workweek '+(index+1)+' · '+week.startDate+' '+week.startClock:
     'Week '+(index+1)+' calendar · '+addDays(start,index*7);
 }
-export function renderBiweeklyPayBreakdown(card,result){
-  if(card.mode!=='biweekly'||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
+export function renderWorkweekPayBreakdown(card,result){
+  if(!['weekly','biweekly'].includes(card.mode)||card.hideRate||!result?.valid||!Number.isSafeInteger(result.grossCents)||!result.weeks?.length)return '';
   if(result.weeks.some(w=>![w.straightCents,w.premiumCents,w.leaveCents,w.gross].every(Number.isSafeInteger)))return '';
   return '<details id="biweekly-pay-breakdown"><summary>How this gross estimate was calculated</summary><ul>'+
     result.weeks.map(w=>{
@@ -139,9 +153,13 @@ export function renderBiweeklyPayBreakdown(card,result){
 }
 function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
+  const clockNotes=sourceRows(c,result).map(({r,m})=>repeatedClockNote(c,r,m)).filter(Boolean);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
+  (result.workweekReport?'Fixed workweek anchor: '+result.workweekReport.anchor+'\n'+
+    (result.workweekReport.payday?'Pay date: '+result.workweekReport.payday+'\n':''):'')+
   sourceRows(c,result).map(({r,m})=>r.date+' '+(m.leave?'Paid leave '+hhmm(m.leaveMinutes):r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked))+(c.showProject&&r.project?' · '+r.project:'')).join('\n')+
+  (clockNotes.length?'\nRepeated clock entries:\n'+clockNotes.join('\n'):'')+
   '\nWorked: '+totalsFor(result.totalMinutes)+'\nPaid leave: '+totalsFor(result.leaveMinutes)+'\n'+
   result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')+
     (weekHasPartialCoverage(result,w.index)?' · partial estimate':'')).join('\n')+
@@ -162,15 +180,17 @@ function repeatedClockNote(card,row,line){
   return labels.length?row.date+' · '+labels.join('; '):'';
 }
 export function createCsv(c,result){
-  const clockNotes=[];
+  const clockNotes=[],mealNotes=[];
   const optional= c.showProject?['Project / job / client']:[];
   const pay=c.hideRate?[]:['Hourly rate USD'];
-  const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],['Week starts',c.weekAt],
+  const rows=[['Timesheet',typeNames[c.mode]],['Company',c.company],['Employee',c.employee],['Department',c.department],['Period',c.start+' to '+addDays(c.start,count[c.mode]-1)],['Time measurement',c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock'],...(result.workweekReport?[]:[['Week starts',c.weekAt]]),
     ['Date','Entry type','In','Out','Next day','Unpaid meal minutes','Paid rest minutes','Worked HH:MM','Worked decimal hours','Paid leave minutes',...optional,...pay]];
   for(const [index,{r,m}] of sourceRows(c,result).entries()){
     rows.push([r.date,m.leave?'Paid leave':'Worked',m.leave?'':r.in,m.leave?'':r.out,m.isOvernight?'Yes':'',m.leave?'':m.meal,m.leave?'':m.paidBreak,m.leave?'':hhmm(m.worked),m.leave?'':decimalHours(m.worked),m.leave?m.leaveMinutes:'',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[r.rate])]);
     const note=repeatedClockNote(c,r,m);
     if(note)clockNotes.push(['Repeated clock entry '+(index+1),note]);
+    const meal=placedMealLabel(m,c.timeMode,c.zone);
+    if(meal)mealNotes.push(['Meal placement entry '+(index+1),meal]);
   }
   rows.push(['Worked total minutes',result.totalMinutes],['Worked total HH:MM',hhmm(result.totalMinutes)],['Paid leave total minutes',result.leaveMinutes]);
   for(const w of result.weeks)rows.push(['Week beginning',w.startDate+' '+w.startClock,'Worked minutes',w.worked,...(c.federalOvertime?['Federal estimate overtime minutes',w.overtime]:[]),...(c.hideRate||w.gross==null?[]:['Estimated gross USD',money(w.gross)])]);
@@ -180,7 +200,8 @@ export function createCsv(c,result){
   const coverage=coverageWarning(result);
   if(coverage)rows.push(['Workweek estimate coverage',coverage]);
   // Preserve the existing shift table and raw HH:MM cells for CSV imports.
-  rows.push(...clockNotes);
+  rows.push(...clockNotes,...mealNotes);
+  if(result.workweekReport){rows.push(['Fixed workweek anchor',result.workweekReport.anchor]);if(result.workweekReport.payday)rows.push(['Pay date',result.workweekReport.payday]);}
   return csvFromRows(rows);
 }
 export function createPrint(c,result){
@@ -192,17 +213,44 @@ export function createPrint(c,result){
     const note=repeatedClockNote(c,r,m);
     return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
   }).join('');
+  const placed=entries.map(({m},index)=>{
+    const note=placedMealLabel(m,c.timeMode,c.zone);
+    return note?'<li><b>Entry '+(index+1)+':</b> '+e(note)+'</li>':'';
+  }).join('');
   const rows=entries.map(({r,m})=>[r.date,m.leave?'—':r.in,m.leave?'—':r.out+(m.isOvernight?' (+1 day)':''),m.leave?'—':m.meal+' min',m.leave?'—':m.paidBreak+' min',m.leave?'—':totalsFor(m.worked),m.leave?totalsFor(m.leaveMinutes):'—',...(c.showProject?[r.project]:[]),...(c.hideRate?[]:[m.rate==null?'—':money(m.rate)])]);
-  return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p></div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
+  return '<h1>'+typeNames[c.mode]+' timesheet</h1><div class="print-meta"><p><b>Company:</b> '+e(c.company||'________________')+'　<b>Employee:</b> '+e(c.employee||'________________')+'</p><p><b>Department:</b> '+e(c.department||'________________')+'</p><p><b>Pay period:</b> '+e(c.start+' to '+addDays(c.start,count[c.mode]-1))+'　<b>Clock basis:</b> '+e(c.timeMode==='elapsed'?'Elapsed · '+c.zone:'Wall clock')+'</p>'+
+    (result.workweekReport?'<p><b>Fixed workweek anchor:</b> '+e(result.workweekReport.anchor)+(result.workweekReport.payday?'　<b>Pay date:</b> '+e(result.workweekReport.payday):'')+'</p>':'')+
+    '</div><table><thead><tr>'+headers.map(x=>'<th scope="col">'+e(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+e(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
     '<section class="print-totals"><h2>Period totals</h2><ul>'+result.weeks.map(w=>'<li>'+e(w.startDate+' '+w.startClock+' — '+totalsFor(w.worked)+(c.federalOvertime?', overtime estimate '+hhmm(w.overtime):'')+(c.hideRate||w.gross==null?'':', estimated gross '+money(w.gross))+(weekHasPartialCoverage(result,w.index)?', partial estimate':''))+'</li>').join('')+'</ul>'+
     (coverage?'<p>'+e(coverage)+'</p>':'')+
     '<p><b>Total worked:</b> '+e(totalsFor(result.totalMinutes))+'　<b>Paid leave:</b> '+e(totalsFor(result.leaveMinutes))+'</p>'+
     (c.hideRate||result.grossCents==null?'':'<p><b>Estimated gross, before deductions:</b> '+e(money(result.grossCents))+'</p>')+
     '</section>'+(repeated?'<section class="print-clock-notes"><h2>Repeated clock times</h2><ul>'+repeated+'</ul></section>':'')+
+    (placed?'<section class="print-clock-notes"><h2>Placed unpaid meals</h2><ul>'+placed+'</ul></section>':'')+
     (!c.hideRate&&c.notes?'<h2>Notes</h2><p class="note-lines">'+e(c.notes)+'</p>':'')+
     '<div class="sign"><p>Supervisor signature: '+e(c.signature||'____________________________')+'</p><p>Date: ___________________</p></div>';
 }
 // Review the In-to-Out span (before meals) in the selected time basis.
+export function syncPayPeriodDateCaption(label,hint,card){
+  if(!label||!hint)return;
+  const independent=Boolean(card.workweek);
+  label.textContent=independent?'Pay period start date':'First workweek date';
+  hint.textContent=independent
+    ?'Changing this date moves entered shifts, but does not change the saved fixed workweek anchor or pay date. Moving shifts across that boundary can change overtime.'
+    :'Changing this date moves all entered shifts to new dates and sets the workweek used to estimate overtime.';
+}
+export function syncPeriodAnchorField(field,hint,card){
+  const independent=Boolean(card.workweek);
+  field.disabled=independent;
+  hint.hidden=!independent;
+  if(independent)field.value=card.weekAt;
+}
+export function applyPeriodAnchorEdit(card,field){
+  if(card.workweek||!field.value){field.value=card.weekAt;return false;}
+  if(card.weekAt===field.value)return false;
+  card.weekAt=field.value;
+  return true;
+}
 export function longShiftReviewMinutes(entry,valid){
   if(!valid||!entry||entry.leave)return null;
   const span=entry.end-entry.start;
@@ -309,6 +357,7 @@ export async function startWorkbench(bi){
   try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
   const loaded=loadedState(store,bi?'biweekly':'weekly');
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
+  let writeDone=null, ruleSaving=false;
   let loadedSnapshot=state.rev?structuredClone(state):null;
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
@@ -328,7 +377,15 @@ export async function startWorkbench(bi){
     'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'];
   editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
 
-  const workweekPreview=bi?mountBiweeklyPreview(id('independent-week-preview'),()=>state):null;
+  const previewSource=()=>{
+    // The model deliberately retains the last valid numeric value while native
+    // input is unfinished. Do not expose that stale value as a current preview.
+    if(unfinishedNumbers().length)throw new RangeError('Finish entering the highlighted number before previewing workweeks.');
+    return state;
+  };
+  const weekPanel=bi?id('independent-week-preview'):null;
+  const workweekPreview=mountBiweeklyPreview(weekPanel,previewSource);
+  const savedWorkweek=mountSavedWorkweek(weekPanel,previewSource,commitWorkweek,confirm);
   // Keep menus inside the available viewport even when the toolbar is near an edge.
   for(const popup of [menu,id('examples')]){
     const trigger=popup.querySelector('summary');
@@ -355,6 +412,14 @@ export async function startWorkbench(bi){
       }
     });
   }
+  const unfinishedNumbers=()=>Array.from(editor.querySelectorAll('input[type=number][data-row]')).filter(field=>field.validity.badInput);
+  const finishNumberMessage='Finish entering the highlighted number before saving or exporting.';
+  // Rebuilding the row DOM destroys native unfinished number text. Reject structural
+  // changes before touching the model; the user can finish or clear the input first.
+  function blockUnfinishedRepaint(){
+    if(!unfinishedNumbers().length)return false;
+    exportMsg(finishNumberMessage);status(finishNumberMessage);return true;
+  }
   let leaveGuard=false,saveFailed=false,conflict=false;
   function beforeUnsavedLeave(event){
     // Native wording and availability are controlled by the browser.
@@ -362,22 +427,23 @@ export async function startWorkbench(bi){
     event.returnValue=true;
   }
   function syncSaveProtection(){
-    const protect=dirty||busy;
+    const protect=dirty||busy||ruleSaving||unfinishedNumbers().length>0;
     if(protect!==leaveGuard){
       if(protect)window.addEventListener('beforeunload',beforeUnsavedLeave);
       else window.removeEventListener('beforeunload',beforeUnsavedLeave);
       leaveGuard=protect;
     }
+    id('save').disabled=ruleSaving;
     rescue.hidden=!saveFailed;
     id('save-separate').hidden=!conflict;
     id('save-separate').disabled=busy;
-    id('rescue-download').disabled=busy;
+    id('rescue-download').disabled=busy||unfinishedNumbers().length>0;
   }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
     id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
     id('period-start').value=state.start;id('week-time').value=state.weekAt;id('time-mode').value=state.timeMode;
-    id('zone').value=state.zone;id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
+    reflectSavedZone(id('zone'),state.zone);id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
     id('hide-rate').checked=state.hideRate;id('show-project').checked=state.showProject;id('federal').checked=state.federalOvertime;
     id('federal').disabled=state.mode==='daily';id('federal-label').hidden=state.mode==='daily';if(id('mode')) id('mode').value=state.mode;
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
@@ -406,17 +472,26 @@ export async function startWorkbench(bi){
     if(id('export-msg').querySelector('textarea'))exportMsg('');
     id('hidden-pay-note').hidden=!state.hideRate;
     workweekPreview?.sourceChanged(state.zone);
+    savedWorkweek?.sourceChanged(state);
+    if(bi)syncPayPeriodDateCaption(id('period-start-caption'),id('period-start-caption-hint'),state);
     let anchorMessage='';
     try {
-      result=timecard(state.rows,{weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,federalOvertime:state.federalOvertime && state.mode!=='daily',periodDays:count[state.mode],timeOnly:state.hideRate});
+      result=calculateStoredTimecard(state);
     } catch(e){
       if(e instanceof NonexistentWeekAnchorError)anchorMessage=e.message;
       result={valid:false,errors:[],lines:[],message:e.message};
     }
     const anchorField=id('week-time'),anchorError=id('week-anchor-error');
+    syncPeriodAnchorField(anchorField,id('week-saved-policy-hint'),state);
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
+    const unfinished=unfinishedNumbers();
+    if(unfinished.length){
+      const affected=new Set(unfinished.map(field=>Number(field.dataset.row)));
+      result={...result,valid:false,lines:result.lines.filter(line=>!affected.has(line.index)),
+        errors:[...result.errors,...Array.from(affected,index=>({index,message:finishNumberMessage}))]};
+    }
     const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[],advancedRows=id('extra-rows').children;
     state.rows.forEach((r,i)=>{
       const issues=result.errors.filter(x=>x.index===i);
@@ -474,7 +549,7 @@ export async function startWorkbench(bi){
       const coverage=coverageWarning(result);
       const descr=w=>totalsFor(w?.worked??0)+(state.federalOvertime?' · OT '+hhmm(w?.overtime??0):'')+(!state.hideRate&&w?.gross!=null&&w?.worked?' · '+money(w.gross):'')+
         (w&&weekHasPartialCoverage(result,w.index)?' · partial estimate':'');
-      const required=state.mode==='biweekly'?[0,1]:[];
+      const required=state.mode==='biweekly'&&!state.workweek?[0,1]:[];
       let simulation='';
       if(state.interval>1){
         const title='In/Out rounding simulation';
@@ -497,23 +572,42 @@ export async function startWorkbench(bi){
         const week=result.weeks.find(x=>x.index===index);
         return tile(biweeklyWorkweekHeading(state.start,index,week),descr(week));
       }).join('')+
-      result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
+      result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((state.workweek?'Fixed workweek · ':w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
       (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours</strong><p>'+
         (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
-      simulation+renderBiweeklyPayBreakdown(state,result);
+      simulation+renderWorkweekPayBreakdown(state,result);
     }
-    const ok=result.valid&&result.lines.length>0;
+    syncExportAvailability();
+  }
+  function syncExportAvailability(){
+    const ok=!ruleSaving&&result?.valid&&result.lines.length>0;
     menu.classList.toggle('ready',!!ok);
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
-  async function save(asCopy=false){
-    if(busy||!dirty) return;
+  function assignWorkweek(card,rule){if(rule)card.workweek=rule;else delete card.workweek;}
+  async function commitWorkweek(rule){
+    const idAtConfirmation=state.id;
+    ruleSaving=true;syncSaveProtection();syncExportAvailability();
+    status('Saving the fixed workweek in this browser…');
+    try{
+      if(writeDone&&(!await writeDone||state.id!==idAtConfirmation))return false;
+      return await save(false,{rule});
+    }finally{
+      ruleSaving=false;syncSaveProtection();syncExportAvailability();
+    }
+  }
+  async function save(asCopy=false, explicitRule=null){
+    if(unfinishedNumbers().length){status(finishNumberMessage);return false;}
+    if(busy||(!dirty&&!explicitRule))return false;
+    const hadDraft=dirty;let done;
+    writeDone=new Promise(resolve=>{done=resolve;});
     clearTimeout(timer);busy=true;dirty=false;syncSaveProtection();const identity=state.id;let success=false;
     try{
       const candidate=structuredClone(state);
+      if(explicitRule)assignWorkweek(candidate,explicitRule.rule);
       if(asCopy){candidate.id=makeId();candidate.rev=0;}
       const data=await store.saveEditor(candidate,asCopy?null:loadedSnapshot);
       success=true;saveFailed=false;conflict=false;
@@ -522,28 +616,47 @@ export async function startWorkbench(bi){
         loadedSnapshot=data;
         state.id=data.id;state.rev=data.rev;state.updated=data.updated;
         address(state);
-        status(dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
+        if(explicitRule){
+          // Only the durable archive may activate a new rule. Preserve other
+          // fields typed while waiting for the exclusive browser lock.
+          assignWorkweek(state,data.workweek);
+          calculate();
+        }
+        status(unfinishedNumbers().length?finishNumberMessage:dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
         if(asCopy)exportMsg('Separate card saved. Your original was not changed. Further edits apply to this copy.');
       }
     }catch(e){
-      dirty=true;saveFailed=true;conflict=conflict||e.code==='CARD_CONFLICT';
+      // The attempted rule never entered the live model. Only other existing
+      // or newly typed changes remain drafts after a rejected rule commit.
+      dirty=dirty||hadDraft||!explicitRule;
+      saveFailed=dirty;conflict=conflict||e.code==='CARD_CONFLICT';
       status(e.message);
     }
-    finally{busy=false;syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
+    finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
+    return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status('Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
-    id(idName).addEventListener('change',event=>{const v=convert(event.target);state[key]=v;update(repaint);});
+    id(idName).addEventListener('change',event=>{
+      const field=event.target;
+      if(repaint&&blockUnfinishedRepaint()){
+        if(field.type==='checkbox')field.checked=state[key];else field.value=state[key];
+        return;
+      }
+      if((state.workweek||ruleSaving)&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
+        field.value=state[key];exportMsg(ruleSaving?'Wait for the fixed workweek save before changing time mode or zone.':'Remove the saved fixed workweek before changing its time mode or zone.');return;
+      }
+      const v=convert(field);state[key]=v;update(repaint);
+    });
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
-  setIf('time-mode','timeMode',undefined,true);setIf('zone','zone');setIf('rounding','interval',x=>+x.value);
-  id('week-time').addEventListener('change',e=>{if(!e.target.value){e.target.value=state.weekAt;return;}state.weekAt=e.target.value;update();});
+  setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
+  id('week-time').addEventListener('change',e=>{if(applyPeriodAnchorEdit(state,e.target))update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
     id(name).onclick=()=>{
       const date=addDays(state.start,direction*count[state.mode]);
-      if(!canCopyIntoEditor()&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.'))return;
       const picker=id('period-start');
       picker.value=date;
       picker.dispatchEvent(new Event('change',{bubbles:true}));
@@ -551,10 +664,26 @@ export async function startWorkbench(bi){
   }
   id('period-start').addEventListener('change',event=>{
     try{
-      const next=dayNumber(event.target.value), delta=next-dayNumber(state.start);
+      const date=event.target.value, next=dayNumber(date), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
+      if(!delta)return;
+      if(unfinishedNumbers().length){event.target.value=state.start;exportMsg(finishNumberMessage);return;}
+      // A supported start date can still push an existing dated draft row
+      // outside the supported calendar. Build and validate before mutation.
+      let movedRows;
+      try{
+        movedRows=state.rows.map(r=>{const shifted=addDays(r.date,delta);dayNumber(shifted);return {...r,date:shifted};});
+      }catch{
+        event.target.value=state.start;
+        exportMsg('This move would place a shift outside 1900–2099. The card and its entries were not moved.');
+        return;
+      }
       const pristine=canCopyIntoEditor();
-      state.rows=state.rows.map(r=>({...r,date:addDays(r.date,delta)}));state.start=event.target.value;
+      if(!pristine&&!confirm('Move this card and its entries to start on '+date+'? This changes their dates and may affect overtime.')){
+        event.target.value=state.start;
+        return;
+      }
+      state.rows=movedRows;state.start=date;
       // Moving an empty editor to the destination must not autosave a placeholder
       // that would then block its own guarded Copy Previous operation.
       if(pristine){reflect();exportMsg('');}else update(true);
@@ -563,22 +692,33 @@ export async function startWorkbench(bi){
   if(id('mode'))id('mode').addEventListener('change',async event=>{
     const mode=event.target.value;
     if(dirty)await save();
-    if(dirty||busy){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
+    if(dirty||busy||unfinishedNumbers().length){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
     state=blankCard(mode);loadedSnapshot=null;address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
   });
   editor.addEventListener('input',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!k||k==='date'||k==='kind')return;
+    // A number's temporary text (such as "30e") can expose value="".
+    // Leave the last valid value in the model; do not autosave a missing break.
+    if(el.type==='number'&&el.validity.badInput){
+      clearTimeout(timer);syncSaveProtection();calculate();status(finishNumberMessage);return;
+    }
     state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
   });
   editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
+    if(blockUnfinishedRepaint()){el.value=state.rows[ix][k];return;}
     if(k==='date'&&!el.validity.valid){el.value=state.rows[ix].date;return;}
     if(k==='date'&&!el.value){el.value=state.rows[ix].date;return;}
     state.rows[ix][k]=el.value;update(true);
   });
   editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
-    const i=+del.dataset.remove;state.rows.splice(i,1);
+    const i=+del.dataset.remove,row=state.rows[i];if(!row)return;
+    if(unfinishedNumbers().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
+    const edited=Object.entries(row).some(([key,value])=>key!=='date'&&(key==='kind'?value!=='work':value!==false&&value!==''&&value!=null));
+    const invalidDraft=Array.from(editor.querySelectorAll('input[data-row="'+i+'"]')).some(field=>field.validity.badInput);
+    if((edited||invalidDraft)&&!confirm('Remove shift '+(i+1)+' on '+row.date+' and discard its entered values?'))return;
+    state.rows.splice(i,1);
     if(!state.rows.length)state.rows.push(rowBlank(state.start));
     update(true);id('advanced-shifts').querySelector('summary').focus();
   });
@@ -596,11 +736,13 @@ export async function startWorkbench(bi){
     }
   });
   id('add-shift').addEventListener('click',()=>{
+    if(blockUnfinishedRepaint())return;
     if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     state.rows.push(rowBlank(state.rows.at(-1)?.date||state.start));update(true);
     id('shift-'+(state.rows.length-1)).querySelector('input')?.focus();
   });
   id('apply-monday').addEventListener('click',()=>{
+    if(blockUnfinishedRepaint())return;
     const first=state.rows.slice(0,7).find(r=>new Date(dayNumber(r.date)*86400000).getUTCDay()===1&&r.in&&r.out&&r.kind==='work');
     if(!first){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
     const fields=['in','out','meal','mealStart','paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
@@ -613,12 +755,31 @@ export async function startWorkbench(bi){
       if(dayRows.length && dayRows.every(untouched))targets.push(dayRows[0]);
     }
     if(!targets.length){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
-    for(const row of targets){const d=row.date;Object.assign(row,first,{date:d});}
+    const proposed=targets.map(row=>({...first,date:row.date}));
+    try{
+      if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
+        throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
+      const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate,
+        ...(state.workweek?{policyAnchor:state.workweek.anchor,periodDays:count[state.mode]}:{})};
+      const report=timecard([first,...proposed],config);
+      if(!report.valid){
+        const issue=report.errors[0],bad=[first,...proposed][issue?.index];
+        throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
+      }
+      // Existing shifts can cross onto another date. A blank target date
+      // is not necessarily free once its proposed punches are placed.
+      const replacements=new Map(targets.map((row,index)=>[state.rows.indexOf(row),proposed[index]]));
+      const candidate=state.rows.map((row,index)=>replacements.get(index)??row);
+      const combined=timecard(candidate,{...config,periodDays:count[state.mode]});
+      const conflict=combined.errors.find(issue=>replacements.has(issue.index));
+      if(conflict)throw new Error(candidate[conflict.index].date+': '+conflict.message);
+    }catch(error){exportMsg('Monday shift was not copied. No rows were changed. '+error.message);return;}
+    targets.forEach((row,index)=>Object.assign(row,proposed[index]));
     update(true);exportMsg('Monday filled '+targets.length+' untouched weekday '+(targets.length===1?'row':'rows')+'. Dates with existing details were not changed.');
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){
-    return !dirty&&!busy&&!state.rev&&!busyFields.some(k=>Boolean(state[k]))&&
+    return !dirty&&!busy&&!state.rev&&!unfinishedNumbers().length&&!busyFields.some(k=>Boolean(state[k]))&&
       !state.rows.some(r=>[r.in,r.out,r.meal,r.mealStart,r.paidBreak,r.leaveMinutes,r.rate,r.project,r.overnight].some(Boolean));
   }
   id('copy-prior').addEventListener('click',()=>{
@@ -638,7 +799,7 @@ export async function startWorkbench(bi){
     id(button).addEventListener('click',async()=>{
       // A fixture opens as a separate card; it does not overwrite the user’s card or auto-save.
       if(dirty)await save();
-      if(dirty||busy){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
+      if(dirty||busy||unfinishedNumbers().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
       openDays.fill(0);
       state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
@@ -650,7 +811,7 @@ export async function startWorkbench(bi){
   });
   id('rescue-download').addEventListener('click',()=>{
     try{
-      if(!saveFailed||!dirty)return;
+      if(!saveFailed||!dirty||unfinishedNumbers().length)return;
       const file=editableBackupCopy(state,makeId(),new Date().toISOString());
       saveDownload(file,'timekeeping-editable-copy.json','application/json;charset=utf-8');
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
@@ -762,7 +923,7 @@ export async function startSaved(){
       migrateButton.hidden=migrated;
       storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
       list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+(c.employee?' · '+c.employee:''))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
-    }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message;}
+    }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
   list.addEventListener('click',event=>{
     const remove=event.target.closest('[data-delete]')?.dataset.delete, copy=event.target.closest('[data-copy]')?.dataset.copy;
@@ -792,7 +953,17 @@ export async function startSaved(){
       },'Delete all '+review.count+' cards');
     }catch(e){notify(e.message);}
   });
-  id('backup').addEventListener('click',async()=>{try{await store.refresh();saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){notify('Backup export did not start: '+e.message);}});
+  id('backup').addEventListener('click',async()=>{try{await store.refresh();saveDownload(store.backup(),'timekeeping-backup.json','application/json;charset=utf-8');notify('JSON backup download started. It may contain your own pay rates and notes; keep it private.');}catch(e){
+    try{
+      const raw=await unmodifiedV2Recovery(window.localStorage,navigator.locks,indexedLedger(browserIndexedDB()));
+      if(raw!==null){
+        saveDownload(raw,'timekeeping-original-v2-recovery.json','application/json;charset=utf-8');
+        notify('Original V2 archive download started. This recovery export did not edit it. Keep it private; on a V2-compatible build, choose Review restore. Do not clear site data.');
+        return;
+      }
+    }catch{/* Preserve the primary failure if storage cannot supply a backup. */}
+    notify('Backup export did not start: '+e.message);
+  }});
   const restoreButton=id('restore-button'), restoreFile=id('restore-file');
   restoreFile.addEventListener('change',()=>{
     chosen=restoreFile.files?.[0]||null;restoreButton.disabled=!chosen;

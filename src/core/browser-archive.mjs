@@ -5,12 +5,15 @@ export const LEDGER_CHANGE='timekeeping-studio:ledger-change';
 const DB_NAME='timekeeping-studio-ledger', TABLE='archive', RECORD='current';
 const unavailable=()=>new Error('IndexedDB storage is unavailable. Your saved archive was not replaced. Reopen this browser or restore a private JSON backup on another device.');
 export function indexedLedger(factory){
-  async function use(mode,operation){
+  async function use(mode,operation,existingOnly=false){
     if(!factory)throw unavailable();
     const db=await new Promise((resolve,reject)=>{
       let request,finished=false;
       try{request=factory.open(DB_NAME,1);}catch{reject(unavailable());return;}
-      request.onupgradeneeded=()=>{request.result.createObjectStore(TABLE);};
+      request.onupgradeneeded=()=>{
+        if(existingOnly){request.transaction.abort();return;}
+        request.result.createObjectStore(TABLE);
+      };
       request.onerror=request.onblocked=()=>{finished=true;reject(unavailable());};
       request.onsuccess=()=>{if(finished)request.result.close();else resolve(request.result);};
     });
@@ -24,7 +27,22 @@ export function indexedLedger(factory){
       });
     }finally{db.close();}
   }
-  return {read:()=>use('readonly',s=>s.get(RECORD)),write:value=>use('readwrite',s=>s.put(value,RECORD)),erase:()=>use('readwrite',s=>s.delete(RECORD))};
+  return {read:()=>use('readonly',s=>s.get(RECORD),true),write:value=>use('readwrite',s=>s.put(value,RECORD)),erase:()=>use('readwrite',s=>s.delete(RECORD))};
+}
+
+// This recovery path does not interpret or edit V2 cards. Keep the exact
+// bytes so that a V2-capable build can validate them and restore as usual.
+export async function unmodifiedV2Recovery(storage,locks,ledger){
+  const capture=async()=>{
+    const source=storage.getItem(STORAGE_KEY);
+    const raw=source===LEDGER_MARKER?await ledger.read():source;
+    if(storage.getItem(STORAGE_KEY)!==source)throw new Error('The archive changed during backup. Download it again.');
+    if(typeof raw!=='string')return null;
+    let envelope;try{envelope=JSON.parse(raw);}catch{return null;}
+    if(envelope?.format!=='Timekeeping Studio'||envelope.version!==2||!Array.isArray(envelope.records))return null;
+    return raw;
+  };
+  return locks?.request?locks.request(STORAGE_KEY,{mode:'exclusive'},capture):capture();
 }
 
 export function createBrowserArchive(storage,locks,ledger,notify=()=>{},now){

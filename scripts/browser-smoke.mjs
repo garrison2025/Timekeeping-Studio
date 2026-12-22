@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
-import {assertBiweeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
+import {assertSavedWorkweekInBrowser} from './browser-saved-workweek.mjs';
+import {assertBiweeklyPaidBreakdown,assertWeeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
 import {assertEditorRejectsSameVersionRestore} from './browser-editor-restored-snapshot.mjs';
@@ -23,13 +24,19 @@ const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,P
 const serverLog=await once(server.stdout,'data');
 const base=String(serverLog[0]).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
 assert.ok(base,'local static site started');
-const network=[],debug=[],nativeDialogs=[];
+const network=[],scopedNetwork=[],debug=[],nativeDialogs=[],downloadEvents=[];
 let chrome;
 const cdp=(...args)=>chrome.cdp(...args);
 function observe(message){
  if(message.method==='Runtime.exceptionThrown')debug.push(message.params?.exceptionDetails?.exception?.description??message.params?.exceptionDetails?.text);
- else if(message.method==='Network.requestWillBeSent')network.push(message.params?.request?.url??'');
+ else if(message.method==='Network.requestWillBeSent'){
+  const url=message.params?.request?.url??'';
+  network.push(url);
+  scopedNetwork.push({session:message.sessionId,url,transport:'request'});
+ }
+ else if(message.method==='Network.webSocketCreated')scopedNetwork.push({session:message.sessionId,url:message.params?.url??'',transport:'socket'});
  else if(message.method==='Page.javascriptDialogOpening')nativeDialogs.push(message.params?.type);
+ else if(message.method==='Browser.downloadWillBegin'||message.method==='Browser.downloadProgress')downloadEvents.push(message);
 }
 async function tab(browserContextId){
  const {targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId});
@@ -60,7 +67,7 @@ async function tab(browserContextId){
  const tabKey=async()=>{await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});await cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});};
  // Chromium's native Enter key also emits the character event for button activation.
  const enterKey=async()=>{const key={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13};await cmd('Input.dispatchKeyEvent',{type:'keyDown',...key,text:'\r',unmodifiedText:'\r'});await cmd('Input.dispatchKeyEvent',{type:'keyUp',...key});};
- return {go,js,until,fill,click,text,tabKey,enterKey,cmd};
+ return {go,js,until,fill,click,text,tabKey,enterKey,cmd,session:s};
 }
 try{
  chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
@@ -71,11 +78,40 @@ try{
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:previewCtx});
  }
+ const {browserContextId:savedWorkweekCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const downloadDir=await mkdtemp(join(temp,'saved-workweek-download-'));
+  await cdp('Browser.setDownloadBehavior',{browserContextId:savedWorkweekCtx,behavior:'allow',downloadPath:downloadDir,eventsEnabled:true});
+  const confirmNative=async(page,selector,accept)=>{
+   const seen=nativeDialogs.length;
+   const click=page.click(selector);click.catch(()=>{});
+   for(let i=0;i<45&&nativeDialogs.length===seen;i++)await hold(60);
+   assert.equal(nativeDialogs.length,seen+1,'one native confirm dialog opened');
+   assert.equal(nativeDialogs.at(-1),'confirm');
+   await page.cmd('Page.handleJavaScriptDialog',{accept});await click;
+  };
+  const activePage=await tab(savedWorkweekCtx);
+  await assertSavedWorkweekInBrowser(activePage,confirmNative,downloadDir,downloadEvents);
+  const activeEvents=scopedNetwork.filter(e=>e.session===activePage.session);
+  const internal=e=>e.transport==='request'&&
+    (e.url.startsWith(base+'/')||e.url.startsWith('blob:'+base+'/')||e.url.startsWith('data:')||e.url==='about:blank');
+  assert.ok(activeEvents.some(e=>e.url.startsWith(base+'/')),'observe the saved workweek tab network before asserting no external requests');
+  assert.equal(activeEvents.filter(e=>!internal(e)).length,0,'saved workweek made no off-origin network or socket requests');
+  console.log('Saved workweek: retained raw recovery bytes and isolated tab with no external requests or WebSockets.');
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:savedWorkweekCtx});
+ }
  const {browserContextId:payBreakdownCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
   await assertBiweeklyPaidBreakdown(await tab(payBreakdownCtx));
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:payBreakdownCtx});
+ }
+ const {browserContextId:weeklyPayBreakdownCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  await assertWeeklyPaidBreakdown(await tab(weeklyPayBreakdownCtx));
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:weeklyPayBreakdownCtx});
  }
  const {browserContextId:copyGapContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
@@ -96,6 +132,38 @@ try{
   await assertEditorRejectsSameVersionRestore(await tab(editorRestoreContext),await tab(editorRestoreContext),downloadDir);
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:editorRestoreContext});
+ }
+ const {browserContextId:importedZoneContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const zoneTab=await tab(importedZoneContext);
+  const date='2026-11-01',zones=['America/Toronto','EST5EDT'];
+  const fixture={format:'Timekeeping Studio',version:1,records:zones.map((zone,i)=>({id:'ci-imported-zone-'+i,
+   rev:1,updated:'2026-12-21T00:00:00.000Z',mode:'weekly',start:date,weekAt:'00:00',timeMode:'elapsed',zone,interval:1,
+   rows:[{date,in:'01:30',out:'01:30',meal:'0',startFold:'earlier',endFold:'later'}]}))};
+  await zoneTab.go('/','#zone');
+  const readZone='(() => {const z=document.querySelector("#zone");return {selected:z.value,options:[...z.options].map(o=>o.value),temporary:z.querySelector("[data-saved-zone]")?.textContent??null}})()';
+  const defaults=await zoneTab.js(readZone);
+  assert.equal(defaults.selected,'America/New_York');
+  assert.equal(defaults.options.length,8);
+  assert.equal(defaults.temporary,null);
+  const zoneRoundtrip=await zoneTab.js('(async()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");const {createStore,STORAGE_KEY}=await import("/assets/core/store.mjs");if(localStorage.getItem(STORAGE_KEY)!==null)throw Error("fixture requires fresh storage");const store=createStore(localStorage,navigator.locks),fixture='+JSON.stringify(fixture)+';const rejects=[];for(const zone of ["+0530","Bad19Zone"]){try{store.previewRestore(JSON.stringify({...fixture,records:[{...fixture.records[0],zone}]}));rejects.push(false);}catch{rejects.push(true);}}const restored=await store.restore(store.previewRestore(JSON.stringify(fixture)));return {rejects,restored,zones:JSON.parse(store.backup()).records.map(card=>card.zone)};})()');
+  assert.deepEqual(zoneRoundtrip,{rejects:[true,true],restored:{added:2,duplicates:0,conflicts:0},zones});
+  for(const [i,savedZone] of zones.entries()){
+   await zoneTab.go('/?id='+fixture.records[i].id,'#zone');
+   await zoneTab.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','restored time-zone card loaded');
+   assert.deepEqual(await zoneTab.js(readZone),{selected:savedZone,options:[...defaults.options,savedZone],temporary:savedZone+' (saved)'});
+   assert.match(await zoneTab.text('#totals'),/1:00/);
+   await zoneTab.fill('#time-mode','wall');assert.equal(await zoneTab.js('document.querySelector("#zone-field").hidden'),true);
+   await zoneTab.fill('#time-mode','elapsed');assert.equal((await zoneTab.js(readZone)).selected,savedZone);
+   await zoneTab.click('#save');
+   await zoneTab.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','saved with original zone alias');
+   if(i===zones.length-1){
+    await zoneTab.fill('#zone','America/Chicago');
+    assert.deepEqual(await zoneTab.js(readZone),{...defaults,selected:'America/Chicago'});
+   }
+  }
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:importedZoneContext});
  }
  const {browserContextId:hiddenRateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
@@ -136,6 +204,130 @@ try{
  assert.notEqual(await main.js('document.querySelector("#period-start").value'),originalStart);
  await main.click('#prev-period');
  assert.equal(await main.js('document.querySelector("#period-start").value'),originalStart);
+ // A direct date change needs the same protection as period navigation.
+ const {browserContextId:moveContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const move=await tab(moveContext);await move.go('/','#shift-0 input');
+ await move.fill('#period-start','2026-12-14');
+ await move.fill('#shift-0 [data-key=in]','09:00');
+ await move.js('(()=>{window.moveReview={calls:[],allow:false};window.confirm=message=>{window.moveReview.calls.push(message);return window.moveReview.allow;};return true;})()');
+ await move.fill('#period-start','2026-12-14');
+ assert.equal(await move.js('window.moveReview.calls.length'),0);
+ await move.fill('#period-start','2026-12-21');
+ assert.equal(await move.js('window.moveReview.calls.length'),1);
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2026-12-14');
+ assert.match(await move.js('document.querySelector("#shift-0 [data-key=in]").ariaLabel'),/2026-12-14/);
+ await move.js('(window.moveReview.allow=true)');
+ await move.click('#next-period');
+ assert.equal(await move.js('window.moveReview.calls.length'),2);
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2026-12-21');
+ assert.match(await move.js('document.querySelector("#shift-0 [data-key=in]").ariaLabel'),/2026-12-21/);
+ assert.equal(await move.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+ await move.go('/biweekly-time-card-calculator/','#shift-7 input');
+ await move.fill('#period-start','2026-12-07');
+ await move.fill('#shift-0 [data-key=in]','09:00');await move.fill('#shift-0 [data-key=out]','17:00');
+ await move.fill('#shift-7 [data-key=in]','10:00');await move.fill('#shift-7 [data-key=out]','16:00');
+ await move.js('(()=>{window.moveReview={calls:[],allow:false};window.confirm=message=>{window.moveReview.calls.push(message);return window.moveReview.allow;};return true;})()');
+ const biMoveState=()=>move.js('[0,7].map(i=>["in","out"].map(k=>{const e=document.querySelector("#shift-"+i+" [data-key="+k+"]");return [e.ariaLabel,e.value]}))');
+ const biBefore=await biMoveState(),biTotals=await move.text('#totals');
+ assert.match(biTotals,/14:00/);
+ await move.fill('#period-start','2027-01-04');
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2026-12-07');
+ assert.equal(await move.js('window.moveReview.calls.length'),1);
+ assert.deepEqual(await biMoveState(),biBefore);
+ assert.equal(await move.text('#totals'),biTotals);
+ await move.js('(window.moveReview.allow=true)');
+ await move.fill('#period-start','2027-01-04');
+ assert.equal(await move.js('document.querySelector("#period-start").value'),'2027-01-04');
+ assert.equal(await move.js('window.moveReview.calls.length'),2);
+ const biAfter=await biMoveState();
+ assert.deepEqual(biAfter.map(p=>p.map(e=>e[1])),[['09:00','17:00'],['10:00','16:00']]);
+ assert.match(biAfter[0][0][0],/2027-01-04/);
+ assert.match(biAfter[1][0][0],/2027-01-11/);
+ assert.match(await move.text('#totals'),/14:00/);
+ await cdp('Target.disposeBrowserContext',{browserContextId:moveContext});
+ const {browserContextId:boundsMoveContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const bound=await tab(boundsMoveContext);
+  for(const [start,rowDate,next,direction] of [['2099-12-10','2099-12-31','2099-12-18','next'],['1900-01-09','1900-01-01','1900-01-01','prev']]){
+   await bound.go('/terms/','main h1');
+   const card={id:'ci-period-bounds',rev:1,updated:'2026-12-21T00:00:00.000Z',mode:'weekly',start,
+    weekAt:'00:00',timeMode:'wall',zone:'UTC',interval:1,rows:[{date:rowDate,in:'09:00',out:'17:00'}]};
+   const raw=JSON.stringify({format:'Timekeeping Studio',version:1,records:[card]});
+   await bound.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(raw)+');return true})()');
+   await bound.go('/?id='+card.id,'#period-start');
+   await bound.until('document.querySelector("#save-state").textContent.includes("Opened a saved card")','boundary draft loaded');
+   await bound.js('(()=>{window.movePrompts=0;window.confirm=()=>{window.movePrompts++;return true};return true})()');
+   const snapshot=()=>bound.js('(()=>{const id=s=>document.getElementById(s);return [id("period-start").value,id("period-label").textContent,id("shift-0").querySelector("[data-key=in]").value,id("shift-0").querySelector("[data-key=in]").ariaLabel,id("save-state").textContent,localStorage.getItem("timekeeping-studio:v1")];})()');
+   const before=await snapshot();
+   assert.equal(before[0],start);assert.equal(before[2],'09:00');assert.ok(before[3].includes(rowDate));
+   await bound.fill('#period-start',next);
+   assert.match(await bound.text('#export-msg'),/outside 1900–2099/);
+   assert.deepEqual(await snapshot(),before);
+   await bound.click('#'+direction+'-period');
+   assert.match(await bound.text('#export-msg'),/not moved/);
+   assert.deepEqual(await snapshot(),before);
+   assert.equal(await bound.js('window.movePrompts'),0);
+  }
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:boundsMoveContext});
+ }
+ const {browserContextId:numericDraftContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const num=await tab(numericDraftContext);
+  await num.go('/','#shift-0 input');
+  // Today may not be Monday. Expand this specific quick-day panel before
+  // sending real input to its controls, which are inert while collapsed.
+  if(await num.js('document.querySelector("#shift-0 .fold-day")?.getAttribute("aria-expanded")==="false"'))
+   await num.click('#shift-0 .fold-day');
+  await num.fill('#shift-0 [data-key=in]','09:00');
+  await num.fill('#shift-0 [data-key=out]','17:00');
+  await num.fill('#shift-0 [data-key=meal]','30');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 1")','initial 30-minute meal saved');
+  const old=await num.js('localStorage.getItem("timekeeping-studio:v1")');
+  assert.equal(await num.js('(()=>{const e=document.querySelector(\'#shift-0 [data-key=meal]\');e.focus();return document.activeElement===e})()'),true,'meal input receives focus before native incomplete value');
+  await num.cmd('Input.insertText',{text:'e'});
+  assert.equal(await num.js('document.querySelector(\'#shift-0 [data-key=meal]\').validity.badInput'),true);
+  await num.click('#save');
+  assert.match(await num.text('#save-state'),/Finish entering the highlighted number/);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary"].every(k=>document.getElementById(k).disabled)'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),old);
+  // Repaint actions must not discard native unfinished input or enable export again.
+  const rowCount=await num.js('document.querySelectorAll("#shifts [id^=shift-]").length');
+  const oldPrivacy=await num.js('document.querySelector("#hide-rate").checked');
+  await num.click('#privacy-switch');
+  assert.equal(await num.js('document.querySelector("#hide-rate").checked'),oldPrivacy);
+  await num.click('#add-shift');
+  await num.click('#apply-monday');
+  assert.equal(await num.js('document.querySelectorAll("#shifts [id^=shift-]").length'),rowCount);
+  assert.equal(await num.js('document.querySelector("#shift-0 [data-key=meal]").validity.badInput'),true);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary","mail"].every(k=>document.getElementById(k).disabled)'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),old);
+  await num.fill('#shift-0 [data-key=meal]','15');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 2")','corrected 15-minute meal saved');
+  assert.match(await num.text('#totals'),/7:45/);
+  assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].meal'),'15');
+ }finally{
+  await cdp('Target.disposeBrowserContext',{browserContextId:numericDraftContext});
+ }
+ const {browserContextId:removeContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const removal=await tab(removeContext);await removal.go('/','#shift-0 input');
+ await removal.click('#advanced-shifts > summary');
+ await removal.js('(()=>{window.deleteShiftTest={prompts:[],allow:false};window.confirm=message=>{window.deleteShiftTest.prompts.push(message);return window.deleteShiftTest.allow;};return true;})()');
+ await removal.click('#advanced-shifts button[data-remove="6"]');
+ assert.equal(await removal.js('window.deleteShiftTest.prompts.length'),0);
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),6);
+ await removal.fill('#advanced-shifts [data-row="0"][data-key=kind]','leave');
+ await removal.fill('#shift-0 [data-key=leaveMinutes]','90');
+ await removal.click('#advanced-shifts button[data-remove="0"]');
+ assert.match(await removal.js('window.deleteShiftTest.prompts[0]'),/Remove shift 1/);
+ assert.equal(await removal.js('document.querySelector("#shift-0 [data-key=leaveMinutes]").value'),'90');
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),6);
+ await removal.js('(window.deleteShiftTest.allow=true)');
+ await removal.click('#advanced-shifts button[data-remove="0"]');
+ assert.equal(await removal.js('window.deleteShiftTest.prompts.length'),2);
+ assert.equal(await removal.js('document.querySelectorAll("#advanced-shifts .extended").length'),5);
+ assert.equal(await removal.js('!!document.querySelector("#shift-0 [data-key=leaveMinutes]")'),false);
+ await cdp('Target.disposeBrowserContext',{browserContextId:removeContext});
  // Real hit targets after animated layout, including both outside edges.
  for(const width of [1280,1024,768,390,320]){
   await main.cmd('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<800});
@@ -236,6 +428,23 @@ try{
  assert.match(await cycleSaved.text('#library-message'),/already exists.*not changed/);
  assert.equal(await cycleSaved.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),2);
  const {browserContextId:rateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ // Library copy must not write another invalid card from complete-but-overlapping saved punches.
+ const {browserContextId:copyOverlapCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const copyOverlap=await tab(copyOverlapCtx);await copyOverlap.go('/my-timesheets/','#record-list');
+ const overlapSource={...source,id:'copy-overlap-fixture',start:'2026-12-07',
+  rows:[{date:'2026-12-07',in:'09:00',out:'17:00'},{date:'2026-12-07',in:'16:00',out:'18:00'}]};
+ const overlapArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[overlapSource]});
+ await copyOverlap.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(overlapArchive)+')');
+ await copyOverlap.go('/my-timesheets/','#record-list article');
+ await copyOverlap.click('[data-copy="copy-overlap-fixture"]');
+ assert.equal(await copyOverlap.js('document.querySelector("#cycle-copy-dialog").open'),true);
+ await copyOverlap.click('#cycle-copy-dialog button[value=confirm]');
+ await copyOverlap.until('document.querySelector("#library-message").textContent.includes("was not created")','overlapping next-period copy rejected');
+ assert.match(await copyOverlap.text('#library-message'),/2026-12-14.*Overlaps shift 2 by 60 minutes/);
+ assert.equal(await copyOverlap.js('localStorage.getItem("timekeeping-studio:v1")'),overlapArchive);
+ await copyOverlap.go('/my-timesheets/','#record-list article');
+ assert.equal(await copyOverlap.js('document.querySelectorAll("#record-list article").length'),1);
+ await cdp('Target.disposeBrowserContext',{browserContextId:copyOverlapCtx});
  const rateCopy=await tab(rateCtx);await rateCopy.go('/my-timesheets/','#library-message');
  await rateCopy.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(JSON.stringify({format:'Timekeeping Studio',version:1,records:[source]}))+')');
  await rateCopy.go('/my-timesheets/','#record-list article');
@@ -423,6 +632,13 @@ try{
   assert.equal(await repeatPage.js('document.querySelector("#hide-rate").checked && !document.querySelector("#print").disabled'),true);
   assert.equal(await repeatPage.js('document.querySelector("#notes").value'), 'PRIVATE-FOLD-NOTE-805.37');
   assert.match(await repeatPage.text('#totals'),/0:30.*0\.50/);
+  await repeatPage.js('window.foldCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.foldCopies.push(s);return Promise.resolve();}}})');
+  await repeatPage.click('#copy-summary');
+  await repeatPage.until('window.foldCopies.length===1','real time-only Copy summary invokes the clipboard once');
+  const foldCopy=await repeatPage.js('window.foldCopies[0]');
+  assert.match(foldCopy,/Repeated clock entries:\n2026-11-01 · In 01:45: first occurrence \(UTC-04:00\); Out 01:15: second occurrence \(UTC-05:00\)/);
+  assert.match(foldCopy,/Worked: 0:30 · 0\.50 h/);
+  assert.doesNotMatch(foldCopy,/PRIVATE-FOLD-NOTE|805\.37|123\.45|61\.73|Hourly rate|Estimated gross|\(\+1 day\)/i);
   for(const [paper,paperWidth,paperHeight] of [['Letter',8.5,11],['A4',8.2677,11.6929]]){
    const pdf=await repeatPage.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
    const path=join(artifacts,'repeated-clock-time-only-'+paper.toLowerCase()+'.pdf');
@@ -549,6 +765,7 @@ try{
  const paidCoverageText=await printCoverage('paid');
  assert.match(paidCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
  assert.match(paidCoverageText,/Estimated gross, before deductions:\s*\$150\.00/);
+ assert.match(paidCoverageText,/Unpaid meal:\s+2026-12-20\s+23:45\s+to\s+2026-12-21\s+00:15/);
  const saveCoverageCsv=async()=>{
   const destination=await mkdtemp(join(temp,'workweek-coverage-csv-'));
   await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:destination,eventsEnabled:true});
@@ -564,13 +781,27 @@ try{
  await writeFile(join(artifacts,'partial-workweek-paid.csv'),coveragePaidCsv);
  assert.ok(coveragePaidCsv.startsWith('\uFEFF'));
  assert.match(coveragePaidCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0","Estimated gross USD","\$115\.00"/);
- assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n$/);
+ assert.match(coveragePaidCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage\. [^\r\n]+"\r\n"Meal placement entry 1","Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15"\r\n$/);
+ const coverageXlsxDir=await mkdtemp(join(temp,'meal-placement-xlsx-'));
+ await cdp('Browser.setDownloadBehavior',{browserContextId:coverageCtx,behavior:'allow',downloadPath:coverageXlsxDir,eventsEnabled:true});
+ await coverageTab.click('#xlsx');
+ let placedWorkbook;
+ for(let i=0;i<40;i++){
+  const f=(await readdir(coverageXlsxDir)).find(x=>x.endsWith('.xlsx'));
+  if(f){placedWorkbook=await readFile(join(coverageXlsxDir,f));break;}
+  await hold(60);
+ }
+ assert.ok(placedWorkbook,'actual meal placement workbook downloaded');
+ const placedSheet=unpackXlsx(placedWorkbook).sheet;
+ assert.match(placedSheet,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
+ numeric(placedSheet,'Pre-tax estimate USD',150);
  await coverageTab.click('#hide-rate');
  const coverageNoPayCsv=await saveCoverageCsv();
  await writeFile(join(artifacts,'partial-workweek-no-pay.csv'),coverageNoPayCsv);
  assert.match(coverageNoPayCsv,/"Supervisor signature",""\r\n"Workweek estimate coverage","Partial workweek coverage/);
  assert.match(coverageNoPayCsv,/"Week beginning","2026-12-21 00:00","Worked minutes","345","Federal estimate overtime minutes","0"\r\n/);
  assert.doesNotMatch(coverageNoPayCsv,/USD|Hourly rate|Estimated gross|\$/i);
+ assert.match(coverageNoPayCsv,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  await coverageTab.click('#copy-summary');
  await coverageTab.until('window.coverageCopies.length===2','time-only summary written without pay confirmation');
  const noPaySummary=await coverageTab.js('window.coverageCopies[1]');
@@ -580,6 +811,7 @@ try{
  const noPayCoverageText=await printCoverage('no-pay');
  assert.match(noPayCoverageText,/Partial workweek coverage[\s\S]*2026-12-21/);
  assert.doesNotMatch(noPayCoverageText,/USD|Hourly rate|Estimated gross|\$/i);
+ assert.match(noPayCoverageText,/Unpaid meal:\s+2026-12-20\s+23:45\s+to\s+2026-12-21\s+00:15/);
  await coverageTab.fill('#shift-6 [data-key=in]','09:00');
  await coverageTab.fill('#shift-6 [data-key=out]','17:00');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','12:00');
@@ -722,6 +954,64 @@ try{
  assert.match(await zeroMeal.text('#export-msg'),/filled 3 untouched weekday rows/);
  assert.deepEqual(await zeroMeal.js(`[document.querySelector('#shift-1 [data-key=in]').value,document.querySelector('#shift-1 [data-key=meal]').value,document.querySelector('#shift-2 [data-key=in]').value]`),['','0','09:00'],'explicit zero alone is a detail; genuinely blank Wednesday still fills');
  await cdp('Target.disposeBrowserContext',{browserContextId:zeroMealCtx});
+ // An elapsed weekday fill must be atomic when a target civil date never occurred.
+ const {browserContextId:skippedFridayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const skippedFriday=await tab(skippedFridayCtx);await skippedFriday.go('/','#shift-0 input');
+ const skippedFridayCard={id:'fictional-skipped-friday',rev:1,updated:'2026-12-21T08:00:00.000Z',mode:'weekly',
+  start:'2011-12-26',weekAt:'00:00',timeMode:'elapsed',zone:'Pacific/Apia',interval:1,
+  rows:Array.from({length:7},(_,i)=>({date:i<6?'2011-12-'+(26+i):'2012-01-01',...(i===0?{in:'09:00',out:'17:00',meal:'30'}:{})}))};
+ const skippedFridayArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[skippedFridayCard]});
+ await skippedFriday.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(skippedFridayArchive)+');return true})()');
+ const skippedFridayPath='/?id='+skippedFridayCard.id;
+ await skippedFriday.go(skippedFridayPath,'#shift-0 input');
+ assert.match(await skippedFriday.text('#totals'),/7:30/);
+ await skippedFriday.click('#apply-monday');
+ assert.match(await skippedFriday.text('#export-msg'),/No rows were changed.*2011-12-30.*does not exist/);
+ assert.deepEqual(await skippedFriday.js('[1,2,3,4].map(i=>document.querySelector("#shift-"+i+" [data-key=in]").value)'),['','','','']);
+ assert.match(await skippedFriday.text('#totals'),/7:30/);
+ assert.equal(await skippedFriday.js('document.querySelector("#csv").disabled'),false);
+ assert.equal(await skippedFriday.js('localStorage.getItem("timekeeping-studio:v1")'),skippedFridayArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:skippedFridayCtx});
+ // A blank Tuesday can still collide with Wednesday's existing early shift.
+ const {browserContextId:overnightFillCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const overnightFill=await tab(overnightFillCtx);await overnightFill.go('/','#shift-0 input');
+ await overnightFill.fill('#period-start','2026-12-14');
+ await overnightFill.fill('#shift-0 [data-key=in]','22:00');
+ await overnightFill.fill('#shift-0 [data-key=out]','06:00');
+ await overnightFill.fill('#shift-2 [data-key=in]','05:00');
+ await overnightFill.fill('#shift-2 [data-key=out]','08:00');
+ await overnightFill.click('#save');
+ await overnightFill.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','original overnight worked time saved');
+ const overnightFillArchive=await overnightFill.js('localStorage.getItem("timekeeping-studio:v1")');
+ assert.match(await overnightFill.text('#totals'),/11:00/);
+ await overnightFill.click('#apply-monday');
+ assert.match(await overnightFill.text('#export-msg'),/No rows were changed.*2026-12-15.*Overlaps shift 3 by 60 minutes/);
+ assert.deepEqual(await overnightFill.js('[1,2,3,4].map(i=>document.querySelector("#shift-"+i+" [data-key=in]").value)'),['','05:00','','']);
+ assert.match(await overnightFill.text('#totals'),/11:00/);
+ assert.equal(await overnightFill.js('document.querySelector("#csv").disabled'),false);
+ assert.equal(await overnightFill.js('localStorage.getItem("timekeeping-studio:v1")'),overnightFillArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:overnightFillCtx});
+
+ // A date-only leave entry has no midnight punch; a genuinely missing date still fails.
+ const {browserContextId:dateOnlyLeaveCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const dateOnlyLeave=await tab(dateOnlyLeaveCtx);await dateOnlyLeave.go('/','#shift-0');
+ const leaveFixture=(id,start,date,zone)=>({id,rev:1,updated:'2026-12-21T08:00:00.000Z',mode:'weekly',start,
+  weekAt:'00:00',timeMode:'elapsed',zone,interval:1,rows:[{date,kind:'leave',leaveMinutes:'480',rate:'20'}]});
+ const midnightLeave=leaveFixture('ci-midnight-leave','2026-09-01','2026-09-06','America/Santiago');
+ const missingDateLeave=leaveFixture('ci-missing-day-leave','2011-12-26','2011-12-30','Pacific/Apia');
+ const leaveArchive=JSON.stringify({format:'Timekeeping Studio',version:1,records:[midnightLeave,missingDateLeave]});
+ await dateOnlyLeave.js('(()=>{if(location.hostname!=="127.0.0.1")throw Error("fixture requires loopback");localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(leaveArchive)+');return true})()');
+ await dateOnlyLeave.go('/?id='+midnightLeave.id,'#shift-0');
+ assert.match(await dateOnlyLeave.text('#totals'),/Paid non-worked time.*8:00.*not overtime hours/);
+ assert.match(await dateOnlyLeave.text('#totals'),/\$160\.00/);
+ assert.equal(await dateOnlyLeave.js('document.querySelector("#csv").disabled'),false);
+ await dateOnlyLeave.go('/?id='+missingDateLeave.id,'#shift-0');
+ assert.match(await dateOnlyLeave.text('#problem-0'),/paid leave date does not exist/);
+ assert.equal(await dateOnlyLeave.js('document.querySelector("#csv").disabled'),true);
+ assert.equal(await dateOnlyLeave.js('localStorage.getItem("timekeeping-studio:v1")'),leaveArchive);
+ await cdp('Target.disposeBrowserContext',{browserContextId:dateOnlyLeaveCtx});
+
+
  // Real unload prompt and editable download on a blocked save, in a disposable profile.
  const {browserContextId:rescueCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:rescueCtx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
@@ -969,11 +1259,11 @@ try{
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-result .summary-main .summary-value").textContent'),"$160.00");
  assert.equal(await ot.js('document.querySelector("#ot-result .summary-stat .summary-value").textContent'),"6:00");
- for(const width of [320,390,768,1024,1280]){
+ for(const width of [320,390,650,651,768,900,901,1024,1100,1101,1280]){
   await ot.cmd('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<800});
   assert.equal(await ot.js('document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll(".overtime-row input,.overtime-row select,.summary-main,.summary-stat")].every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1&&b.height>=44})'),true,'manual worksheet layout '+width);
-  assert.equal(await ot.js('(()=>{const e=document.querySelector(".overtime-row select");const s=getComputedStyle(e),ctx=document.createElement("canvas").getContext("2d");ctx.font=s.font;const max=Math.max(...[...e.options].map(o=>ctx.measureText(o.textContent).width));return e.clientWidth>=max+parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+18;})()'),true,'full pay type label '+width);
-
+  const widths=await ot.js('(()=>{const ctx=document.createElement("canvas").getContext("2d");return [...document.querySelectorAll(".overtime-row select")].map(e=>{const s=getComputedStyle(e);ctx.font=s.font;const text=Math.max(...[...e.options].map(o=>ctx.measureText(o.textContent).width));return {actual:e.clientWidth,required:Math.ceil(text+parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+18)};});})()');
+  assert.ok(widths.length>0 && widths.every(x=>x.actual>=x.required),'full pay type label '+width+' '+JSON.stringify(widths));
  }
  await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
 
@@ -984,6 +1274,53 @@ try{
  await ot.js('window.otExampleReview.restore();delete window.otExampleReview');
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
+ // A native unfinished numeric value is not the optional blank minute zero.
+ const minutesFirst='#ot-rows [data-i="0"][data-k=minutes]';
+ await ot.fill(minutesFirst,'');
+ await ot.cmd('Input.insertText',{text:'e'});
+ assert.equal(await ot.js('(()=>{const m=document.querySelector('+JSON.stringify(minutesFirst)+');return m.validity.badInput&&m.value===""})()'),true);
+ assert.match(await ot.text('#ot-err-0'),/Finish entering a valid number/);
+ assert.match(await ot.text('#ot-result'),/Complete the flagged lines/);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(minutesFirst,'15');
+ assert.match(await ot.text('#ot-result'),/\$165\.00.*6:15/);
+ assert.equal(await ot.js(otButtonsOff),false);
+ // An unfinished input must survive structural actions until corrected or explicitly discarded.
+ await ot.click(minutesFirst);
+ await ot.cmd('Input.insertText',{text:'e'});
+ const otRowCount=await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length');
+ const minutesStillUnfinished=()=>ot.js('document.querySelector('+JSON.stringify(minutesFirst)+').validity.badInput');
+ assert.equal(await minutesStillUnfinished(),true);
+ await ot.click('#ot-add');
+ assert.match(await ot.text('#ot-export-message'),/Finish entering the highlighted number/);
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),otRowCount);
+ assert.equal(await minutesStillUnfinished(),true);
+ await ot.click('#ot-rows [data-remove="1"]');
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),otRowCount);
+ assert.equal(await minutesStillUnfinished(),true);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(minutesFirst,'15');
+ assert.match(await ot.text('#ot-result'),/\$165\.00.*6:15/);
+ assert.equal(await ot.js(otButtonsOff),false);
+ await ot.fill(minutesFirst,'');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ // A malformed-only extra row still requires explicit confirmation to discard.
+ await ot.click('#ot-add');
+ const minutesFourth='#ot-rows [data-i="3"][data-k=minutes]';
+ await ot.fill(minutesFourth,'');
+ assert.equal(await ot.js('document.activeElement===document.querySelector('+JSON.stringify(minutesFourth)+')'),true);
+ await ot.cmd('Input.insertText',{text:'e'});
+ assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
+ await ot.js('(()=>{const native=window.confirm;window.otDiscardCheck={count:0,allow:false,restore:()=>window.confirm=native};window.confirm=()=>{window.otDiscardCheck.count++;return window.otDiscardCheck.allow;};return true;})()');
+ await ot.click('#ot-rows [data-remove="3"]');
+ assert.equal(await ot.js('window.otDiscardCheck.count'),1);
+ assert.equal(await ot.js('document.querySelector(\'#ot-rows [data-i="3"][data-k=minutes]\').validity.badInput'),true);
+ await ot.js('(window.otDiscardCheck.allow=true)');
+ await ot.click('#ot-rows [data-remove="3"]');
+ assert.equal(await ot.js('window.otDiscardCheck.count'),2);
+ await ot.js('window.otDiscardCheck.restore();delete window.otDiscardCheck');
+ assert.equal(await ot.js('document.querySelectorAll("#ot-rows .overtime-row").length'),3);
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  const otPdf=async(tag,paperWidth=8.5,paperHeight=11)=>{
   const data=await ot.cmd('Page.printToPDF',{paperWidth,paperHeight,printBackground:true,preferCSSPageSize:false});
   const path=join(artifacts,'manual-overtime-'+tag+'.pdf');await writeFile(path,Buffer.from(data.data,'base64'));
@@ -1078,12 +1415,41 @@ try{
  const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
  for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  const ptoSubmit=()=>pto.click('#ptoform button[type=submit]');
+ // Fractions are retained internally, but the displayed rows must reconcile.
+ for(const [key,value] of Object.entries({hireDate:'2026-01-01',balanceDate:'2026-01-01',
+   projectDate:'2026-03-31',annual:'1',balance:'0',used:'0',max:'',carry:''}))await pto.fill('[name='+key+']',value);
+ await ptoSubmit();
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[...row.querySelectorAll("td")].slice(1).map(cell=>cell.textContent))'),[
+   ['0.00','0.00','0.08','0.00','0.00','0.08'],
+   ['0.08','0.00','0.09','0.00','0.00','0.17'],
+   ['0.17','0.00','0.08','0.00','0.00','0.25']
+ ]);
+ assert.match(await pto.text('#pto-result'),/Projected balance: 0\.25 h.*credits 0\.25 h/);
+ for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  await pto.fill('[name=usedDate]','2026-12-15');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 78\.00 h.*credits 8\.00 h.*cap 0\.00 h.*2026-12-15: 8\.00 h; balance before 78\.00 h, after 70\.00 h/);
  await pto.fill('[name=usedDate]','2026-12-31');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 2\.00 h.*cap 6\.00 h.*2026-12-31: 8\.00 h; balance before 80\.00 h, after 72\.00 h/);
  await pto.fill('[name=usedDate]','');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*No use date entered: 8\.00 h deducted at the end/);
+ await pto.fill('[name=used]','0');
+ await pto.fill('[name=leaveLog]','2026-12-31 2\n2026-12-15 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 76\.00 h.*10\.00 h used across 2 dated entries/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(row=>[row.children[0].textContent,row.children[1].textContent,row.children[6].textContent,row.children[7].textContent])'),[
+  ['2026-12-15','Leave','8.00','70.00'],['2026-12-31','Pay date + Leave','2.00','76.00']
+ ]);
+ await pto.fill('[name=balance]','2');
+ assert.equal(await pto.text('#pto-result'),'');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Balance falls below zero on 2026-12-15/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-15 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*Combine PTO use on the same date/);
+ await pto.fill('[name=leaveLog]','2026-12-15 8\n2026-12-32 2');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/line 2:.*valid calendar date/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),0);
+ await pto.fill('[name=leaveLog]','');
+ await pto.fill('[name=balance]','78');
+ await pto.fill('[name=used]','8');
  await pto.fill('[name=usedDate]','2026-12-01');await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date.*from the next day/);
  await pto.fill('[name=frequency]','hourly');
@@ -1102,14 +1468,133 @@ try{
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'2027-01-01');
  assert.equal(await pto.text('#pto-result'),priorPtoOutput);
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['4.25','2026-12-20,8','2026-12-18','credit']);
+ await pto.fill('[name=leaveLog]','2027-01-01 1');
  await pto.js('(window.ptoReview.allow=true)');
  await pto.click('#pto-example');
  assert.equal(await pto.js('window.ptoReview.calls'),2);
  await pto.js('window.ptoReview.restore()');
  assert.deepEqual(await pto.js('["hourlyRate","workLog","nextPayDate","extraPay"].map(n=>document.querySelector("#ptoform").elements[n].value)'),['','','','']);
  assert.equal(await pto.js('document.querySelector("[name=usedDate]").value'),'');
+ assert.equal(await pto.js('document.querySelector("[name=leaveLog]").value'),'');
  assert.match(await pto.text('#pto-result'),/Projected balance: 14\.00 h/);
+ // Opening and projection dates are both end-of-day: no next payroll is needed.
+ for(const period of ['weekly','biweekly']){
+  for(const [key,value] of Object.entries({frequency:period,hireDate:'2026-01-01',
+    balanceDate:'2026-12-21',projectDate:'2026-12-21',annual:'120',balance:'12',
+    used:'4',usedDate:'',max:'',carry:'',nextPayDate:''}))await pto.fill('[name='+key+']',value);
+  assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
+  await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
+  assert.match(await pto.text('#ledger'),/Leave.*12\.00.*4\.00.*8\.00/s);
+  await pto.fill('[name=usedDate]','2026-12-21');await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+  await pto.fill('[name=usedDate]','');
+  await pto.fill('[name=projectDate]','2026-12-22');
+  assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required && !document.querySelector("[name=nextPayDate]").checkValidity()'),true);
+  await pto.fill('[name=nextPayDate]','2026-12-23');
+  await pto.fill('[name=projectDate]','2026-12-21');
+  await pto.fill('[name=projectDate]','2026-12-22');
+  assert.equal(await pto.js('document.querySelector("[name=nextPayDate]").value'),'2026-12-23');
+  await ptoSubmit();
+  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
+ }
 
+
+ await pto.fill('[name=frequency]','hourly');
+ for(const [key,val] of Object.entries({hireDate:'2026-01-01',balanceDate:'2026-12-19',
+   projectDate:'2026-12-20',hourlyRate:'4',balance:'10',used:'2',usedDate:'',max:'',carry:'',workLog:''}))
+  await pto.fill('[name='+key+']',val);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Use one date and actual hours per line/);
+ await pto.fill('[name=workLog]','2026-12-20 0');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>r.children[1].textContent)'),['Leave']);
+ await pto.fill('[name=projectDate]','2026-12-21');
+ await pto.fill('[name=workLog]','2026-12-20 0\n2026-12-21 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.32 h.*credits 0\.32 h in 1 credit event\(s\)/);
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
+ await pto.fill('[name=workLog]','2026-12-20 0\n2026-12-20 8');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/one unique date/);
+ await pto.fill('[name=workLog]','2026-12-20 24.01');await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/0–24 hours worked/);
+
+ assert.equal(await pto.js('document.querySelector("[name=openingBasis]").value'),'snapshot');
+ for(const [key,value] of Object.entries({frequency:'annual',hireDate:'2027-01-01',balanceDate:'2027-01-01',
+   projectDate:'2027-01-01',balance:'0',annual:'80',used:'8',usedDate:'2027-01-01',max:'80',carry:'40',negative:'block'}))
+  await pto.fill('[name='+key+']',value);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ await pto.fill('[name=openingBasis]','plan-year-opening');
+ assert.equal(await pto.text('#pto-opening-date-label'),'Plan-year opening date');
+ assert.match(await pto.text('#pto-use-guide'),/on or after the opening date/);
+ assert.equal(await pto.text('#pto-result'),'','changing basis clears the old projection');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 80\.00 h in 1 credit event/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>[...r.children].map(c=>c.textContent))'),[
+  ['2027-01-01','Carryover + Annual grant + Leave','0.00','0.00','80.00','0.00','8.00','72.00'],
+ ]);
+ await pto.fill('[name=frequency]','weekly');
+ assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required'),true);
+ await pto.fill('[name=openingBasis]','snapshot');
+ assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
+ assert.equal(await pto.text('#ledger'),'');
+ assert.match(await pto.text('#pto-opening-date-label'),/end of day/);
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+ console.log('PTO plan-year opening: native controls, one +80/-8 opening-day row, next payday state and unchanged default guard.');
+ for(const [key,value] of Object.entries({frequency:'weekly',hireDate:'2026-09-01',balanceDate:'2027-03-03',
+   projectDate:'2027-03-11',balance:'0',annual:'416',used:'0',usedDate:'',max:'',carry:'',negative:'block',
+   nextPayDate:'2027-03-05',extraPay:'skip',resetMonth:'1',waitDays:'0'}))
+  await pto.fill('[name='+key+']',value);
+ const adjustmentState=()=>pto.js('(()=>{const form=document.querySelector("#ptoform");return [document.querySelector("#pto-pay-adjustments").open,document.querySelector("#pto-pay-adjustment-fields").disabled,form.elements.useConfirmedPayroll.checked,form.elements.confirmedPayThrough.required];})()');
+ const firstRow=()=>pto.js('[...document.querySelectorAll("#ledger tbody tr:first-child > *")].slice(0,2).map(e=>e.textContent)');
+ await ptoSubmit();
+ assert.deepEqual(await adjustmentState(),[false,true,false,false],'ordinary PTO defaults to a collapsed, disabled pay calendar');
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h/);
+ assert.deepEqual(await firstRow(),['2027-03-05','Pay date']);
+ await pto.click('#pto-pay-adjustments > summary');
+ await pto.click('[name=useConfirmedPayroll]');
+ assert.deepEqual(await adjustmentState(),[true,false,true,true]);
+ assert.match(await pto.text('#pto-next-pay-label'),/normal scheduled payday/);
+ assert.equal(await pto.text('#pto-result'),'','switching schedule clears the prior projection');
+ await pto.click('#pto-pay-adjustments > summary');
+ await ptoSubmit();
+ assert.deepEqual(await adjustmentState(),[true,false,true,true],'missing required coverage reveals the closed optional fields');
+ await pto.fill('[name=confirmedPayThrough]','2027-03-10');
+ await pto.fill('[name=changedPaydays]','2027-03-05 2027-03-04');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Confirm the dated pay calendar through the projection date/);
+ assert.equal(await pto.text('#ledger'),'');
+ await pto.fill('[name=confirmedPayThrough]','2027-03-19');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*calendar confirmed through 2027-03-19/);
+ assert.deepEqual(await firstRow(),['2027-03-04','Pay date · originally scheduled 2027-03-05']);
+ assert.equal(await pto.text('#ledger thead th:first-child'),'Actual date');
+ assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
+ await pto.fill('[name=used]','12');
+ await pto.fill('[name=usedDate]','2027-03-11');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/exceeds the available balance on 2027-03-11/);
+ assert.equal(await pto.text('#ledger'),'');
+ await pto.fill('[name=projectDate]','2027-03-12');
+ await pto.fill('[name=usedDate]','2027-03-12');
+ await pto.click('#pto-pay-adjustments > summary');
+ assert.deepEqual(await adjustmentState(),[false,false,true,true],'closing the disclosure preserves the opted-in schedule');
+ await ptoSubmit();
+ assert.match(await pto.text('#pto-result'),/Projected balance: 4\.00 h/);
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody th")].map(e=>e.textContent)'),['2027-03-04','2027-03-12']);
+ await pto.click('#pto-pay-adjustments > summary');
+ await pto.click('[name=useConfirmedPayroll]');
+ await pto.fill('[name=used]','0');await pto.fill('[name=usedDate]','');
+ await ptoSubmit();
+ assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody th")].map(e=>e.textContent)'),['2027-03-05','2027-03-12']);
+ assert.equal(await pto.text('#ledger thead th:first-child'),'Date');
+ assert.doesNotMatch(await pto.text('#pto-result'),/calendar confirmed/);
+ await pto.click('[name=useConfirmedPayroll]');
+ await pto.fill('[name=frequency]','monthly');
+ assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=useConfirmedPayroll]").disabled && document.querySelector("#pto-pay-adjustment-fields").disabled'),true);
+ assert.deepEqual(await pto.js('[...new FormData(document.querySelector("#ptoform")).keys()].filter(k=>/Confirmed|confirmed|changedPaydays/.test(k))'),[]);
+ console.log('PTO actual-payday override: fixed schedule unchanged, one moved date audited, confirmed coverage and no false pre-payday leave.');
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
  assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
  for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){

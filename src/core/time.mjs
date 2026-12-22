@@ -33,9 +33,12 @@ export function rateCents(value) {
   if (!m) fail('Enter an hourly rate with at most two decimal places ($0–$99,999.99).');
   return Number(m[1])*100 + Number((m[2] ?? '').padEnd(2,'0'));
 }
+// Named IANA links can contain digits even in a single segment (EST5EDT).
+// Keep offset identifiers out; runtime Intl resolves names and aliases.
+export const isNamedTimeZoneId=zone=>typeof zone==='string'&&/^[A-Za-z][A-Za-z0-9_+\-]*(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone);
 const rates = new Map();
 function zoneFormat(zone) {
-  if (!zone || !/^[A-Za-z_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/.test(zone)) fail('Select a valid time zone.');
+  if (!isNamedTimeZoneId(zone)) fail('Select a valid time zone.');
   if (!rates.has(zone)) rates.set(zone,new Intl.DateTimeFormat('en-US',{timeZone:zone,calendar:'gregory',numberingSystem:'latn',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}));
   return rates.get(zone);
 }
@@ -57,6 +60,17 @@ export function elapsedClockOccurrence(epoch,zone){
   const offset=civil-epoch;
   return {date:isoDay(Math.floor(civil/DAY)),label:(index===0?'first':'second')+' occurrence (UTC'+(offset<0?'-':'+')+clockLabel(Math.abs(offset))+')'};
 }
+// Report the exact placed unpaid interval used to allocate worked minutes.
+// Unplaced meals have no invented start or end; elapsed times use the resolved instants.
+export function placedMealLabel(line,mode,zone){
+  if(line.leave||!Number.isSafeInteger(line.mealStart)||!Number.isSafeInteger(line.mealEnd))return '';
+  const format=minute=>{
+    const civil=mode==='elapsed'?zonedCivil(minute,zone):minute;
+    const occurrence=mode==='elapsed'?elapsedClockOccurrence(minute,zone):null;
+    return isoDay(Math.floor(civil/DAY))+' '+clockLabel(civil)+(occurrence?' ('+occurrence.label+')':'');
+  };
+  return 'Unpaid meal: '+format(line.mealStart)+' to '+format(line.mealEnd);
+}
 const nonexistentClockMessage='This clock time does not exist in the selected time zone (daylight-saving change).';
 class NonexistentMealStartError extends RangeError {}
 function instant(civil, zone, fold, gapError) {
@@ -75,6 +89,16 @@ function punchDates(row,workDate,begin,stop,mode,zone){
     instantCandidates(startCivil,zone).length>1&&instantCandidates(sameDateEnd,zone).length>1;
   const isOvernight=nextDay||(!repeatedPair&&stop<begin);
   return {startCivil,endCivil:sameDateEnd+(isOvernight?DAY:0),repeatedPair,isOvernight};
+}
+// The earlier/later occurrences are properties of the dated source, not a
+// reusable schedule rule. If the wall-clock order depends on this fold, a copy
+// with the selectors removed could silently become overnight or invalid.
+export function needsSameDayFoldToCopy(row,mode,zone){
+  if(mode!=='elapsed'||row.overnight===true||!explicitFold(row.startFold)||!explicitFold(row.endFold))return false;
+  const begin=clock(row.in),stop=clock(row.out);
+  if(stop>begin)return false;
+  const dates=punchDates(row,dayNumber(row.date),begin,stop,mode,zone);
+  return dates.repeatedPair&&instant(dates.endCivil,zone,row.endFold)>instant(dates.startCivil,zone,row.startFold);
 }
 function mealCivilTime(workDate,minute,begin,isOvernight){
   return workDate*DAY+minute+(isOvernight&&minute<begin?DAY:0);
@@ -170,7 +194,18 @@ function normalization(row, config) {
   if (leave) {
     const leaveMinutes = integer(row.leaveMinutes,'Paid non-worked minutes',DAY);
     if (!leaveMinutes) fail('Enter at least one minute for paid non-worked time.');
-    return {index:row.index,leave:true,start:boundaryTime(workDate*DAY,config.mode,config.zone),leaveMinutes,rate:rateCents(row.rate)};
+    let start=workDate*DAY;
+    if(config.mode==='elapsed'){
+      // This date-only credit has no clock punch. Group it at the first
+      // instant of its date, but never move it to another date.
+      if(!config.leaveStarts.has(workDate)){
+        const epoch=previewCalendarBoundary(workDate,config.zone);
+        config.leaveStarts.set(workDate,Math.floor(zonedCivil(epoch,config.zone)/DAY)===workDate?epoch:null);
+      }
+      start=config.leaveStarts.get(workDate);
+      if(start===null)fail('This paid leave date does not exist in the selected time zone.');
+    }
+    return {index:row.index,leave:true,start,leaveMinutes,rate:rateCents(row.rate)};
   }
   if (!row.in || !row.out) fail('Enter both In and Out, or clear the shift completely.');
   const begin = clock(row.in), stop = clock(row.out);
@@ -233,13 +268,18 @@ function reviewedPolicyAnchor(policy,mode,zone,periodDays){
   if(candidates.length===1&&policy.occurrence!=null)throw new PolicyAnchorOccurrenceError('This fixed workweek anchor occurs only once; clear the occurrence choice.');
   return policy.occurrence==='later'?candidates.at(-1):candidates[0];
 }
+// Keep validation error records serializable as {index,message}; archive copy
+// needs to distinguish confirmed overlap from an editable ambiguous hour.
+const overlapIssues=new WeakSet(), unplacedCrossWeekMealIssues=new WeakSet();
+export const isUnplacedCrossWeekMealError=issue=>unplacedCrossWeekMealIssues.has(issue);
+export const isShiftOverlapError=issue=>overlapIssues.has(issue);
 export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='America/New_York', federalOvertime=false,periodDays=null,policyAnchor=undefined,timeOnly=false}={}) {
   if (!Array.isArray(rows) || rows.length>100) fail('Use at most 100 shifts in one card.');
   if (!['wall','elapsed'].includes(mode)) fail('Choose clock or elapsed time.');
   const firstDate=dayNumber(weekStart);
   if(periodDays!==null&&![1,7,14].includes(periodDays))fail('Unsupported card length.');
   const anchor = policyAnchor===undefined?fixedWeekAnchor(firstDate,weekAt,mode,zone):reviewedPolicyAnchor(policyAnchor,mode,zone,periodDays);
-  const cfg={mode,zone}, errors=[], lines=[];
+  const cfg={mode,zone,leaveStarts:new Map()}, errors=[], lines=[];
   rows.forEach((source,index)=>{
     if (!source || typeof source !== 'object') {errors.push({index,message:'Invalid shift row.'});return;}
     // A time-only calculation does not validate or count a hidden pay field,
@@ -261,7 +301,9 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
       const minutes=overlap(prior.start,prior.end,item.start,item.end);
       const unit=mode==='elapsed'?'elapsed time':'wall clock';
       const withShift=other=>'Overlaps shift '+(other.index+1)+' by '+minutes+' '+(minutes===1?'minute':'minutes')+' ('+unit+').';
-      errors.push({index:prior.index,message:withShift(item)},{index:item.index,message:withShift(prior)});
+      const overlapPair=[{index:prior.index,message:withShift(item)},{index:item.index,message:withShift(prior)}];
+      overlapPair.forEach(issue=>overlapIssues.add(issue));
+      errors.push(...overlapPair);
     }
     if (!prior || item.end>prior.end) prior=item;
   }
@@ -283,7 +325,9 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     }
     const w2=Math.floor((line.end-1-anchor)/WEEK);
     if(w1!==w2 && line.meal && line.mealStart==null){
-      errors.push({index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'});
+      const issue={index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'};
+      unplacedCrossWeekMealIssues.add(issue);
+      errors.push(issue);
       continue;
     }
     for(let w=w1;w<=w2;w++){
@@ -315,9 +359,30 @@ export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,complete
   return {time:clockLabel(result),nextDay:result>=DAY,minutes:result,mode:'wall',targetMet,remainingPaid,remainingMeal};
 }
 
+// Date-only preview boundaries start at the first real minute on or after
+// local midnight. A clock explicitly entered as an anchor is still strict.
+function previewCalendarBoundary(day,zone){
+  const midnight=day*DAY;
+  for(let minute=0;minute<=DAY;minute++){
+    const epochs=instantCandidates(midnight+minute,zone);
+    if(epochs.length)return epochs[0];
+  }
+  fail('Could not resolve a local start for this viewing date.');
+}
 // Preview-only display bounds; the calculator retains its recorded-period bounds.
 export function previewDayWindow(firstDay,lastDay,zone){
-  const from=boundaryTime(firstDay*DAY,'elapsed',zone),to=boundaryTime((lastDay+1)*DAY,'elapsed',zone);
+  const from=previewCalendarBoundary(firstDay,zone),to=previewCalendarBoundary(lastDay+1,zone);
   if(to<=from)fail('Viewing days do not form a valid elapsed range in this time zone.');
   return {from,to};
+}
+
+const modeDays={daily:1,weekly:7,biweekly:14};
+export function calculateStoredTimecard(card){
+  const policy=card.workweek;
+  const result=timecard(card.rows,{weekStart:card.start,weekAt:card.weekAt,mode:card.timeMode,zone:card.zone,
+    federalOvertime:card.federalOvertime&&card.mode!=='daily',periodDays:modeDays[card.mode],timeOnly:card.hideRate,
+    ...(policy?{policyAnchor:policy.anchor}:{})});
+  if(!policy||!result.valid)return result;
+  const a=policy.anchor,occ=a.occurrence==='earlier'?' · first occurrence':a.occurrence==='later'?' · second occurrence':'';
+  return {...result,workweekReport:{anchor:a.date+' '+a.time+' · '+a.zone+occ,payday:policy.payday}};
 }
