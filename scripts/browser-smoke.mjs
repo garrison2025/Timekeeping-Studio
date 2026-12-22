@@ -1529,7 +1529,7 @@ try{
  await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 72\.00 h.*credits 80\.00 h in 1 credit event/);
  assert.deepEqual(await pto.js('[...document.querySelectorAll("#ledger tbody tr")].map(r=>[...r.children].map(c=>c.textContent))'),[
-  ['2027-01-01','Carryover + Annual grant','0.00','0.00','80.00','0.00','8.00','72.00'],
+  ['2027-01-01','Carryover + Annual grant + Leave','0.00','0.00','80.00','0.00','8.00','72.00'],
  ]);
  await pto.fill('[name=frequency]','weekly');
  assert.equal(await pto.js('!document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").required'),true);
