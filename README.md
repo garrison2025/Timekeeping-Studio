@@ -41,3 +41,16 @@ The optional local server binds to 127.0.0.1. Independent Chromium smoke require
 - Reports use native print / Save as PDF. PDF/CSV hide rates and monetary estimates when requested. Plain-text summary and optional email compose link obey the same setting; Timekeeping Studio does not send mail. JSON backups preserve editable values, including rates, and should be kept private. The browser may clear storage; download a periodic backup.
 - The single-key versioned backup loader validates before an exclusive write, adds missing IDs, leaves competing and identical data untouched, and detects data changed before same-record saves. A browser without Web Locks retains calculation/file export but won't save or mutate local data unsafely. No undocumented v0 migrator exists; unsupported versions fail explicitly while existing data stays unchanged.
 - Maintenance is GitHub read-only, monthly on the third day at 03:23 Beijing (second day 19:23 UTC), in addition to push/PR checks. It builds, verifies unit boundaries and tests real Chromium PDF output; no external monitoring, database, billing or deployment workflow was added.
+
+## Cross-engine verification
+
+The dedicated cross-engine workflow runs the same generated site in Playwright's native Firefox and WebKit engines on GitHub-hosted Linux runners. It is scoped to relevant PR changes, a monthly read-only run and manual dispatch, and installs the pinned test-only browser tooling in CI; the website has no new runtime dependency. Reproduce after building with Python 3.12:
+
+```sh
+python -m pip install playwright==1.62.0
+python -m playwright install --with-deps firefox webkit
+python scripts/browser-cross-engine.py --engine firefox
+python scripts/browser-cross-engine.py --engine webkit
+```
+
+Checks use isolated fabricated cards at a loopback origin in desktop and 390px narrow contexts (mobile emulation with touch for WebKit), and include real downloads, numeric examples, safe local storage, reopening and idempotent restore where Web Locks are available. A missing lock must produce a visible refusal and editable rescue download instead of an unsafe write. No off-origin request or page exception is allowed. WebKit on Linux is not a certification of native Safari or a physical iPhone/iPad. OS printing and physical-device testing remain separate.
