@@ -929,6 +929,28 @@ try{
  assert.equal((await legacyAnchor.js(savedDst)).weekAt,'02:15');
  assert.equal(await legacyAnchor.js('document.querySelector("#week-anchor-error").hidden && !document.querySelector("#csv").disabled'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:legacyAnchorCtx});
+ // Presets fill only an explicitly selected untouched row, without copying pay.
+ const {browserContextId:presetCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const preset=await tab(presetCtx);await preset.go('/','#shift-0 input');
+  await preset.fill('#period-start','2026-12-14');
+  await preset.fill('#shift-1 [data-key=in]','08:00');await preset.fill('#shift-1 [data-key=out]','09:00');await preset.fill('#shift-1 [data-key=meal]','0');
+  await preset.click('#shift-presets > summary');
+  assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="1")'),false,'explicit zero row excluded');
+  await preset.fill('#preset-shift','0');
+  await preset.click('#preset-apply');
+  assert.match(await preset.text('#totals'),/8:30/);
+  assert.match(await preset.text('#preset-status'),/Filled shift 1 on 2026-12-14/);
+  assert.equal(await preset.js('document.querySelector("#shift-0 [data-key=in]").value'),"09:00");
+  assert.equal(await preset.js(`document.querySelector('#extra-rows [data-row="0"][data-key="rate"]').value`),"");
+  assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="0")'),false,'filled row excluded');
+  await preset.fill('#preset-kind','night');await preset.fill('#preset-shift','2');await preset.click('#preset-apply');
+  assert.match(await preset.text('#totals'),/17:00/);
+  await preset.click('#save');
+  await preset.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','preset edits saved');
+  const persisted=await preset.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0]');
+  assert.deepEqual([persisted.rows[0].in,persisted.rows[0].meal,persisted.rows[0].rate,persisted.rows[1].meal,persisted.rows[2].in,persisted.rows[2].out],['09:00','30','','0','22:00','06:30']);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:presetCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
