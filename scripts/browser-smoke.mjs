@@ -1293,6 +1293,28 @@ try{
  await ot.js('window.otExampleReview.restore();delete window.otExampleReview');
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
+ // A partly cleared native date must remain in the field, not disappear
+ // when another pay line is added/removed; neither report can use old dates.
+ const dateFirst='#ot-rows [data-i="0"][data-k=date]';
+ await ot.cmd('Page.bringToFront');
+ await ot.js('document.querySelector('+JSON.stringify(dateFirst)+').focus()');
+ const dateDelete={key:'Delete',code:'Delete',windowsVirtualKeyCode:46,nativeVirtualKeyCode:46};
+ await ot.cmd('Input.dispatchKeyEvent',{type:'keyDown',...dateDelete});
+ await ot.cmd('Input.dispatchKeyEvent',{type:'keyUp',...dateDelete});
+ const dateDraft=()=>ot.js('document.querySelector('+JSON.stringify(dateFirst)+').validity.badInput');
+ assert.equal(await dateDraft(),true,'native date has an unfinished segment');
+ assert.match(await ot.text('#ot-err-0'),/Finish entering a valid date/);
+ assert.equal(await ot.js(otButtonsOff),true);
+ const rowsBeforeDate=await ot.js('document.querySelectorAll(".overtime-row").length');
+ await ot.click('#ot-add');
+ assert.match(await ot.text('#ot-export-message'),/Finish entering the highlighted date/);
+ await ot.click('#ot-rows [data-remove="1"]');
+ assert.equal(await ot.js('document.querySelectorAll(".overtime-row").length'),rowsBeforeDate);
+ assert.equal(await dateDraft(),true);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(dateFirst,'2026-12-19');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ assert.equal(await ot.js(otButtonsOff),false);
  // A native unfinished numeric value is not the optional blank minute zero.
  const minutesFirst='#ot-rows [data-i="0"][data-k=minutes]';
  await ot.fill(minutesFirst,'');
