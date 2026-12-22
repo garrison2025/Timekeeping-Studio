@@ -966,9 +966,23 @@ try{
   await pref.click('#shift-presets > summary');
   assert.equal(await pref.js('document.querySelector("#preset-kind").value'),'saved');
   assert.deepEqual(await pref.js('["in","out","meal","mealStart"].map(k=>document.getElementById("preset-"+k).value)'),['10:00','18:30','45','13:00']);
+  const second=await tab(prefCtx);await second.go('/','#shift-0 input');
+  await second.click('#shift-presets > summary');
+  assert.equal(await second.js('document.querySelector("#preset-kind").value'),'saved');
+  await second.fill('#preset-in','11:00');
+  await pref.fill('#preset-in','09:30');await pref.click('#preset-save');
+  await second.until('document.querySelector("#preset-status").textContent.includes("updated in another tab")','cross-tab preset update');
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'11:00','another tab did not overwrite custom edits');
+  await second.fill('#preset-kind','saved');
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'09:30');
   await pref.click('#preset-clear');
   assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:shift-preset:v1")'),null);
-  assert.equal(await pref.js('document.querySelector("#preset-in").value'),'10:00');
+  assert.equal(await pref.js('document.querySelector("#preset-in").value'),'09:30');
+  await second.until('document.querySelector("#preset-status").textContent.includes("cleared in another tab")','cross-tab preset clear');
+  assert.equal(await second.js('document.querySelector("#preset-kind").value'),'custom');
+  assert.equal(await second.js('document.querySelector("#preset-kind option[value=saved]").disabled'),true);
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'09:30');
+  assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
   assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
   assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:prefCtx});}
