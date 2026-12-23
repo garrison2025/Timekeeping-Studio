@@ -4,7 +4,7 @@ import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs'
 import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
-import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -658,7 +658,31 @@ export async function startWorkbench(bi){
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
     const resultBox=id('totals');
-    if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>'+(anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs')+'</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
+    if(!result.valid){
+      const issue=result.errors[0],row=state.rows[issue?.index];
+      const title=anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs';
+      const message=anchorMessage||(unfinished.length?finishInputMessage():result.message||issue?.message||'');
+      resultBox.innerHTML='<div class="alert"><strong>'+title+'</strong>'+
+        (message?'<p>'+esc(message)+'</p>':'')+'Exports and totals are paused until every shift is valid.</div>';
+      let target=anchorMessage?anchorField:unfinished[0];
+      if(!target&&row){
+        const key=issue.field||issue.focusKey||(isUnplacedCrossWeekMealError(issue)?'mealStart':
+          row.kind==='leave'?'leaveMinutes':row.in&&!row.out?'out':'in');
+        target=editor.querySelector('[data-row="'+issue.index+'"][data-key="'+key+'"]');
+      }
+      if(target&&!target.disabled){
+        const jump=document.createElement('button');
+        jump.type='button';jump.id='review-input';jump.className='secondary';
+        jump.textContent=target===anchorField?'Review workweek start':'Review shift '+(Number(target.dataset.row)+1);
+        jump.addEventListener('click',()=>{
+          const panel=target.closest('details');
+          if(panel)panel.open=true;
+          focusShiftInput(target);
+          target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+        });
+        resultBox.firstElementChild.append(document.createElement('br'),jump);
+      }
+    }
     else{
       const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+(
         label==='Worked total'||label.startsWith('Estimated gross')&&body.startsWith('$')
