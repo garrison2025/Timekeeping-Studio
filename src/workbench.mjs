@@ -1,4 +1,4 @@
-import {workedMinutes} from './core/clock-input.mjs';
+import {workedMinutes} from './core/clock-input.mjs?v=hours1';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
@@ -1140,6 +1140,18 @@ export async function startWorkbench(bi){
   if(clockForm){
     const answer=id('clock-result');
     const completed=clockForm.elements.namedItem('completed');
+    const hint=id('clock-paid-hint');
+    function showPaidDuration(){
+      completed.removeAttribute('aria-invalid');
+      try{
+        const paid=workedMinutes(completed.value);
+        hint.textContent=Math.floor(paid/60)+' hr '+paid%60+' min already worked';
+      }catch{
+        hint.textContent='Try 4:15, 4.25h or 255 minutes.';
+      }
+    }
+    completed.addEventListener('input',showPaidDuration);
+    showPaidDuration();
     id('clock-now').addEventListener('click',()=>{
       const now=new Date();
       const start=clockForm.elements.namedItem('start');
@@ -1149,7 +1161,6 @@ export async function startWorkbench(bi){
     });
     clockForm.addEventListener('input',()=>{
       answer.textContent='';
-      completed.removeAttribute('aria-invalid');
     });
     clockForm.addEventListener('submit',event=>{
       event.preventDefault();const fields=new FormData(clockForm);
@@ -1159,8 +1170,10 @@ export async function startWorkbench(bi){
         catch(error){completed.setAttribute('aria-invalid','true');completed.focus();throw error;}
         const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
           completedMinutes:paid,mealMinutes:fields.get('meal')});
+        const hour=Number(out.time.slice(0,2));
+        const ampm=(hour%12||12)+out.time.slice(2)+(hour<12?' AM':' PM');
         answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
-          'Clock out at '+out.time+(out.nextDay?' the next day.':'.')+
+          'Clock out at '+out.time+(out.nextDay?' the next day':'')+' ('+ampm+').'+
           ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';
       }catch(e){answer.textContent=e.message;}
     });

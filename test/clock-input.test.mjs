@@ -16,3 +16,12 @@ test('partway through an overnight shift, only future breaks count',()=>{
   assert.equal(out.time,'03:00');
   assert.equal(out.nextDay,true);
 });
+
+test('only explicit decimal hours resolving to whole minutes are accepted',()=>{
+  for(const [raw,n] of [['4h',240],['4.25h',255],['0.05H',3],['1.5 h',90],['24.00h',1440],['4',4]]){
+    assert.equal(workedMinutes(raw),n);
+  }
+  for(const raw of ['4.25','0.01h','24.05h','4.251h','-1h','1e1h','4:15h']){
+    assert.throws(()=>workedMinutes(raw),RangeError);
+  }
+});

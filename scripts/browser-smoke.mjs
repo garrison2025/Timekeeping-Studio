@@ -566,6 +566,13 @@ try{
  assert.match(await main.text('#clock-result'),/already met.*No additional time/);
  await clockFill('completed','4:15');await clockSubmit();
  assert.match(await main.text('#clock-result'),/03:30 the next day.*3:45/);
+ await clockFill('completed','4.25h');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/03:30 the next day .*3:30 AM/);
+ await clockFill('completed','7.75h');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/00:00 the next day .*12:00 AM/);
+ await clockFill('completed','4.01h');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/require rounding/);
+ assert.equal(await main.js('document.activeElement.name'),'completed');
  await clockFill('completed','4:60');await clockSubmit();
  assert.match(await main.text('#clock-result'),/H:MM/);
  await main.click('#clock-now');
