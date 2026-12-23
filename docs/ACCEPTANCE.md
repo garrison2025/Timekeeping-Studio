@@ -1,18 +1,26 @@
-# Timekeeping Studio V3 local acceptance
+# Timekeeping Studio V4 acceptance
 
-Basis: owner’s final V3 blueprint (192 lines, timekeeping_suite_mvp_blueprint(4).md). All cases below use invented time cards, not payroll records.
+On 2026-12-23 all 12 V4 cases passed in Node 24 as part of 160 passing tests. The static build also passed. Fixtures are synthetic. Run `node --test test/v4-acceptance.test.mjs` for the numbered checks, `npm run check` for all unit checks and the build, then `npm run test:browser` for the Chromium workflow with a PDF text extractor.
 
-| Module | Built entry point | Closed local checks |
+| Case | Scenario | Verified result |
 | --- | --- | --- |
-| Daily / Weekly Time Card | / | 320 px no horizontal overflow; actual In → Out → Unpaid meal → next shift keyboard order; 37h30m standard, 8h30m overnight, 06:30 next-day Clock Out; overlapping rows flagged and both PDF/CSV blocked; optional rounding is comparison only. |
-| Biweekly | /biweekly-time-card-calculator/ | 390 px, independent 45h and 35h yield 5h + 0h overtime; hours and notes generate native 3-page Letter and A4 print files with repeating tables and intact signatures. |
-| Manual overtime | /overtime-calculator/ | Real UI: $20 rate across 3 regular + 2 time-and-a-half + 1 double-time hours gives $160 before deductions. |
-| PTO planner | /pto-accrual-calculator/ | Real UI: December 31 25.00 h, 8.00 h carryover, 10.00 h credit, 4.00 h future use gives 14.00 h; independent 30.00 h ceiling tested in units separately. |
-| Templates | /timesheet-templates/ | Actual weekly editor 7 rows, actual biweekly editor 14 rows, monthly print-only, all four browser-downloaded PDFs match shipped bytes. |
-| My Timesheets | /my-timesheets/ | Local save and reload, JSON file download, identical restore keeps data, corrupt restore refused with unchanged data, actual two browser tabs protect revision, copy next period, cancel/reopen/confirm local deletion. |
+| T01 | 22:00–06:30 with 15 minutes of paid rest | 8:30 worked, 8.50 decimal hours |
+| T02 | Sunday 22:00–06:00 with a meal from 23:45 to 00:15 | 1:45 before Monday and 5:45 after |
+| T03 | 45 and 35 hours at $20 | Weekly gross $950 and $700, total $1,650 |
+| T04 | 30 hours at $20 and 15 at $26 | $990 base, $22 weighted rate, $55 premium, $1,045 gross |
+| T05 | 38 hours worked and 8 paid leave | 0 overtime hours, 8 leave hours |
+| T06 | New York, 2026-03-08, 01:30–03:30 | 120 wall minutes and 60 elapsed |
+| T07 | 40-hour snapshot after 16 used, then 8 credited | 48 hours remaining |
+| T08 | 78 hours, 8 scheduled, 80 max, 40 carryover | 6 skipped, 80 closing, then 40 expired and 40 retained |
+| T09 | 08:00 start, 8 paid hours and 30-minute meal | 16:30 end |
+| T10 | 09:00–12:00 and 11:55–14:00 | 5-minute overlap, totals unavailable |
+| T11 | Three 20-minute shifts at $10 | $10.00 gross |
+| T12 | Hide pay on a signed card | CSV, print HTML and XLSX retain hours and sign-off. Private notes and calculated pay are absent. Summary omits pay and notes. |
 
-15 Node unit tests passed. Chrome / Chromium 143.0.7499.0 ran the end-to-end QA through the real built site in disposable browser profiles. CSV is actual downloaded bytes: UTF-8 BOM, quotes/formula safety, Chinese retained, hidden rates not present. Browser QA sees no off-origin requests, and both the local and Cloudflare serving templates prohibit scripted network transfers. Actual print produced 3 Letter pages (612 × 792 pt) and 3 A4 pages (~595.92 × 841.92 pt), with multiple real printed rows, repeated table headings, two workweek totals together on white paper, complete long notes and supervisor signature; no promotional content. Evidence in the review ZIP is all synthetic. Node storage failure tests include quota refusal and an unmodified prior save. DST/wage verification performed in the calculation tests, not native payroll software.
+## Verification scope
 
-Preview privacy is deliberate: all nine HTML pages have noindex, follow; robots allows access to read the directives. No search engine submission, canonical/domain activation, analytics, ad code, user login, data collection, payment or backend. No public Contact action is enabled in the preview. No unsupported server or compliance promise. Monthly GitHub workflow is source only until repository accepts it.
+The numbered suite checks the calculation engine and generated output. T04 additionally checks the weekly and biweekly breakdown. The displayed weighted rate is rounded for reading. The premium uses the unrounded rate. The screen-only explanation is omitted when pay is hidden or overtime is disabled.
 
-Remaining release verification: GitHub initial single complete push, one authenticated GitHub check and Cloudflare noindex preview if separately cleared, and ordinary physical-device/alternate browser checks as needed. Native Firefox, WebKit, Windows Excel, OS clipboard/email and physical printer have not been claimed. Quota refusal was unit-tested, not by bloating a live storage profile. Formal payroll, financial or legal compliance is out of scope.
+For T12, the suite opens all XLSX package parts and checks for unexpected worksheets, formulas and sensitive fixture values. Browser verification also exercises real downloads and PDF printing. Editable JSON backups still contain private card data. Check free-text names, projects and signatures separately before sharing.
+
+The preview retains noindex. Native desktop Excel rendering, physical printers, OS mail delivery and search indexing are outside these checks. The cross-engine workflow runs a separate browser smoke suite in Firefox and WebKit.
