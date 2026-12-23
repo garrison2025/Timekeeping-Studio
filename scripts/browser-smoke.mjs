@@ -194,6 +194,13 @@ try{
  }
  const {browserContextId:ctx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  await cdp('Browser.setDownloadBehavior',{browserContextId:ctx,behavior:'allow',downloadPath:temp,eventsEnabled:true});
+ const linkedTool=await tab(ctx);
+ await linkedTool.go('/#minute-chart','#shift-0 input');
+ await linkedTool.until('document.activeElement.id==="minute-chart" && document.querySelector("#duration-converter").open','linked minute chart opened');
+ assert.equal(await linkedTool.js('document.querySelector("#clock-out").open'),false);
+ await linkedTool.click('#tool-shortcuts a[href="#clock-out"]');
+ await linkedTool.until('document.querySelector("#clock-out").open && document.activeElement.matches("#clock-out > summary")','clock shortcut');
+ assert.equal(await linkedTool.js('document.querySelector("#clock-out > summary").getBoundingClientRect().top>=0 && document.querySelector("#clock-out > summary").getBoundingClientRect().bottom<=innerHeight'),true);
  const main=await tab(ctx);
  await main.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
  await main.go('/','#shift-0 input');
