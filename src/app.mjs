@@ -359,7 +359,12 @@ if(page==='card'){
     target.scrollIntoView({block:'start'});
   }
   // Wait for the card above the tools to finish loading before positioning.
-  ready.then(revealTool);
+  // WebKit can move focus to the fragment after the module finishes.
+  const loaded=document.readyState==='complete'?Promise.resolve():
+    new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+  Promise.all([ready,loaded]).then(()=>requestAnimationFrame(()=>{
+    if(document.activeElement===document.body||document.activeElement.id===location.hash.slice(1))revealTool();
+  }));
   window.addEventListener('hashchange',revealTool);
   shortcuts.addEventListener('click',event=>{
     const link=event.target.closest('a');
