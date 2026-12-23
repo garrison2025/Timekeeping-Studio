@@ -617,3 +617,21 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #clockform [aria-invalid=true]+#clock-paid-hint{color:var(--bad)}
  #clock-result:not(:empty){padding:.8rem 1rem;line-height:1.6;border-left:3px solid var(--accent);background:var(--pale);font-variant-numeric:tabular-nums}
 }
+
+@media screen {
+ #duration-inputs{max-width:38rem;margin:1rem 0}
+ #duration-value{display:block;width:100%;max-width:18rem;min-height:44px;margin-top:.4rem;font-size:1rem}
+ #duration-help{margin:.35rem 0 .8rem}
+ #duration-answer{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ #duration-answer>div{display:grid;grid-template-columns:5rem 1fr auto;align-items:baseline;gap:.25rem .6rem;border-bottom:1px solid var(--line);padding:.7rem}
+ #duration-answer>div:first-child{color:var(--accent);background:var(--pale);border-radius:.6rem .6rem 0 0}
+ #duration-answer small{font-size:.86rem;color:var(--dim)}
+ #duration-value[aria-invalid=true]~output{color:var(--bad)}
+ #minute-chart thead th{position:sticky;top:0;background:var(--paper)}
+ #minute-chart:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+}
+@media screen and (max-width:540px){
+ #duration-answer>div{grid-template-columns:auto minmax(0,1fr);font-size:.92rem}
+ #duration-answer strong{text-align:right}
+ #duration-answer small{grid-column:2;text-align:right}
+}

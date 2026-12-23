@@ -549,6 +549,20 @@ try{
  await main.tabKey();assert.equal(await main.js('document.activeElement.dataset.key'),'out');
  await main.tabKey();assert.equal(await main.js('document.activeElement.dataset.key'),'meal');
  await main.tabKey();assert.equal(await main.js('document.activeElement.dataset.row+":"+document.activeElement.dataset.key'),'1:in');
+ await main.click('#duration-converter > summary');
+ await main.fill('#duration-value','7:57');
+ assert.deepEqual(await main.js('[...document.querySelectorAll("#duration-answer strong")].map(el=>el.textContent)'),['7:57 / 7.95 h','7:55 / 7.92 h','8:00 / 8.00 h','8:00 / 8.00 h']);
+ assert.equal(await main.text('#duration-answer div:nth-child(3) small'),'+3 min');
+ for(const invalid of ['7:60','7.95','-1','600000','2:5']){
+  await main.fill('#duration-value',invalid);
+  assert.match(await main.text('#duration-answer'),/Use H:MM/);
+  assert.equal(await main.js('document.querySelectorAll("#duration-answer strong").length'),0);
+ }
+ await main.fill('#duration-value','0');
+ assert.equal(await main.text('#duration-answer strong'),'0:00 / 0.00 h');
+ await main.fill('#duration-value','');
+ assert.equal(await main.text('#duration-answer'),'');
+ await main.click('#duration-converter > summary');
  await main.js('document.querySelector("#clock-out").open=true;document.querySelector("#clockform").requestSubmit()');
  assert.match(await main.text('#clock-result'),/06:30 the next day/);
  const clockFill=(field,value)=>main.fill('#clockform [name="'+field+'"]',value);

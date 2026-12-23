@@ -64,6 +64,20 @@ def run(engine, base, mode):
         expect(page.locator("#save-state")).to_contain_text("not saved")
         assert page.evaluate("localStorage.getItem('timekeeping-studio:v1') === null")
 
+        page.locator("#duration-converter > summary").click()
+        duration = page.locator("#duration-value")
+        duration.fill("37:32")
+        rows = page.locator("#duration-answer > div")
+        expect(rows.first).to_contain_text("37:32 / 37.53 h")
+        expect(rows.last).to_contain_text("-2 min")
+        duration.fill("2252")
+        expect(rows.first).to_contain_text("37:32 / 37.53 h")
+        expect(page.locator("#minute-chart tbody tr")).to_have_count(60)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#totals")).to_contain_text("37:30")
+        expect(page.locator("#save-state")).to_contain_text("not saved")
+        page.locator("#duration-converter > summary").click()
+
         # Keyboard sequence on a desktop context. Do not assume a mobile
         # soft keyboard behaves like a physical keyboard.
         if not mobile:
