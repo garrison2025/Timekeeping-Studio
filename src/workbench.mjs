@@ -178,14 +178,21 @@ export function renderWorkweekPayBreakdown(card,result){
         (mismatch?'<p>Gross is rounded once from the unrounded amounts, so the displayed amounts may not add to the gross.</p>':'')+'</li>';
     }).join('')+'</ul></details>';
 }
-function wordReport(c,result){
+export function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
   const clockNotes=sourceRows(c,result).map(({r,m})=>repeatedClockNote(c,r,m)).filter(Boolean);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
   (result.workweekReport?'Fixed workweek anchor: '+result.workweekReport.anchor+'\n'+
     (result.workweekReport.payday?'Pay date: '+result.workweekReport.payday+'\n':''):'')+
-  sourceRows(c,result).map(({r,m})=>r.date+' '+(m.leave?'Paid leave '+hhmm(m.leaveMinutes):r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked))+(c.showProject&&r.project?' · '+r.project:'')).join('\n')+
+  'Time measurement: '+(c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock')+'\n'+
+  sourceRows(c,result).map(({r,m})=>{
+    const meal=placedMealLabel(m,c.timeMode,c.zone);
+    const detail=m.leave?'Paid leave '+hhmm(m.leaveMinutes):
+      r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked)+
+      (m.paidBreak?', paid rest included '+m.paidBreak+' min':'');
+    return r.date+' '+detail+(c.showProject&&r.project?' · '+r.project:'')+(meal?'\n  '+meal:'');
+  }).join('\n')+
   (clockNotes.length?'\nRepeated clock entries:\n'+clockNotes.join('\n'):'')+
   '\nWorked: '+totalsFor(result.totalMinutes)+'\nPaid leave: '+totalsFor(result.leaveMinutes)+'\n'+
   result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')+
@@ -1047,7 +1054,11 @@ export async function startWorkbench(bi){
   id('copy-summary').addEventListener('click',()=>{
     if(!result?.valid||!result.lines.length)return;
     const summary=wordReport(state,result);
-    if(state.hideRate||result.grossCents==null){void putSummaryOnClipboard(summary);return;}
+    const hasPay=result.grossCents!=null;
+    if(state.hideRate||(!hasPay&&!state.notes)){void putSummaryOnClipboard(summary);return;}
+    const included=hasPay?(state.notes?'estimated pay and notes':'estimated pay'):'notes';
+    id('pay-copy-note').textContent='This summary includes '+included+'. Check these details before sharing.';
+    id('confirm-pay-copy').textContent='Copy with '+included;
     reviewedSummary=summary;
     preview.value=summary;
     review.showModal();
