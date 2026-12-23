@@ -521,6 +521,16 @@ try{
  await sharing.until('document.querySelector("#export-msg textarea").readOnly','time-only copy fallback');
  assert.equal(await sharing.js('document.querySelector("#export-msg textarea").value'),hoursOnly);
  await sharing.click('#mail');assert.deepEqual(await sharing.js('window.shareProof.uri'),['mailto:?subject=Timesheet','mailto:?subject=Timesheet']);
+ // Notes can contain private pay details even when a missing rate prevents a gross estimate.
+ await sharing.click('#privacy-switch');
+ await sharing.fill('#advanced-shifts [data-row="0"][data-key=rate]','');
+ await sharing.click('#copy-summary');
+ assert.match(await sharing.text('#pay-copy-note'),/includes notes/);
+ assert.equal(await sharing.text('#confirm-pay-copy'),'Copy with notes');
+ assert.match(await sharing.js('document.querySelector("#pay-copy-preview").value'),/NEVER-IN-MAIL/);
+ await sharing.click('#cancel-pay-copy');
+ assert.equal(await sharing.js('window.shareProof.copy.length'),2);
+ assert.equal(await sharing.js('document.querySelector("#export-msg textarea")===null'),true);
  const daily=await tab(ctx);await daily.go('/','#shift-0 input');
  await daily.fill('#mode','daily');
  assert.equal(await daily.js('document.querySelectorAll(".shift.quick").length'),1);
@@ -773,6 +783,7 @@ try{
  await coverageTab.js('window.coverageCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.coverageCopies.push(s);return Promise.resolve();}}})');
  await coverageTab.click('#copy-summary');
  const payPreviewWithCoverage=await coverageTab.js('document.querySelector("#pay-copy-preview").value');
+ assert.match(payPreviewWithCoverage,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  assert.match(payPreviewWithCoverage,/2026-12-21 00:00/);
  assert.match(payPreviewWithCoverage,/Estimated gross: \$150\.00[\s\S]*Partial workweek coverage/);
  assert.equal(await coverageTab.js('window.coverageCopies.length'),0);
@@ -830,6 +841,7 @@ try{
  await coverageTab.click('#copy-summary');
  await coverageTab.until('window.coverageCopies.length===2','time-only summary written without pay confirmation');
  const noPaySummary=await coverageTab.js('window.coverageCopies[1]');
+ assert.match(noPaySummary,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  assert.match(noPaySummary,/Partial workweek coverage.*Other hours are unknown/);
  assert.doesNotMatch(noPaySummary,/USD|Hourly rate|Estimated gross|\$/i);
  assert.equal(await coverageTab.js('document.querySelector("#pay-copy-review").open'),false);
