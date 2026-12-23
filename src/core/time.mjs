@@ -73,10 +73,10 @@ export function placedMealLabel(line,mode,zone){
 }
 const nonexistentClockMessage='This clock time does not exist in the selected time zone (daylight-saving change).';
 class NonexistentMealStartError extends RangeError {}
-function instant(civil, zone, fold, gapError) {
+function instant(civil, zone, fold, gapError, foldKey) {
   const candidates=instantCandidates(civil,zone);
   if (!candidates.length) throw gapError ? gapError() : new RangeError(nonexistentClockMessage);
-  if (candidates.length > 1 && !explicitFold(fold)) fail('This hour occurs twice. Choose the first or second occurrence for each affected time.');
+  if (candidates.length > 1 && !explicitFold(fold)) failAt(foldKey,'This hour occurs twice. Choose the first or second occurrence for each affected time.');
   return fold === 'later' ? candidates.at(-1) : candidates[0];
 }
 const explicitFold=fold=>fold==='earlier'||fold==='later';
@@ -188,11 +188,19 @@ export function compareWallPunches(lines,interval,mode='wall') {
   }
   return rows.length?{kind:'comparison',exact,rounded,delta:rounded-exact,rows}:{kind:'empty'};
 }
+// Navigation hints are separate from the error's validation scope.
+function failAt(focusKey,message){
+  throw Object.assign(new RangeError(message),{focusKey});
+}
+function atInput(key,read){
+  try{return read();}
+  catch(error){if(error instanceof RangeError)error.focusKey??=key;throw error;}
+}
 function normalization(row, config) {
   const workDate = dayNumber(row.date);
   const leave = row.kind === 'leave';
   if (leave) {
-    const leaveMinutes = integer(row.leaveMinutes,'Paid non-worked minutes',DAY);
+    const leaveMinutes=atInput('leaveMinutes',()=>integer(row.leaveMinutes,'Paid non-worked minutes',DAY));
     if (!leaveMinutes) fail('Enter at least one minute for paid non-worked time.');
     let start=workDate*DAY;
     if(config.mode==='elapsed'){
@@ -205,28 +213,28 @@ function normalization(row, config) {
       start=config.leaveStarts.get(workDate);
       if(start===null)fail('This paid leave date does not exist in the selected time zone.');
     }
-    return {index:row.index,leave:true,start,leaveMinutes,rate:rateCents(row.rate)};
+    return {index:row.index,leave:true,start,leaveMinutes,rate:atInput('rate',()=>rateCents(row.rate))};
   }
   if (!row.in || !row.out) fail('Enter both In and Out, or clear the shift completely.');
   const begin = clock(row.in), stop = clock(row.out);
-  if (stop > begin && row.overnight) fail('Overnight end must be no later than its start on the clock (maximum one day).');
+  if (stop > begin && row.overnight) failAt('overnight','Overnight end must be no later than its start on the clock (maximum one day).');
   const {startCivil,endCivil,isOvernight,repeatedPair}=punchDates(row,workDate,begin,stop,config.mode,config.zone);
-  if (begin === stop && !isOvernight && !repeatedPair) fail('Equal times have no duration. Check Overnight only for a real 24-hour shift.');
-  const conv = (v, fold, gapError) => config.mode === 'elapsed' ? instant(v,config.zone,fold,gapError) : v;
-  const start=conv(startCivil,row.startFold), end=conv(endCivil,row.endFold);
+  if (begin === stop && !isOvernight && !repeatedPair) failAt('out','Equal times have no duration. Check Overnight only for a real 24-hour shift.');
+  const conv = (v,key,gapError) => config.mode === "elapsed" ? instant(v,config.zone,row[key],gapError,key) : v;
+  const start=atInput('in',()=>conv(startCivil,'startFold')), end=atInput('out',()=>conv(endCivil,'endFold'));
   if(repeatedPair)checkFoldOrder(start,end);
   if (start >= end || end-start>DAY+120) fail('Check the overnight or daylight-saving time selection.');
-  const meal=integer(row.meal === '' || row.meal==null ? 0 : row.meal,'Unpaid meal minutes',DAY);
-  const paidBreak=integer(row.paidBreak === '' || row.paidBreak==null ? 0 : row.paidBreak,'Paid rest minutes',DAY);
-  if (meal >= end-start || paidBreak > end-start-meal) fail('Unpaid meal and paid rest cannot exceed the shift; keep at least one worked minute.');
+  const meal=atInput('meal',()=>integer(row.meal === '' || row.meal==null ? 0 : row.meal,'Unpaid meal minutes',DAY));
+  const paidBreak=atInput('paidBreak',()=>integer(row.paidBreak === '' || row.paidBreak==null ? 0 : row.paidBreak,'Paid rest minutes',DAY));
+  if (meal >= end-start || paidBreak > end-start-meal) failAt(meal>=end-start?'meal':'paidBreak','Unpaid meal and paid rest cannot exceed the shift; keep at least one worked minute.');
   let mealStart=null,mealEnd=null;
-  if (row.mealStart && !meal) fail('Add unpaid meal minutes or clear its start time.');
+  if (row.mealStart && !meal) failAt('meal','Add unpaid meal minutes or clear its start time.');
   if (meal && row.mealStart) {
     const civil=mealCivilTime(workDate,clock(row.mealStart),begin,isOvernight);
-    mealStart=conv(civil,row.mealFold,()=>new NonexistentMealStartError(nonexistentClockMessage)); mealEnd=mealStart+meal;
-    if (mealStart<start || mealEnd>end) fail('The unpaid meal must lie within this shift.');
+    mealStart=conv(civil,'mealFold',()=>new NonexistentMealStartError(nonexistentClockMessage)); mealEnd=mealStart+meal;
+    if (mealStart<start || mealEnd>end) failAt('mealStart','The unpaid meal must lie within this shift.');
   }
-  return {index:row.index,start,end,meal,mealStart,mealEnd,paidBreak,rate:rateCents(row.rate),isOvernight,worked:end-start-meal};
+  return {index:row.index,start,end,meal,mealStart,mealEnd,paidBreak,rate:atInput('rate',()=>rateCents(row.rate)),isOvernight,worked:end-start-meal};
 }
 function calcWage(week, enabled) {
   const {worked,unrated,leaveUnrated,straightNumerator,leaveNumerator} = week;
@@ -287,11 +295,11 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     const row=timeOnly===true?{...source,rate:''}:source;
     if (isBlank(row)) return;
     try {
-      const rowDate=dayNumber(row.date);
-      if(periodDays!==null&&(rowDate<firstDate||rowDate>=firstDate+periodDays))fail('Shift start date must be inside this card’s pay period.');
+      const rowDate=atInput('date',()=>dayNumber(row.date));
+      if(periodDays!==null&&(rowDate<firstDate||rowDate>=firstDate+periodDays))failAt('date','Shift start date must be inside this card’s pay period.');
       lines.push(normalization({...row,index},cfg));
     } catch(e) {
-      errors.push({index,message:e.message,...(e instanceof NonexistentMealStartError?{field:'mealStart'}:{})});
+      errors.push({index,message:e.message,...(e.focusKey?{focusKey:e.focusKey}:{}),...(e instanceof NonexistentMealStartError?{field:'mealStart'}:{})});
     }
   });
   const list = lines.filter(x=>!x.leave).sort((a,b)=>a.start-b.start || a.end-b.end);

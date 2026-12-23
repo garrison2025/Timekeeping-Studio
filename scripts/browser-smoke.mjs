@@ -586,7 +586,11 @@ try{
  const {browserContextId:t10Context}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const t10=await tab(t10Context);await t10.go('/','#shift-0 input');
  await t10.fill('#period-start','2026-12-14');
- await t10.fill('#shift-0 [data-key=in]','09:00');await t10.fill('#shift-0 [data-key=out]','12:00');
+ await t10.fill('#shift-0 [data-key=in]','09:00');
+ await t10.click('#shift-2 .fold-day');
+ await t10.click('#review-input');
+ assert.equal(await t10.js('document.activeElement.matches("#shift-0 [data-key=out]") && !document.activeElement.closest("[inert]")'),true);
+ await t10.fill('#shift-0 [data-key=out]','12:00');
  await t10.click('#advanced-shifts > summary');
  await t10.fill('#advanced-shifts [data-row="1"][data-key=date]','2026-12-14');
  await t10.fill('#shift-1 [data-key=in]','11:55');await t10.fill('#shift-1 [data-key=out]','14:00');
@@ -598,6 +602,7 @@ try{
  assert.match(await t10.text('#totals'),/Worked total5:00.*5\.00/);
  assert.equal(await t10.js('!document.querySelector("#csv").disabled&&!document.querySelector("#print").disabled&&!document.querySelector("#shift-0 [data-key=in]").hasAttribute("aria-invalid")'),true);
  assert.equal(await t10.text('#problem-1'),'');
+ assert.equal(await t10.js('document.querySelector("#review-input")===null'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:t10Context});
  const {browserContextId:t10ElapsedContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const t10Elapsed=await tab(t10ElapsedContext);await t10Elapsed.go('/','#shift-0 input');
@@ -773,7 +778,9 @@ try{
  await coverageTab.fill('#shift-6 [data-key=meal]','30');
  assert.match(await coverageTab.text('#problem-6'),/Enter the unpaid meal start/);
  assert.equal(await coverageTab.js('document.querySelector("#csv").disabled && !document.querySelector("#workweek-coverage")'),true);
- await coverageTab.click('#advanced-shifts > summary');
+ assert.equal(await coverageTab.text('#review-input'),'Review shift 7');
+ await coverageTab.click('#review-input');
+ assert.equal(await coverageTab.js('document.querySelector("#advanced-shifts").open && document.activeElement.dataset.key==="mealStart" && document.activeElement.dataset.row==="6"'),true);
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','23:45');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=rate]','20.00');
  assert.match(await coverageTab.text('#totals'),/7:30.*1:45.*35\.00.*5:45.*115\.00.*partial estimate.*150\.00/);
