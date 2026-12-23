@@ -1061,6 +1061,8 @@ try{
   assert.ok((await next.js('[...document.querySelectorAll("#extra-rows [data-key=rate]")].map(el=>el.value)')).every(value=>value===''));
   const archive=await tab(bulkRateCtx);await archive.go('/my-timesheets/','#clear-rate-pref');
   await archive.click('#clear-rate-pref');assert.match(await archive.text('#library-message'),/Saved hourly rate cleared/);
+  await next.until('document.querySelector("#bulk-rate-status").textContent.includes("cleared in another tab")','saved rate removal reached the editor');
+  assert.equal(await next.js('document.querySelector("#bulk-rate").value'),'20.00','remote clear preserves current input');
   await next.click('#bulk-rate-load');assert.match(await next.text('#bulk-rate-status'),/No saved rate/);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:bulkRateCtx});}
  // Reusable time settings are not automatically applied to new cards.
