@@ -554,6 +554,12 @@ try{
  assert.match(await main.text('#clock-result'),/Clock out at 00:15 the next day.*Paid work remaining: 0:30/);
  await clockFill('completed','480');await clockSubmit();
  assert.match(await main.text('#clock-result'),/already met.*No additional time/);
+ await clockFill('completed','4:15');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/03:30 the next day.*3:45/);
+ await clockFill('completed','4:60');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/H:MM/);
+ await main.click('#clock-now');
+ assert.match(await main.text('#clock-result'),/Reference time set to \d\d:\d\d/);
  await clockFill('hours','24');await clockFill('completed','1');await clockFill('meal','2');await clockSubmit();
  assert.match(await main.text('#clock-result'),/cannot exceed 24 hours/);
  await main.click('#examples > summary');

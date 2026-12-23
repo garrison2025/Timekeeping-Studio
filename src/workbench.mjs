@@ -1,3 +1,4 @@
+import {workedMinutes} from './core/clock-input.mjs';
 import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
@@ -1050,12 +1051,26 @@ export async function startWorkbench(bi){
   const clockForm=id('clockform');
   if(clockForm){
     const answer=id('clock-result');
-    clockForm.addEventListener('input',()=>{answer.textContent='';});
+    const completed=clockForm.elements.namedItem('completed');
+    id('clock-now').addEventListener('click',()=>{
+      const now=new Date();
+      const start=clockForm.elements.namedItem('start');
+      start.value=clockLabel(now.getHours()*60+now.getMinutes());
+      start.dispatchEvent(new Event('input',{bubbles:true}));
+      answer.textContent='Reference time set to '+start.value+' (device time).';
+    });
+    clockForm.addEventListener('input',()=>{
+      answer.textContent='';
+      completed.removeAttribute('aria-invalid');
+    });
     clockForm.addEventListener('submit',event=>{
       event.preventDefault();const fields=new FormData(clockForm);
       try{
+        let paid;
+        try{paid=workedMinutes(fields.get('completed'));}
+        catch(error){completed.setAttribute('aria-invalid','true');completed.focus();throw error;}
         const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
-          completedMinutes:fields.get('completed'),mealMinutes:fields.get('meal')});
+          completedMinutes:paid,mealMinutes:fields.get('meal')});
         answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
           'Clock out at '+out.time+(out.nextDay?' the next day.':'.')+
           ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';

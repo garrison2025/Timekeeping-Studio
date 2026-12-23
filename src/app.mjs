@@ -1,4 +1,4 @@
-import {startWorkbench,startSaved} from './workbench.mjs?v=rate-pref1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=clock-duration1';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
