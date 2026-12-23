@@ -175,6 +175,10 @@ export function renderWorkweekPayBreakdown(card,result){
         '<dt>Overtime premium</dt><dd>'+esc(card.federalOvertime?money(w.premiumCents):'Not estimated')+'</dd>'+
         '<dt>Other paid time</dt><dd>'+esc(money(w.leaveCents))+'</dd>'+
         '<dt>Week gross estimate</dt><dd>'+esc(money(w.gross))+'</dd></dl>'+
+        (card.federalOvertime&&w.overtime>0&&Number.isSafeInteger(w.regular)?
+          '<p><b>Weighted regular rate: '+esc(money(w.regular))+'/h</b> · Base wages divided by '+esc(hhmm(w.worked))+
+          ' worked (hours:minutes). The premium adds half the unrounded rate for '+esc(hhmm(w.overtime))+
+          ' of overtime. Paid leave is excluded from both hour counts.</p>':'')+
         (mismatch?'<p>Gross is rounded once from the unrounded amounts, so the displayed amounts may not add to the gross.</p>':'')+'</li>';
     }).join('')+'</ul></details>';
 }

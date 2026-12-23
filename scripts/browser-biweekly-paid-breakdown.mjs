@@ -34,6 +34,7 @@ export async function assertBiweeklyPaidBreakdown(page){
  assert.equal(await boxOpen(),false,'details start collapsed');
  await openPaidDetails();
  assert.deepEqual(await parts(),['Base wages','$402.97','Overtime premium','$0.08','Other paid time','$2.16','Week gross estimate','$405.22']);
+ assert.ok((await page.text(breakdown)).includes("Weighted regular rate: $10.07/h"));
  assert.match(await page.text(breakdown),/Gross is rounded once from the unrounded amounts/);
  const snapshot=await page.text(breakdown);
  await exactGross('405.22');
