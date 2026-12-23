@@ -552,3 +552,17 @@ t('multiple dated PTO uses reject ambiguity, duplicates and dates outside the pr
  const plan=run('2027-01-01 4',{openingBasis:'plan-year-opening',balanceDate:'2027-01-01',projectDate:'2027-01-01',frequency:'annual',annual:8,balance:2});
  assert.equal(plan.hundredths,600);
 });
+
+t('review hints locate advanced fields, including repeated local hours, without allowing totals',()=>{
+ const date='2026-11-01',options={weekStart:date,periodDays:7,mode:'elapsed',zone:'America/New_York'};
+ for(const [patch,key] of [
+  [{rate:'20.001'},'rate'],[{meal:'600'},'meal'],[{paidBreak:'600'},'paidBreak'],
+  [{meal:'10',mealStart:'12:00'},'mealStart'],[{date:'2026-10-31'},'date'],
+  [{in:'01:10'},'startFold'],[{out:'01:20'},'endFold'],[{meal:'10',mealStart:'01:30'},'mealFold']
+ ]){
+  const result=run([shift(date,'00:30','03:00',patch)],options);
+  assert.equal(result.errors[0].focusKey,key);
+  assert.equal(result.valid,false);
+  assert.equal(result.totalMinutes,null);
+ }
+});

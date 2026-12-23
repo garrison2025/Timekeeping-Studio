@@ -1,5 +1,10 @@
+import {workedMinutes} from './core/clock-input.mjs';
+import {createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
+import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
+import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
+import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
-import {DAY,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -30,6 +35,28 @@ function reflectSavedZone(select,zone){
 const anchorDate=s=>s==='daily'?today():monday();
 function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
+}
+const presetFields=SHIFT_PRESET_FIELDS;
+const shiftDetailFields=[...presetFields,'paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
+const untouchedWorkShift=row=>row?.kind==='work'&&row.overnight!==true&&shiftDetailFields.every(key=>row[key]==null||row[key]==='');
+const SHIFT_PRESETS=Object.freeze({
+  day:{in:'07:00',out:'15:00',meal:'30',mealStart:''},
+  office:{in:'09:00',out:'17:00',meal:'30',mealStart:''},
+  night:{in:'22:00',out:'06:30',meal:'0',mealStart:''}
+});
+// Validate a proposed row using the real card policy and all existing shifts.
+// Never modify the input card, even if the proposed row is refused.
+export function prepareShiftPreset(card,index,values){
+  if(!Number.isInteger(index)||!untouchedWorkShift(card.rows[index]))throw new RangeError('Select a completely untouched worked-shift row.');
+  const proposed={...card.rows[index]};
+  for(const key of presetFields)proposed[key]=String(values?.[key]??'');
+  if(!proposed.in||!proposed.out||proposed.meal==='')throw new RangeError('Enter both clock times and the unpaid meal minutes (0 if none).');
+  const rows=card.rows.map((row,i)=>i===index?proposed:row);
+  const result=calculateStoredTimecard({...card,rows});
+  const conflict=result.errors.find(error=>error.index===index);
+  if(conflict)throw new RangeError(proposed.date+': '+conflict.message);
+  if(!result.lines.some(line=>line.index===index))throw new RangeError('The proposed shift is not complete.');
+  return proposed;
 }
 const busyFields=['company','employee','department','signature','notes'];
 const typeNames={daily:'Daily',weekly:'Weekly',biweekly:'Biweekly'};
@@ -148,17 +175,28 @@ export function renderWorkweekPayBreakdown(card,result){
         '<dt>Overtime premium</dt><dd>'+esc(card.federalOvertime?money(w.premiumCents):'Not estimated')+'</dd>'+
         '<dt>Other paid time</dt><dd>'+esc(money(w.leaveCents))+'</dd>'+
         '<dt>Week gross estimate</dt><dd>'+esc(money(w.gross))+'</dd></dl>'+
+        (card.federalOvertime&&w.overtime>0&&Number.isSafeInteger(w.regular)?
+          '<p><b>Weighted regular rate: '+esc(money(w.regular))+'/h</b> · Base wages divided by '+esc(hhmm(w.worked))+
+          ' worked (hours:minutes). The premium adds half the unrounded rate for '+esc(hhmm(w.overtime))+
+          ' of overtime. Paid leave is excluded from both hour counts.</p>':'')+
         (mismatch?'<p>Gross is rounded once from the unrounded amounts, so the displayed amounts may not add to the gross.</p>':'')+'</li>';
     }).join('')+'</ul></details>';
 }
-function wordReport(c,result){
+export function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
   const clockNotes=sourceRows(c,result).map(({r,m})=>repeatedClockNote(c,r,m)).filter(Boolean);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
   (result.workweekReport?'Fixed workweek anchor: '+result.workweekReport.anchor+'\n'+
     (result.workweekReport.payday?'Pay date: '+result.workweekReport.payday+'\n':''):'')+
-  sourceRows(c,result).map(({r,m})=>r.date+' '+(m.leave?'Paid leave '+hhmm(m.leaveMinutes):r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked))+(c.showProject&&r.project?' · '+r.project:'')).join('\n')+
+  'Time measurement: '+(c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock')+'\n'+
+  sourceRows(c,result).map(({r,m})=>{
+    const meal=placedMealLabel(m,c.timeMode,c.zone);
+    const detail=m.leave?'Paid leave '+hhmm(m.leaveMinutes):
+      r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked)+
+      (m.paidBreak?', paid rest included '+m.paidBreak+' min':'');
+    return r.date+' '+detail+(c.showProject&&r.project?' · '+r.project:'')+(meal?'\n  '+meal:'');
+  }).join('\n')+
   (clockNotes.length?'\nRepeated clock entries:\n'+clockNotes.join('\n'):'')+
   '\nWorked: '+totalsFor(result.totalMinutes)+'\nPaid leave: '+totalsFor(result.leaveMinutes)+'\n'+
   result.weeks.map(w=>w.startDate+' '+w.startClock+': '+totalsFor(w.worked)+(c.federalOvertime?' · Overtime '+hhmm(w.overtime):'')+
@@ -378,9 +416,9 @@ export async function startWorkbench(bi){
   editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
 
   const previewSource=()=>{
-    // The model deliberately retains the last valid numeric value while native
+    // The model deliberately retains the last valid numeric or clock value while native
     // input is unfinished. Do not expose that stale value as a current preview.
-    if(unfinishedNumbers().length)throw new RangeError('Finish entering the highlighted number before previewing workweeks.');
+    if(unfinishedInputs().length)throw new RangeError('Finish entering the highlighted '+unfinishedInputLabel()+' before previewing workweeks.');
     return state;
   };
   const weekPanel=bi?id('independent-week-preview'):null;
@@ -412,13 +450,14 @@ export async function startWorkbench(bi){
       }
     });
   }
-  const unfinishedNumbers=()=>Array.from(editor.querySelectorAll('input[type=number][data-row]')).filter(field=>field.validity.badInput);
-  const finishNumberMessage='Finish entering the highlighted number before saving or exporting.';
-  // Rebuilding the row DOM destroys native unfinished number text. Reject structural
+  const unfinishedInputs=()=>Array.from(editor.querySelectorAll('input:is([type=number],[type=time])[data-row]')).filter(field=>field.validity.badInput);
+  const unfinishedInputLabel=()=>unfinishedInputs().some(field=>field.type==='time')?'number or time':'number';
+  const finishInputMessage=()=> 'Finish entering the highlighted '+unfinishedInputLabel()+' before saving or exporting.';
+  // Rebuilding the row DOM destroys native unfinished number or time text. Reject structural
   // changes before touching the model; the user can finish or clear the input first.
   function blockUnfinishedRepaint(){
-    if(!unfinishedNumbers().length)return false;
-    exportMsg(finishNumberMessage);status(finishNumberMessage);return true;
+    if(!unfinishedInputs().length)return false;
+    exportMsg(finishInputMessage());status(finishInputMessage());return true;
   }
   let leaveGuard=false,saveFailed=false,conflict=false;
   function beforeUnsavedLeave(event){
@@ -427,7 +466,7 @@ export async function startWorkbench(bi){
     event.returnValue=true;
   }
   function syncSaveProtection(){
-    const protect=dirty||busy||ruleSaving||unfinishedNumbers().length>0;
+    const protect=dirty||busy||ruleSaving||unfinishedInputs().length>0;
     if(protect!==leaveGuard){
       if(protect)window.addEventListener('beforeunload',beforeUnsavedLeave);
       else window.removeEventListener('beforeunload',beforeUnsavedLeave);
@@ -437,7 +476,7 @@ export async function startWorkbench(bi){
     rescue.hidden=!saveFailed;
     id('save-separate').hidden=!conflict;
     id('save-separate').disabled=busy;
-    id('rescue-download').disabled=busy||unfinishedNumbers().length>0;
+    id('rescue-download').disabled=busy||unfinishedInputs().length>0;
   }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
@@ -465,12 +504,95 @@ export async function startWorkbench(bi){
     if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
+  const presetTarget=id('preset-shift'),presetKind=id('preset-kind'),presetApply=id('preset-apply');
+  const presetStatus=s=>id('preset-status').textContent=s;
+  function syncPresetTargets(){
+    const previous=presetTarget.value;
+    const options=state.rows.map((row,index)=>({row,index})).filter(({row})=>untouchedWorkShift(row));
+    presetTarget.replaceChildren();
+    if(!options.length){const opt=new Option('No untouched shifts available','');opt.disabled=true;presetTarget.add(opt);presetTarget.disabled=presetApply.disabled=true;return;}
+    options.forEach(({row,index})=>presetTarget.add(new Option(row.date+' · Shift '+(index+1),String(index))));
+    presetTarget.disabled=presetApply.disabled=false;
+    if(options.some(({index})=>String(index)===previous))presetTarget.value=previous;
+  }
+  const prefs=createShiftPreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const savedOption=presetKind.querySelector('option[value=saved]'),clearPreset=id('preset-clear');
+  let savedPreset=null;
+  const setPresetFields=preset=>{for(const key of presetFields)id('preset-'+key).value=preset[key];};
+  const readPresetFields=()=>Object.fromEntries(presetFields.map(key=>[key,id('preset-'+key).value]));
+  const validPresetFields=()=>presetFields.every(key=>id('preset-'+key).reportValidity());
+  function showSavedPreset(preset,allowClear=false){
+    savedPreset=preset;savedOption.disabled=!preset;savedOption.hidden=!preset;
+    clearPreset.disabled=!preset&&!allowClear;
+  }
+  try{
+    showSavedPreset(prefs.read());
+    if(savedPreset){presetKind.value='saved';setPresetFields(savedPreset);}
+  }catch{showSavedPreset(null,true);presetStatus('Saved shift preset could not be read. Clear it or save a replacement; time cards are unaffected.');}
+  // A preference may change in another same-origin editor. Keep the local
+  // draft untouched, but never offer an obsolete saved option.
+  window.addEventListener('storage',event=>{
+    if(event.key!==SHIFT_PREFERENCE_KEY&&event.key!==null)return;
+    try{
+      if(event.storageArea!==window.localStorage)return;
+      const next=prefs.read();
+      const wasSelected=presetKind.value==='saved';
+      if(wasSelected&&JSON.stringify(next)!==JSON.stringify(savedPreset))presetKind.value='custom';
+      showSavedPreset(next);
+      presetStatus(next?'Saved shift preset updated in another tab. Current fields are unchanged; choose My saved schedule to load it.':'Saved shift preset cleared in another tab. Current fields are unchanged.');
+    }catch{
+      if(presetKind.value==='saved')presetKind.value='custom';
+      showSavedPreset(null,true);
+      presetStatus('Saved shift preset could not be read. Current fields and time cards are unchanged.');
+    }
+  });
+  presetKind.addEventListener('change',()=>{
+    const preset=presetKind.value==='saved'?savedPreset:SHIFT_PRESETS[presetKind.value];
+    if(preset)setPresetFields(preset);
+    presetStatus('');
+  });
+  id('preset-save').addEventListener('click',()=>{
+    if(!validPresetFields())return;
+    try{
+      const preset=prefs.save(readPresetFields());
+      showSavedPreset(preset);presetKind.value='saved';setPresetFields(preset);
+      presetStatus('Shift preset saved only in this browser. No time card was changed.');
+    }catch(error){presetStatus('Preset not saved. '+error.message);}
+  });
+  clearPreset.addEventListener('click',()=>{
+    try{
+      prefs.clear();
+      if(presetKind.value==='saved')presetKind.value='custom';
+      showSavedPreset(null);
+      presetStatus('Saved shift preset cleared. Current values and time cards are unchanged.');
+    }catch{presetStatus('Could not clear the saved preset in this browser.');}
+  });
+  for(const key of presetFields)id('preset-'+key).addEventListener('input',()=>{presetKind.value='custom';presetStatus('');});
+  presetApply.addEventListener('click',()=>{
+    if(blockUnfinishedRepaint()){presetStatus(finishInputMessage());return;}
+    if(!validPresetFields())return;
+    if(presetTarget.value==='')return;
+    const index=Number(presetTarget.value);
+    try{
+      const proposed=prepareShiftPreset(state,index,readPresetFields());
+      state.rows[index]=proposed;update(true);
+      presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
+    }catch(error){presetStatus('No entries were changed. '+error.message);}
+  });
   function calculate(){
+    syncPresetTargets();
     // An older clipboard rejection must never reinsert a paid report after edits.
     shareGeneration++;
     id('print-report').replaceChildren();
     if(id('export-msg').querySelector('textarea'))exportMsg('');
     id('hidden-pay-note').hidden=!state.hideRate;
+    id('bulk-rate-panel').hidden=state.hideRate;
+    if(state.hideRate){id('bulk-rate').value='';id('bulk-rate-status').textContent='';}
+
     workweekPreview?.sourceChanged(state.zone);
     savedWorkweek?.sourceChanged(state);
     if(bi)syncPayPeriodDateCaption(id('period-start-caption'),id('period-start-caption-hint'),state);
@@ -486,11 +608,11 @@ export async function startWorkbench(bi){
     anchorError.textContent=anchorMessage;anchorError.hidden=!anchorMessage;
     if(anchorMessage){anchorField.setAttribute('aria-invalid','true');anchorField.setAttribute('aria-describedby',anchorError.id);}
     else{anchorField.removeAttribute('aria-invalid');anchorField.removeAttribute('aria-describedby');}
-    const unfinished=unfinishedNumbers();
+    const unfinished=unfinishedInputs();
     if(unfinished.length){
       const affected=new Set(unfinished.map(field=>Number(field.dataset.row)));
       result={...result,valid:false,lines:result.lines.filter(line=>!affected.has(line.index)),
-        errors:[...result.errors,...Array.from(affected,index=>({index,message:finishNumberMessage}))]};
+        errors:[...result.errors,...unfinished.map(field=>({index:Number(field.dataset.row),field:field.dataset.key,message:finishInputMessage()}))]};
     }
     const mm=new Map(result.lines.map(x=>[x.index,x])),shiftReviews=[],advancedRows=id('extra-rows').children;
     state.rows.forEach((r,i)=>{
@@ -540,7 +662,31 @@ export async function startWorkbench(bi){
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
     const resultBox=id('totals');
-    if(!result.valid){resultBox.innerHTML='<div class="alert"><strong>'+(anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs')+'</strong>'+esc(result.message||'Exports and totals are paused until every shift is valid.')+'</div>';}
+    if(!result.valid){
+      const issue=result.errors[0],row=state.rows[issue?.index];
+      const title=anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs';
+      const message=anchorMessage||(unfinished.length?finishInputMessage():result.message||issue?.message||'');
+      resultBox.innerHTML='<div class="alert"><strong>'+title+'</strong>'+
+        (message?'<p>'+esc(message)+'</p>':'')+'Exports and totals are paused until every shift is valid.</div>';
+      let target=anchorMessage?anchorField:unfinished[0];
+      if(!target&&row){
+        const key=issue.field||issue.focusKey||(isUnplacedCrossWeekMealError(issue)?'mealStart':
+          row.kind==='leave'?'leaveMinutes':row.in&&!row.out?'out':'in');
+        target=editor.querySelector('[data-row="'+issue.index+'"][data-key="'+key+'"]');
+      }
+      if(target&&!target.disabled){
+        const jump=document.createElement('button');
+        jump.type='button';jump.id='review-input';jump.className='secondary';
+        jump.textContent=target===anchorField?'Review workweek start':'Review shift '+(Number(target.dataset.row)+1);
+        jump.addEventListener('click',()=>{
+          const panel=target.closest('details');
+          if(panel)panel.open=true;
+          focusShiftInput(target);
+          target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+        });
+        resultBox.firstElementChild.append(document.createElement('br'),jump);
+      }
+    }
     else{
       const tile=(label,body)=>'<div><strong>'+esc(label)+'</strong>'+(
         label==='Worked total'||label.startsWith('Estimated gross')&&body.startsWith('$')
@@ -600,7 +746,7 @@ export async function startWorkbench(bi){
     }
   }
   async function save(asCopy=false, explicitRule=null){
-    if(unfinishedNumbers().length){status(finishNumberMessage);return false;}
+    if(unfinishedInputs().length){status(finishInputMessage());return false;}
     if(busy||(!dirty&&!explicitRule))return false;
     const hadDraft=dirty;let done;
     writeDone=new Promise(resolve=>{done=resolve;});
@@ -622,7 +768,7 @@ export async function startWorkbench(bi){
           assignWorkweek(state,data.workweek);
           calculate();
         }
-        status(unfinishedNumbers().length?finishNumberMessage:dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
+        status(unfinishedInputs().length?finishInputMessage():dirty?'Saving changes…':'Saved in this browser · revision '+data.rev);
         if(asCopy)exportMsg('Separate card saved. Your original was not changed. Further edits apply to this copy.');
       }
     }catch(e){
@@ -635,7 +781,7 @@ export async function startWorkbench(bi){
     finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
     return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedNumbers().length?finishNumberMessage:ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{
       const field=event.target;
@@ -653,6 +799,92 @@ export async function startWorkbench(bi){
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
   id('week-time').addEventListener('change',e=>{if(applyPeriodAnchorEdit(state,e.target))update();});
   busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
+  const headerPrefs=createHeaderPreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const headerMessage=message=>id('header-pref-status').textContent=message;
+  id('header-pref-save').addEventListener('click',()=>{
+    try{
+      headerPrefs.save(Object.fromEntries(HEADER_FIELDS.map(key=>[key,id(key).value])));
+      headerMessage('Details saved on this browser only. No other card was changed.');
+    }catch{headerMessage('Details not saved. Enter at least one valid header field and allow local storage.');}
+  });
+  id('header-pref-apply').addEventListener('click',()=>{
+    try{
+      const profile=headerPrefs.read();
+      if(!profile){headerMessage('No saved details. Enter and save them first.');return;}
+      const changes=headerFill(state,profile),keys=Object.keys(changes);
+      if(!keys.length){headerMessage('No empty matching fields. Existing details are unchanged.');return;}
+      for(const key of keys){state[key]=changes[key];id(key).value=changes[key];}
+      update();headerMessage('Filled '+keys.length+' empty field(s). Review the details before sharing.');
+    }catch{headerMessage('Saved details could not be read. Clear or replace them; the card was not changed.');}
+  });
+  id('header-pref-clear').addEventListener('click',()=>{
+    try{headerPrefs.clear();headerMessage('Saved details cleared. Existing time cards are unchanged.');}
+    catch{headerMessage('Could not clear saved details in this browser.');}
+  });
+  const ratePrefs=createRatePreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const bulkRate=id('bulk-rate'),rateMessage=message=>id('bulk-rate-status').textContent=message;
+  id('bulk-rate-apply').addEventListener('click',()=>{
+    if(state.hideRate||blockUnfinishedRepaint())return;
+    try{
+      const {rate,indices}=prepareRateFill(state,bulkRate.value);
+      if(!indices.length){rateMessage('No completed worked shifts have missing rates. Nothing changed.');return;}
+      for(const index of indices)state.rows[index].rate=rate;
+      update(true);rateMessage('Filled '+indices.length+' missing hourly rate(s). Existing rates and paid leave were not changed.');
+    }catch(error){rateMessage('No rates changed. '+error.message);}
+  });
+  id('bulk-rate-save').addEventListener('click',()=>{
+    if(state.hideRate)return;
+    try{bulkRate.value=ratePrefs.save(bulkRate.value);rateMessage('Hourly rate saved on this private browser only. No card changed.');}
+    catch{rateMessage('Rate not saved. Enter a valid hourly rate and allow local storage.');}
+  });
+  id('bulk-rate-load').addEventListener('click',()=>{
+    if(state.hideRate)return;
+    try{
+      const rate=ratePrefs.read();
+      if(rate===null){rateMessage('No saved rate. Enter one and save it first.');return;}
+      bulkRate.value=rate;rateMessage('Saved rate loaded. Review it before filling shifts.');
+    }catch{rateMessage('Saved rate could not be read. Clear or replace it.');}
+  });
+  id('bulk-rate-clear').addEventListener('click',()=>{
+    try{ratePrefs.clear();rateMessage('Saved rate cleared. Existing rates and cards were not changed.');}
+    catch{rateMessage('Could not clear the saved rate in this browser.');}
+  });
+  const timePrefs=createTimePreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const timePrefMessage=message=>id('time-pref-status').textContent=message;
+  id('time-pref-save').addEventListener('click',()=>{
+    if(state.workweek||ruleSaving){timePrefMessage('Saved independent workweek anchors are specific to a card and are not reusable settings.');return;}
+    try{
+      timePrefs.save({timeMode:id('time-mode').value,zone:id('zone').value,weekAt:id('week-time').value,interval:+id('rounding').value});
+      timePrefMessage('Time settings saved in this browser. No card changed.');
+    }catch{timePrefMessage('Settings not saved. Check the time fields and allow local storage.');}
+  });
+  id('time-pref-apply').addEventListener('click',()=>{
+    if(ruleSaving||blockUnfinishedRepaint())return;
+    try{
+      const settings=timePrefs.read();
+      if(!settings){timePrefMessage('No saved time settings. Choose and save them first.');return;}
+      const next=prepareTimeSettings(state,settings);
+      if(Object.keys(next).every(key=>state[key]===next[key])){timePrefMessage('This card already uses the saved settings.');return;}
+      Object.assign(state,next);update(true);
+      timePrefMessage('Saved time settings applied. Check the workweek start time and time zone for this period.');
+    }catch(error){timePrefMessage('No settings changed. '+error.message);}
+  });
+  id('time-pref-clear').addEventListener('click',()=>{
+    try{timePrefs.clear();timePrefMessage('Saved time settings cleared. Existing cards were not changed.');}
+    catch{timePrefMessage('Could not clear the saved settings in this browser.');}
+  });
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
     id(name).onclick=()=>{
@@ -667,7 +899,7 @@ export async function startWorkbench(bi){
       const date=event.target.value, next=dayNumber(date), delta=next-dayNumber(state.start);
       if(!event.target.checkValidity())throw 0;
       if(!delta)return;
-      if(unfinishedNumbers().length){event.target.value=state.start;exportMsg(finishNumberMessage);return;}
+      if(unfinishedInputs().length){event.target.value=state.start;exportMsg(finishInputMessage());return;}
       // A supported start date can still push an existing dated draft row
       // outside the supported calendar. Build and validate before mutation.
       let movedRows;
@@ -692,15 +924,15 @@ export async function startWorkbench(bi){
   if(id('mode'))id('mode').addEventListener('change',async event=>{
     const mode=event.target.value;
     if(dirty)await save();
-    if(dirty||busy||unfinishedNumbers().length){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
+    if(dirty||busy||unfinishedInputs().length){event.target.value=state.mode;exportMsg('Finish saving this card or export a copy before switching views.');return;}
     state=blankCard(mode);loadedSnapshot=null;address();reflect();status('New '+typeNames[mode].toLowerCase()+' card.');exportMsg('');
   });
   editor.addEventListener('input',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!k||k==='date'||k==='kind')return;
-    // A number's temporary text (such as "30e") can expose value="".
-    // Leave the last valid value in the model; do not autosave a missing break.
-    if(el.type==='number'&&el.validity.badInput){
-      clearTimeout(timer);syncSaveProtection();calculate();status(finishNumberMessage);return;
+    // Temporary native number or time input can expose value="".
+    // Preserve the last valid value; never autosave an accidental blank.
+    if(el.validity.badInput){
+      clearTimeout(timer);syncSaveProtection();calculate();status(finishInputMessage());return;
     }
     state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
   });
@@ -714,7 +946,7 @@ export async function startWorkbench(bi){
   editor.addEventListener('click',e=>{
     const del=e.target.closest('button[data-remove]');if(!del)return;
     const i=+del.dataset.remove,row=state.rows[i];if(!row)return;
-    if(unfinishedNumbers().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
+    if(unfinishedInputs().some(field=>Number(field.dataset.row)!==i)){blockUnfinishedRepaint();return;}
     const edited=Object.entries(row).some(([key,value])=>key!=='date'&&(key==='kind'?value!=='work':value!==false&&value!==''&&value!=null));
     const invalidDraft=Array.from(editor.querySelectorAll('input[data-row="'+i+'"]')).some(field=>field.validity.badInput);
     if((edited||invalidDraft)&&!confirm('Remove shift '+(i+1)+' on '+row.date+' and discard its entered values?'))return;
@@ -779,7 +1011,7 @@ export async function startWorkbench(bi){
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){
-    return !dirty&&!busy&&!state.rev&&!unfinishedNumbers().length&&!busyFields.some(k=>Boolean(state[k]))&&
+    return !dirty&&!busy&&!state.rev&&!unfinishedInputs().length&&!busyFields.some(k=>Boolean(state[k]))&&
       !state.rows.some(r=>[r.in,r.out,r.meal,r.mealStart,r.paidBreak,r.leaveMinutes,r.rate,r.project,r.overnight].some(Boolean));
   }
   id('copy-prior').addEventListener('click',()=>{
@@ -799,7 +1031,7 @@ export async function startWorkbench(bi){
     id(button).addEventListener('click',async()=>{
       // A fixture opens as a separate card; it does not overwrite the user’s card or auto-save.
       if(dirty)await save();
-      if(dirty||busy||unfinishedNumbers().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
+      if(dirty||busy||unfinishedInputs().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
       openDays.fill(0);
       state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
@@ -811,7 +1043,7 @@ export async function startWorkbench(bi){
   });
   id('rescue-download').addEventListener('click',()=>{
     try{
-      if(!saveFailed||!dirty||unfinishedNumbers().length)return;
+      if(!saveFailed||!dirty||unfinishedInputs().length)return;
       const file=editableBackupCopy(state,makeId(),new Date().toISOString());
       saveDownload(file,'timekeeping-editable-copy.json','application/json;charset=utf-8');
       exportMsg('Editable copy download started. Check Downloads. Restore it in My Timesheets as an independent card; this editor is still unsaved.');
@@ -850,7 +1082,11 @@ export async function startWorkbench(bi){
   id('copy-summary').addEventListener('click',()=>{
     if(!result?.valid||!result.lines.length)return;
     const summary=wordReport(state,result);
-    if(state.hideRate||result.grossCents==null){void putSummaryOnClipboard(summary);return;}
+    const hasPay=result.grossCents!=null;
+    if(state.hideRate||(!hasPay&&!state.notes)){void putSummaryOnClipboard(summary);return;}
+    const included=hasPay?(state.notes?'estimated pay and notes':'estimated pay'):'notes';
+    id('pay-copy-note').textContent='This summary includes '+included+'. Check these details before sharing.';
+    id('confirm-pay-copy').textContent='Copy with '+included;
     reviewedSummary=summary;
     preview.value=summary;
     review.showModal();
@@ -883,12 +1119,26 @@ export async function startWorkbench(bi){
   const clockForm=id('clockform');
   if(clockForm){
     const answer=id('clock-result');
-    clockForm.addEventListener('input',()=>{answer.textContent='';});
+    const completed=clockForm.elements.namedItem('completed');
+    id('clock-now').addEventListener('click',()=>{
+      const now=new Date();
+      const start=clockForm.elements.namedItem('start');
+      start.value=clockLabel(now.getHours()*60+now.getMinutes());
+      start.dispatchEvent(new Event('input',{bubbles:true}));
+      answer.textContent='Reference time set to '+start.value+' (device time).';
+    });
+    clockForm.addEventListener('input',()=>{
+      answer.textContent='';
+      completed.removeAttribute('aria-invalid');
+    });
     clockForm.addEventListener('submit',event=>{
       event.preventDefault();const fields=new FormData(clockForm);
       try{
+        let paid;
+        try{paid=workedMinutes(fields.get('completed'));}
+        catch(error){completed.setAttribute('aria-invalid','true');completed.focus();throw error;}
         const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
-          completedMinutes:fields.get('completed'),mealMinutes:fields.get('meal')});
+          completedMinutes:paid,mealMinutes:fields.get('meal')});
         answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
           'Clock out at '+out.time+(out.nextDay?' the next day.':'.')+
           ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';
@@ -901,6 +1151,19 @@ export async function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
   try{await store.refresh();}catch{/* Render the unavailable archive without allowing destructive actions. */}
   const notify=msg=>message.textContent=msg;
+  id('clear-time-pref').addEventListener('click',()=>{
+    try{createTimePreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved time settings cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear saved time settings in this browser.');}
+  });
+  id('clear-rate-pref').addEventListener('click',()=>{
+    try{createRatePreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved hourly rate cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear the saved hourly rate in this browser.');}
+  });
+  id('clear-header-pref').addEventListener('click',()=>{
+    try{createHeaderPreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved header details cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear saved header details in this browser.');}
+  });
+
   const migrateButton=id('migrate-storage'), storageLabel=id('storage-label');
   const openCycleCopy=cycleCopy(store,notify);
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);

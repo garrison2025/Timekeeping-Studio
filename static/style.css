@@ -541,6 +541,13 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #ledger :is(th,td){padding:.65rem .75rem;white-space:nowrap}
  #ledger tbody tr:nth-child(even){background:#f5f5ec}
  #ledger tbody td:last-child{font-weight:650;color:var(--accent)}
+ /* Retain the date as a reference while reading later columns. */
+ #ledger tr > :first-child{position:sticky;left:0;background:#fffdf6;z-index:1;box-shadow:1px 0 0 var(--line)}
+ #ledger tbody tr:nth-child(even)>:first-child{background:#f5f5ec}
+ #ledger thead tr > :first-child{background:#e6ecde;z-index:2}
+ #ledger:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+ #pto-ledger-scroll:not([hidden]){margin:1rem 0 .35rem}
+ #pto-ledger-scroll:not([hidden]) + #ledger{margin-top:0}
 }
 @media screen and (min-width:901px){
  #ptoform{grid-template-columns:repeat(4,minmax(0,1fr))}

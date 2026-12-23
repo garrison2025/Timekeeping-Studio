@@ -1,4 +1,4 @@
-import {startWorkbench,startSaved} from './workbench.mjs?v=mobile1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=weighted-rate1';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {saveDownload} from './core/export.mjs';
@@ -49,22 +49,24 @@ function startOvertime(){
     }).join('');
     calc();
   }
-  const unfinishedRows=()=>new Set(Array.from(container.querySelectorAll('input[type=number]'))
-    .filter(field=>field.validity.badInput).map(field=>Number(field.dataset.i)));
+  const unfinishedFields=()=>Array.from(container.querySelectorAll('input:is([type=number],[type=date])'))
+    .filter(field=>field.validity.badInput);
+  const unfinishedRows=()=>new Set(unfinishedFields().map(field=>Number(field.dataset.i)));
   function blockUnfinished(ignoredIndex){
     if(![...unfinishedRows()].some(index=>index!==ignoredIndex))return false;
-    notice.textContent='Finish entering the highlighted number before adding or removing another pay line.';
+    const hasDate=unfinishedFields().some(field=>field.type==='date'&&Number(field.dataset.i)!==ignoredIndex);
+    notice.textContent='Finish entering the highlighted '+(hasDate?'date or number':'number')+' before adding or removing another pay line.';
     return true;
   }
   function calc(){
     work=overtimeWorksheet(rows);
-    // Chromium-compatible number inputs expose unfinished text (for example
-    // just "e") as an empty value. That is not a deliberate blank or zero.
-    const unfinished=unfinishedRows();
+    // Native numeric and date inputs can expose unfinished segment text
+    // as an empty value. That is not a deliberate blank or zero.
+    const draftFields=unfinishedFields(),unfinished=new Set(draftFields.map(field=>Number(field.dataset.i)));
     if(unfinished.size)work={...work,valid:false,minutes:null,cents:null,
       lines:work.lines.filter(line=>!unfinished.has(line.index)),
       errors:[...work.errors.filter(error=>!unfinished.has(error.index)),
-        ...Array.from(unfinished,index=>({index,message:'Finish entering a valid number of hours or minutes.'}))]};
+        ...Array.from(unfinished,index=>({index,message:draftFields.some(field=>Number(field.dataset.i)===index&&field.type==='date')?'Finish entering a valid date.':'Finish entering a valid number of hours or minutes.'}))]};
     const byLine=new Map(work.lines.map(x=>[x.index,x]));
     excel.disabled=csv.disabled=print.disabled=!canExportOvertime(work);
     report.replaceChildren();
@@ -102,7 +104,7 @@ function startOvertime(){
   container.addEventListener('input',event=>{
     const el=event.target;
     if(!el.dataset.k)return;
-    if(el.type!=='number'||!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
+    if(!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
     calc();
   });
   container.addEventListener('click',event=>{
@@ -162,7 +164,30 @@ function startPto(){
     date.addEventListener('input',freq);date.addEventListener('change',freq);
   }
   const opening=form.elements.balance,policy=form.elements.negative,openingError=id('pto-opening-error');
-  const clearProjection=()=>{id('ledger').replaceChildren();out.textContent='';};
+  let ledger=id('ledger');
+  const ledgerHint=id('pto-ledger-scroll');
+  function syncLedgerHint(){
+    const overflow=ledger.childElementCount>0&&ledger.scrollWidth>ledger.clientWidth+1;
+    ledgerHint.hidden=!overflow;
+    if(overflow)ledger.setAttribute('aria-describedby',ledgerHint.id);
+    else ledger.removeAttribute('aria-describedby');
+  }
+  // A resize (including rotation) can change whether the table needs scrolling.
+  const ledgerObserver=new ResizeObserver(syncLedgerHint);
+  ledgerObserver.observe(ledger);
+  const clearLedger=()=>{
+    // A freshly rendered projection needs a fresh scrollport. WebKit can
+    // retain an old compositor scroll position when a hidden region is reused.
+    if(ledger.childElementCount){
+      const previous=ledger;
+      ledger=previous.cloneNode(false);
+      ledgerObserver.unobserve(previous);
+      previous.replaceWith(ledger);
+      ledgerObserver.observe(ledger);
+    }
+    syncLedgerHint();
+  };
+  const clearProjection=()=>{clearLedger();out.textContent='';};
   function syncOpeningBasis(){
     const plan=form.elements.openingBasis.value==='plan-year-opening';
     id('pto-opening-date-label').textContent=plan?'Plan-year opening date':'Current balance date (end of day)';
@@ -196,8 +221,7 @@ function startPto(){
   policy.addEventListener('change',()=>{clearProjection();checkOpening();});
   opening.addEventListener('invalid',()=>{clearProjection();checkOpening(true);});
   function calc(){
-    const ledger=id('ledger');
-    ledger.replaceChildren();
+    clearLedger();
     if(!checkOpening(true)){out.textContent='';opening.focus();return;}
     try{
       const {useConfirmedPayroll,confirmedPayThrough,changedPaydays,...input}=Object.fromEntries(new FormData(form));
@@ -209,6 +233,7 @@ function startPto(){
         ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
           data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
+      syncLedgerHint();
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');

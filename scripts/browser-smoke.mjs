@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
 import {openChromeHarness} from './chrome-transport.mjs';
 import {assertBiweeklyDetachedKeyboard} from './browser-biweekly-detached-preview.mjs';
-import {assertSavedWorkweekInBrowser} from './browser-saved-workweek.mjs';
+import {assertSavedWorkweekInBrowser,readCompletedWorkweekCsv} from './browser-saved-workweek.mjs';
 import {assertBiweeklyPaidBreakdown,assertWeeklyPaidBreakdown} from './browser-biweekly-paid-breakdown.mjs';
 import {assertCopyRejectsNonexistentElapsedTarget} from './browser-copy-elapsed-gap.mjs';
 import {assertArchiveDeleteChecksRestoredSnapshot} from './browser-archive-delete-snapshot.mjs';
@@ -306,6 +306,26 @@ try{
   await num.until('document.querySelector("#save-state").textContent.includes("revision 2")','corrected 15-minute meal saved');
   assert.match(await num.text('#totals'),/7:45/);
   assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].meal'),'15');
+  // Native time controls can also become partially empty while editing one
+  // segment. Do not allow the empty exposed value to overwrite a saved punch.
+  const savedPunch=await num.js('localStorage.getItem("timekeeping-studio:v1")');
+  const punch='#shift-0 [data-key=out]';
+  assert.equal(await num.js('(()=>{const e=document.querySelector('+JSON.stringify(punch)+');e.focus();return document.activeElement===e})()'),true);
+  const del={key:'Delete',code:'Delete',windowsVirtualKeyCode:46,nativeVirtualKeyCode:46};
+  await num.cmd('Input.dispatchKeyEvent',{type:'keyDown',...del});
+  await num.cmd('Input.dispatchKeyEvent',{type:'keyUp',...del});
+  assert.equal(await num.js('document.querySelector('+JSON.stringify(punch)+').validity.badInput'),true,'partially cleared native punch');
+  await num.click('#save');
+  assert.match(await num.text('#save-state'),/Finish entering the highlighted number or time/);
+  assert.equal(await num.js('["csv","xlsx","print","copy-summary","mail"].every(k=>document.getElementById(k).disabled)'),true);
+  await num.click('#add-shift');
+  assert.equal(await num.js('document.querySelectorAll("#shifts [id^=shift-]").length'),rowCount);
+  assert.equal(await num.js('document.querySelector('+JSON.stringify(punch)+').validity.badInput'),true);
+  assert.equal(await num.js('localStorage.getItem("timekeeping-studio:v1")'),savedPunch);
+  await num.fill(punch,'18:00');
+  await num.until('document.querySelector("#save-state").textContent.includes("revision 3")','corrected clock punch saved');
+  assert.equal(await num.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0].rows[0].out'),'18:00');
+  assert.match(await num.text('#totals'),/8:45/);
  }finally{
   await cdp('Target.disposeBrowserContext',{browserContextId:numericDraftContext});
  }
@@ -501,6 +521,16 @@ try{
  await sharing.until('document.querySelector("#export-msg textarea").readOnly','time-only copy fallback');
  assert.equal(await sharing.js('document.querySelector("#export-msg textarea").value'),hoursOnly);
  await sharing.click('#mail');assert.deepEqual(await sharing.js('window.shareProof.uri'),['mailto:?subject=Timesheet','mailto:?subject=Timesheet']);
+ // Notes can contain private pay details even when a missing rate prevents a gross estimate.
+ await sharing.click('#privacy-switch');
+ await sharing.fill('#advanced-shifts [data-row="0"][data-key=rate]','');
+ await sharing.click('#copy-summary');
+ assert.match(await sharing.text('#pay-copy-note'),/includes notes/);
+ assert.equal(await sharing.text('#confirm-pay-copy'),'Copy with notes');
+ assert.match(await sharing.js('document.querySelector("#pay-copy-preview").value'),/NEVER-IN-MAIL/);
+ await sharing.click('#cancel-pay-copy');
+ assert.equal(await sharing.js('window.shareProof.copy.length'),2);
+ assert.equal(await sharing.js('document.querySelector("#export-msg textarea")===null'),true);
  const daily=await tab(ctx);await daily.go('/','#shift-0 input');
  await daily.fill('#mode','daily');
  assert.equal(await daily.js('document.querySelectorAll(".shift.quick").length'),1);
@@ -534,6 +564,12 @@ try{
  assert.match(await main.text('#clock-result'),/Clock out at 00:15 the next day.*Paid work remaining: 0:30/);
  await clockFill('completed','480');await clockSubmit();
  assert.match(await main.text('#clock-result'),/already met.*No additional time/);
+ await clockFill('completed','4:15');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/03:30 the next day.*3:45/);
+ await clockFill('completed','4:60');await clockSubmit();
+ assert.match(await main.text('#clock-result'),/H:MM/);
+ await main.click('#clock-now');
+ assert.match(await main.text('#clock-result'),/Reference time set to \d\d:\d\d/);
  await clockFill('hours','24');await clockFill('completed','1');await clockFill('meal','2');await clockSubmit();
  assert.match(await main.text('#clock-result'),/cannot exceed 24 hours/);
  await main.click('#examples > summary');
@@ -550,7 +586,11 @@ try{
  const {browserContextId:t10Context}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const t10=await tab(t10Context);await t10.go('/','#shift-0 input');
  await t10.fill('#period-start','2026-12-14');
- await t10.fill('#shift-0 [data-key=in]','09:00');await t10.fill('#shift-0 [data-key=out]','12:00');
+ await t10.fill('#shift-0 [data-key=in]','09:00');
+ await t10.click('#shift-2 .fold-day');
+ await t10.click('#review-input');
+ assert.equal(await t10.js('document.activeElement.matches("#shift-0 [data-key=out]") && !document.activeElement.closest("[inert]")'),true);
+ await t10.fill('#shift-0 [data-key=out]','12:00');
  await t10.click('#advanced-shifts > summary');
  await t10.fill('#advanced-shifts [data-row="1"][data-key=date]','2026-12-14');
  await t10.fill('#shift-1 [data-key=in]','11:55');await t10.fill('#shift-1 [data-key=out]','14:00');
@@ -562,6 +602,7 @@ try{
  assert.match(await t10.text('#totals'),/Worked total5:00.*5\.00/);
  assert.equal(await t10.js('!document.querySelector("#csv").disabled&&!document.querySelector("#print").disabled&&!document.querySelector("#shift-0 [data-key=in]").hasAttribute("aria-invalid")'),true);
  assert.equal(await t10.text('#problem-1'),'');
+ assert.equal(await t10.js('document.querySelector("#review-input")===null'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:t10Context});
  const {browserContextId:t10ElapsedContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const t10Elapsed=await tab(t10ElapsedContext);await t10Elapsed.go('/','#shift-0 input');
@@ -688,13 +729,12 @@ try{
  const roundingCsv=async()=>{
   const dir=await mkdtemp(join(temp,'rounding-csv-'));
   await cdp('Browser.setDownloadBehavior',{browserContextId:roundCtx,behavior:'allow',downloadPath:dir,eventsEnabled:true});
-  await roundingTab.click('#csv');
-  for(let i=0;i<40;i++){
-   const f=(await readdir(dir)).find(x=>x.endsWith('.csv'));
-   if(f)return readFile(join(dir,f));
-   await hold(60);
-  }
-  throw Error('Rounding exact CSV witness did not download.');
+  const {frameTree}=await roundingTab.cmd('Page.getFrameTree');
+  const filename='timesheet-2026-12-20.csv';
+  // A filename can appear before Chromium has written any bytes.
+  // Retain the exact byte comparison, but wait for the matching native completion.
+  return readCompletedWorkweekCsv(downloadEvents,{filename,frameId:frameTree.frame.id,
+   trigger:()=>roundingTab.click('#csv'),read:()=>readFile(join(dir,filename))});
  };
  const roundingPdf=async tag=>{
   const document=await roundingTab.cmd('Page.printToPDF',{paperWidth:8.5,paperHeight:11,printBackground:true});
@@ -738,7 +778,9 @@ try{
  await coverageTab.fill('#shift-6 [data-key=meal]','30');
  assert.match(await coverageTab.text('#problem-6'),/Enter the unpaid meal start/);
  assert.equal(await coverageTab.js('document.querySelector("#csv").disabled && !document.querySelector("#workweek-coverage")'),true);
- await coverageTab.click('#advanced-shifts > summary');
+ assert.equal(await coverageTab.text('#review-input'),'Review shift 7');
+ await coverageTab.click('#review-input');
+ assert.equal(await coverageTab.js('document.querySelector("#advanced-shifts").open && document.activeElement.dataset.key==="mealStart" && document.activeElement.dataset.row==="6"'),true);
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=mealStart]','23:45');
  await coverageTab.fill('#advanced-shifts [data-row="6"][data-key=rate]','20.00');
  assert.match(await coverageTab.text('#totals'),/7:30.*1:45.*35\.00.*5:45.*115\.00.*partial estimate.*150\.00/);
@@ -748,6 +790,7 @@ try{
  await coverageTab.js('window.coverageCopies=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:s=>{window.coverageCopies.push(s);return Promise.resolve();}}})');
  await coverageTab.click('#copy-summary');
  const payPreviewWithCoverage=await coverageTab.js('document.querySelector("#pay-copy-preview").value');
+ assert.match(payPreviewWithCoverage,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  assert.match(payPreviewWithCoverage,/2026-12-21 00:00/);
  assert.match(payPreviewWithCoverage,/Estimated gross: \$150\.00[\s\S]*Partial workweek coverage/);
  assert.equal(await coverageTab.js('window.coverageCopies.length'),0);
@@ -805,6 +848,7 @@ try{
  await coverageTab.click('#copy-summary');
  await coverageTab.until('window.coverageCopies.length===2','time-only summary written without pay confirmation');
  const noPaySummary=await coverageTab.js('window.coverageCopies[1]');
+ assert.match(noPaySummary,/Unpaid meal: 2026-12-20 23:45 to 2026-12-21 00:15/);
  assert.match(noPaySummary,/Partial workweek coverage.*Other hours are unknown/);
  assert.doesNotMatch(noPaySummary,/USD|Hourly rate|Estimated gross|\$/i);
  assert.equal(await coverageTab.js('document.querySelector("#pay-copy-review").open'),false);
@@ -910,6 +954,135 @@ try{
  assert.equal((await legacyAnchor.js(savedDst)).weekAt,'02:15');
  assert.equal(await legacyAnchor.js('document.querySelector("#week-anchor-error").hidden && !document.querySelector("#csv").disabled'),true);
  await cdp('Target.disposeBrowserContext',{browserContextId:legacyAnchorCtx});
+ // Presets fill only an explicitly selected untouched row, without copying pay.
+ const {browserContextId:presetCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const preset=await tab(presetCtx);await preset.go('/','#shift-0 input');
+  await preset.fill('#period-start','2026-12-14');
+  await preset.fill('#shift-1 [data-key=in]','08:00');await preset.fill('#shift-1 [data-key=out]','09:00');await preset.fill('#shift-1 [data-key=meal]','0');
+  await preset.click('#shift-presets > summary');
+  assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="1")'),false,'explicit zero row excluded');
+  await preset.fill('#preset-shift','0');
+  await preset.click('#preset-apply');
+  assert.match(await preset.text('#totals'),/8:30/);
+  assert.match(await preset.text('#preset-status'),/Filled shift 1 on 2026-12-14/);
+  assert.equal(await preset.js('document.querySelector("#shift-0 [data-key=in]").value'),"09:00");
+  assert.equal(await preset.js(`document.querySelector('#extra-rows [data-row="0"][data-key="rate"]').value`),"");
+  assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="0")'),false,'filled row excluded');
+  await preset.fill('#preset-kind','night');await preset.fill('#preset-shift','2');await preset.click('#preset-apply');
+  assert.match(await preset.text('#totals'),/17:00/);
+  await preset.click('#save');
+  await preset.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','preset edits saved');
+  const persisted=await preset.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0]');
+  assert.deepEqual([persisted.rows[0].in,persisted.rows[0].meal,persisted.rows[0].rate,persisted.rows[1].meal,persisted.rows[2].in,persisted.rows[2].out],['09:00','30','','0','22:00','06:30']);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:presetCtx});}
+ // A saved preference is isolated from actual cards and shared by both editors.
+ const {browserContextId:prefCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const pref=await tab(prefCtx);await pref.go('/','#shift-0 input');
+  const archiveBefore=await pref.js('localStorage.getItem("timekeeping-studio:v1")');
+  await pref.click('#shift-presets > summary');
+  await pref.fill('#preset-in','10:00');await pref.fill('#preset-out','18:30');await pref.fill('#preset-meal','45');await pref.fill('#preset-mealStart','13:00');
+  await pref.click('#preset-save');
+  assert.match(await pref.text('#preset-status'),/Shift preset saved only in this browser/);
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
+  assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
+  await pref.go('/biweekly-time-card-calculator/','#shift-0 input');
+  await pref.click('#shift-presets > summary');
+  assert.equal(await pref.js('document.querySelector("#preset-kind").value'),'saved');
+  assert.deepEqual(await pref.js('["in","out","meal","mealStart"].map(k=>document.getElementById("preset-"+k).value)'),['10:00','18:30','45','13:00']);
+  const second=await tab(prefCtx);await second.go('/','#shift-0 input');
+  await second.click('#shift-presets > summary');
+  assert.equal(await second.js('document.querySelector("#preset-kind").value'),'saved');
+  await second.fill('#preset-in','11:00');
+  await pref.fill('#preset-in','09:30');await pref.click('#preset-save');
+  await second.until('document.querySelector("#preset-status").textContent.includes("updated in another tab")','cross-tab preset update');
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'11:00','another tab did not overwrite custom edits');
+  await second.fill('#preset-kind','saved');
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'09:30');
+  await pref.click('#preset-clear');
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:shift-preset:v1")'),null);
+  assert.equal(await pref.js('document.querySelector("#preset-in").value'),'09:30');
+  await second.until('document.querySelector("#preset-status").textContent.includes("cleared in another tab")','cross-tab preset clear');
+  assert.equal(await second.js('document.querySelector("#preset-kind").value'),'custom');
+  assert.equal(await second.js('document.querySelector("#preset-kind option[value=saved]").disabled'),true);
+  assert.equal(await second.js('document.querySelector("#preset-in").value'),'09:30');
+  assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
+  assert.equal(await pref.js('localStorage.getItem("timekeeping-studio:v1")'),archiveBefore);
+  assert.equal(await pref.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:prefCtx});}
+ // Header details are opt-in, applied only to blank fields, and can be
+ // cleared from the archive without deleting existing time cards.
+ const {browserContextId:headerCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const h1=await tab(headerCtx);await h1.go('/','#shift-0 input');
+  await h1.fill('#company','FICTIONAL-COMPANY');await h1.fill('#employee','FICTIONAL-EMPLOYEE');await h1.fill('#department','FICTIONAL-DEPT');
+  await h1.fill('#signature','DO-NOT-SAVE-SIGNATURE');await h1.fill('#notes','DO-NOT-SAVE-NOTES');
+  await h1.click('#header-pref-save');
+  assert.match(await h1.text('#header-pref-status'),/Details saved on this browser only/);
+  assert.deepEqual(await h1.js('JSON.parse(localStorage.getItem("timekeeping-studio:header:v1")).header'),{company:'FICTIONAL-COMPANY',employee:'FICTIONAL-EMPLOYEE',department:'FICTIONAL-DEPT'});
+  const h2=await tab(headerCtx);await h2.go('/biweekly-time-card-calculator/','#shift-0 input');
+  assert.equal(await h2.js('document.querySelector("#employee").value'),'','profile does not automatically populate a blank card');
+  await h2.fill('#company','OTHER-COMPANY');await h2.click('#header-pref-apply');
+  assert.match(await h2.text('#header-pref-status'),/Filled 2 empty field/);
+  assert.deepEqual(await h2.js('["company","employee","department","signature","notes"].map(k=>document.getElementById(k).value)'),['OTHER-COMPANY','FICTIONAL-EMPLOYEE','FICTIONAL-DEPT','','']);
+  const archive=await tab(headerCtx);await archive.go('/my-timesheets/','#clear-header-pref');
+  await archive.click('#clear-header-pref');
+  assert.match(await archive.text('#library-message'),/Saved header details cleared/);
+  assert.equal(await archive.js('localStorage.getItem("timekeeping-studio:header:v1")'),null);
+  assert.equal(await h2.js('document.querySelector("#employee").value'),'FICTIONAL-EMPLOYEE');
+  await h2.click('#header-pref-apply');
+  assert.match(await h2.text('#header-pref-status'),/No saved details/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:headerCtx});}
+ // Bulk rates fill only missing rates on complete work shifts, and the
+ // saved preference never changes a card without a separate Apply action.
+ const {browserContextId:bulkRateCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const page=await tab(bulkRateCtx);await page.go('/','#shift-0 input');
+  for(const i of [0,1]){
+   await page.fill('#shift-'+i+' [data-key=in]','09:00');await page.fill('#shift-'+i+' [data-key=out]','17:00');await page.fill('#shift-'+i+' [data-key=meal]','30');
+  }
+  await page.fill('#extra-rows [data-row="1"][data-key=rate]','0');
+  await page.fill('#bulk-rate','20');
+  await page.click('#bulk-rate-save');
+  assert.equal(await page.js(`document.querySelector('#extra-rows [data-row="0"][data-key=rate]').value`),'');
+  await page.click('#bulk-rate-apply');
+  assert.match(await page.text('#bulk-rate-status'),/Filled 1 missing hourly rate/);
+  assert.deepEqual(await page.js('[...document.querySelectorAll("#extra-rows [data-key=rate]")].map(el=>el.value)'),['20.00','0','','','','','']);
+  assert.match(await page.text('#totals'),/\$150\.00/);
+  await page.click('#hide-rate');
+  assert.equal(await page.js('document.querySelector("#bulk-rate-panel").hidden'),true);
+  assert.equal(await page.js('document.querySelector("#bulk-rate").value'),'');
+  await page.click('#hide-rate');
+  const next=await tab(bulkRateCtx);await next.go('/biweekly-time-card-calculator/','#shift-0 input');
+  assert.equal(await next.js('document.querySelector("#bulk-rate").value'),'');
+  await next.click('#bulk-rate-load');
+  assert.equal(await next.js('document.querySelector("#bulk-rate").value'),'20.00');
+  assert.ok((await next.js('[...document.querySelectorAll("#extra-rows [data-key=rate]")].map(el=>el.value)')).every(value=>value===''));
+  const archive=await tab(bulkRateCtx);await archive.go('/my-timesheets/','#clear-rate-pref');
+  await archive.click('#clear-rate-pref');assert.match(await archive.text('#library-message'),/Saved hourly rate cleared/);
+  await next.click('#bulk-rate-load');assert.match(await next.text('#bulk-rate-status'),/No saved rate/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:bulkRateCtx});}
+ // Reusable time settings are not automatically applied to new cards.
+ const {browserContextId:timePrefCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const first=await tab(timePrefCtx);await first.go('/','#shift-0 input');
+  await first.fill('#time-mode','elapsed');await first.fill('#zone','America/Chicago');await first.fill('#week-time','07:00');await first.fill('#rounding','15');
+  await first.click('#time-pref-save');assert.match(await first.text('#time-pref-status'),/Time settings saved/);
+  const second=await tab(timePrefCtx);await second.go('/biweekly-time-card-calculator/','#shift-0 input');
+  const readSettings='["time-mode","zone","week-time","rounding"].map(k=>document.getElementById(k).value)';
+  assert.deepEqual(await second.js(readSettings),['wall','America/New_York','00:00','1']);
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/Saved time settings applied/);
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','15']);
+  await second.fill('#shift-0 [data-key=in]','09:00');
+  await second.fill('#rounding','5');
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No settings changed/);
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','5']);
+  assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+  const archive=await tab(timePrefCtx);await archive.go('/my-timesheets/','#clear-time-pref');
+  await archive.click('#clear-time-pref');assert.match(await archive.text('#library-message'),/Saved time settings cleared/);
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No saved time settings/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:timePrefCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
@@ -1274,6 +1447,28 @@ try{
  await ot.js('window.otExampleReview.restore();delete window.otExampleReview');
  assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
  assert.equal(await ot.js('document.querySelector("#ot-csv").getBoundingClientRect().right<=innerWidth&&document.querySelector("#ot-print").getBoundingClientRect().right<=innerWidth'),true);
+ // A partly cleared native date must remain in the field, not disappear
+ // when another pay line is added/removed; neither report can use old dates.
+ const dateFirst='#ot-rows [data-i="0"][data-k=date]';
+ await ot.cmd('Page.bringToFront');
+ await ot.js('document.querySelector('+JSON.stringify(dateFirst)+').focus()');
+ const dateDelete={key:'Delete',code:'Delete',windowsVirtualKeyCode:46,nativeVirtualKeyCode:46};
+ await ot.cmd('Input.dispatchKeyEvent',{type:'keyDown',...dateDelete});
+ await ot.cmd('Input.dispatchKeyEvent',{type:'keyUp',...dateDelete});
+ const dateDraft=()=>ot.js('document.querySelector('+JSON.stringify(dateFirst)+').validity.badInput');
+ assert.equal(await dateDraft(),true,'native date has an unfinished segment');
+ assert.match(await ot.text('#ot-err-0'),/Finish entering a valid date/);
+ assert.equal(await ot.js(otButtonsOff),true);
+ const rowsBeforeDate=await ot.js('document.querySelectorAll(".overtime-row").length');
+ await ot.click('#ot-add');
+ assert.match(await ot.text('#ot-export-message'),/Finish entering the highlighted date/);
+ await ot.click('#ot-rows [data-remove="1"]');
+ assert.equal(await ot.js('document.querySelectorAll(".overtime-row").length'),rowsBeforeDate);
+ assert.equal(await dateDraft(),true);
+ assert.equal(await ot.js(otButtonsOff),true);
+ await ot.fill(dateFirst,'2026-12-19');
+ assert.match(await ot.text('#ot-result'),/\$160\.00.*6:00/);
+ assert.equal(await ot.js(otButtonsOff),false);
  // A native unfinished numeric value is not the optional blank minute zero.
  const minutesFirst='#ot-rows [data-i="0"][data-k=minutes]';
  await ot.fill(minutesFirst,'');
