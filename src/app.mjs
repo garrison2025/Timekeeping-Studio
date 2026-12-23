@@ -1,5 +1,5 @@
 import {startWorkbench,startSaved} from './workbench.mjs?v=clock-units1';
-import {addDays,hhmm,money} from './core/time.mjs';
+import {addDays,hhmm,money,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
@@ -319,8 +319,32 @@ function startPto(){
     syncOpeningBasis();untouched=inputState();calc();
   });
 }
+function startDurationConverter(){
+  const input=id('duration-value'),answer=id('duration-answer');
+  function convert(){
+    const raw=input.value.trim().replace('：',':');
+    const parts=/^(\d{1,4}):([0-5]\d)$/.exec(raw);
+    const minutes=parts?Number(parts[1])*60+Number(parts[2]):/^\d{1,6}$/.test(raw)?Number(raw):NaN;
+    if(!Number.isInteger(minutes)||minutes>=600000){
+      answer.textContent=raw?'Use H:MM up to 9999:59 or enter 0–599999 whole minutes.':'';
+      if(raw)input.setAttribute('aria-invalid','true');
+      else input.removeAttribute('aria-invalid');
+      return;
+    }
+    input.removeAttribute('aria-invalid');
+    const line=(label,total,change)=>'<div><span>'+label+'</span><strong>'+hhmm(total)+
+      ' / '+decimalHours(total)+' h</strong><small>'+change+'</small></div>';
+    answer.innerHTML=line('Entered',minutes,minutes+' min')+[5,6,15].map(interval=>{
+      const {rounded,delta}=suggestRounding(minutes,interval);
+      return line(interval+' min',rounded,delta===0?'No change':(delta>0?'+':'')+delta+' min');
+    }).join('');
+  }
+  input.addEventListener('input',convert);
+  convert();
+  id('duration-inputs').hidden=false;
+}
 const page=document.body.dataset.app;
-if(page==='card')startWorkbench(false);
+if(page==='card'){startWorkbench(false);startDurationConverter();}
 else if(page==='biweek')startWorkbench(true);
 else if(page==='overtime')startOvertime();
 else if(page==='pto')startPto();
