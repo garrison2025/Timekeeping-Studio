@@ -1,7 +1,7 @@
-import {startWorkbench,startSaved} from './workbench.mjs?v=weighted-rate1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=rate-sync1';
 import {addDays,hhmm,money} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
-import {saveDownload} from './core/export.mjs';
+import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
@@ -138,7 +138,7 @@ function startPto(){
   form.elements.projectDate.value=addDays(localToday(),90);
   function freq(){
     const mode=id('frequency').value;
-    id('work-log').hidden=mode!=='hourly';
+    id('work-log').hidden=form.elements.workLog.disabled=mode!=='hourly';
     for(const field of [form.elements.annual,form.elements.hourlyRate]){
       const active=(mode==='hourly')===(field.name==='hourlyRate');
       field.closest('label').hidden=field.disabled=!active;
@@ -175,7 +175,30 @@ function startPto(){
   // A resize (including rotation) can change whether the table needs scrolling.
   const ledgerObserver=new ResizeObserver(syncLedgerHint);
   ledgerObserver.observe(ledger);
+  const download=id('pto-download'),downloadStatus=id('pto-download-status');
+  const columns=['opening','expired','added','skipped','used','closing'];
+  let activity=null;
+  id('pto-csv').addEventListener('click',()=>{
+    if(!activity)return;
+    if(activity.inputs!==inputState()){
+      clearProjection();
+      out.textContent='Inputs changed. Project your balance again before downloading.';
+      return;
+    }
+    try{
+      const rows=activity.rows.map(row=>[row.date,row.scheduledPayDate??'',row.event,
+        ...columns.map(key=>row[key]/100)]);
+      const header=['Date','Original date if moved','Event','Opening (h)','Expired (h)','Added (h)','Skipped (h)','Used (h)','Closing (h)'];
+      saveDownload(csvFromRows([header,...rows]),'pto-activity.csv','text/csv;charset=utf-8');
+      downloadStatus.textContent='Download requested. Keep your leave details private.';
+    }catch{
+      downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
+    }
+  });
   const clearLedger=()=>{
+    activity=null;
+    download.hidden=true;
+    downloadStatus.textContent='';
     // A freshly rendered projection needs a fresh scrollport. WebKit can
     // retain an old compositor scroll position when a hidden region is reused.
     if(ledger.childElementCount){
@@ -229,7 +252,8 @@ function startPto(){
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
       if(data.ledger.length){
-        const columns=['opening','expired','added','skipped','used','closing'];
+        activity={inputs:inputState(),rows:data.ledger};
+        download.hidden=false;
         ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
           data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
@@ -250,7 +274,7 @@ function startPto(){
         ...(use?.belowZero?[{kind:'warning',tail:'Balance falls below zero on the use date in this estimate. Check your employer’s policy.'}]:[]),
         ...(data.shortfall?[{kind:'warning',tail:'Your planned leave exceeds the modeled balance.'}]:[])
       ]);}
-    catch(error){out.textContent=error.message;}
+    catch(error){clearLedger();out.textContent=error.message;}
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
   const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name)

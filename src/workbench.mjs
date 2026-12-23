@@ -1,6 +1,6 @@
 import {workedMinutes} from './core/clock-input.mjs';
 import {createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
-import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
+import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
@@ -831,6 +831,13 @@ export async function startWorkbench(bi){
     removeItem:key=>window.localStorage.removeItem(key)
   });
   const bulkRate=id('bulk-rate'),rateMessage=message=>id('bulk-rate-status').textContent=message;
+  window.addEventListener('storage',event=>{
+    if(event.key!==RATE_PREFERENCE_KEY&&event.key!==null)return;
+    if(event.storageArea!==window.localStorage)return;
+    rateMessage(event.newValue===null?
+      'Saved rate cleared in another tab. Your current entries are unchanged.':
+      'Saved rate changed in another tab. Load it to review the new rate. Your current entries are unchanged.');
+  });
   id('bulk-rate-apply').addEventListener('click',()=>{
     if(state.hideRate||blockUnfinishedRepaint())return;
     try{
