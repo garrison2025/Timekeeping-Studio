@@ -1,7 +1,7 @@
 import {workedMinutes} from './core/clock-input.mjs';
-import {createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
+import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
-import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
+import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
@@ -831,13 +831,6 @@ export async function startWorkbench(bi){
     removeItem:key=>window.localStorage.removeItem(key)
   });
   const bulkRate=id('bulk-rate'),rateMessage=message=>id('bulk-rate-status').textContent=message;
-  window.addEventListener('storage',event=>{
-    if(event.key!==RATE_PREFERENCE_KEY&&event.key!==null)return;
-    if(event.storageArea!==window.localStorage)return;
-    rateMessage(event.newValue===null?
-      'Saved rate cleared in another tab. Your current entries are unchanged.':
-      'Saved rate changed in another tab. Load it to review the new rate. Your current entries are unchanged.');
-  });
   id('bulk-rate-apply').addEventListener('click',()=>{
     if(state.hideRate||blockUnfinishedRepaint())return;
     try{
@@ -870,6 +863,26 @@ export async function startWorkbench(bi){
     removeItem:key=>window.localStorage.removeItem(key)
   });
   const timePrefMessage=message=>id('time-pref-status').textContent=message;
+  // A queued event can refer to an older value. Check current storage without
+  // applying another tab's preferences or echoing personal data in notices.
+  const preferenceNotices=[
+    [HEADER_PREFERENCE_KEY,headerPrefs,headerMessage,'Saved details'],
+    [TIME_PREFERENCE_KEY,timePrefs,timePrefMessage,'Saved time settings'],
+    [RATE_PREFERENCE_KEY,ratePrefs,rateMessage,'Saved rate']
+  ];
+  window.addEventListener('storage',event=>{
+    for(const [key,preference,notify,label] of preferenceNotices){
+      if(event.key!==null&&event.key!==key)continue;
+      try{
+        if(event.storageArea!==window.localStorage)return;
+        const action=preference.read()===null?'cleared':'changed';
+        notify(label+' '+action+' in another tab. Your current entries are unchanged.'+
+          (key===RATE_PREFERENCE_KEY&&action==='changed'?' Load it to review the new rate.':''));
+      }catch{
+        notify(label+' could not be read. Your current entries are unchanged.');
+      }
+    }
+  });
   id('time-pref-save').addEventListener('click',()=>{
     if(state.workweek||ruleSaving){timePrefMessage('Saved independent workweek anchors are specific to a card and are not reusable settings.');return;}
     try{

@@ -1026,9 +1026,15 @@ try{
   await h2.fill('#company','OTHER-COMPANY');await h2.click('#header-pref-apply');
   assert.match(await h2.text('#header-pref-status'),/Filled 2 empty field/);
   assert.deepEqual(await h2.js('["company","employee","department","signature","notes"].map(k=>document.getElementById(k).value)'),['OTHER-COMPANY','FICTIONAL-EMPLOYEE','FICTIONAL-DEPT','','']);
+  await h1.fill('#employee','UPDATED-EMPLOYEE');await h1.click('#header-pref-save');
+  await h2.until('document.querySelector("#header-pref-status").textContent.includes("changed in another tab")','remote header update');
+  assert.doesNotMatch(await h2.text('#header-pref-status'),/UPDATED-EMPLOYEE/);
+  assert.equal(await h2.js('document.querySelector("#employee").value'),'FICTIONAL-EMPLOYEE');
+  assert.equal(await h2.text('#time-pref-status'),'','header changes do not change the time notice');
   const archive=await tab(headerCtx);await archive.go('/my-timesheets/','#clear-header-pref');
   await archive.click('#clear-header-pref');
   assert.match(await archive.text('#library-message'),/Saved header details cleared/);
+  await h2.until('document.querySelector("#header-pref-status").textContent.includes("cleared in another tab")','remote header removal');
   assert.equal(await archive.js('localStorage.getItem("timekeeping-studio:header:v1")'),null);
   assert.equal(await h2.js('document.querySelector("#employee").value'),'FICTIONAL-EMPLOYEE');
   await h2.click('#header-pref-apply');
@@ -1081,8 +1087,14 @@ try{
   await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No settings changed/);
   assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','5']);
   assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+  await first.fill('#rounding','6');await first.click('#time-pref-save');
+  await second.until('document.querySelector("#time-pref-status").textContent.includes("changed in another tab")','remote time update');
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','5']);
   const archive=await tab(timePrefCtx);await archive.go('/my-timesheets/','#clear-time-pref');
   await archive.click('#clear-time-pref');assert.match(await archive.text('#library-message'),/Saved time settings cleared/);
+  await second.until('document.querySelector("#time-pref-status").textContent.includes("cleared in another tab")','remote time removal');
+  assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','5']);
   await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No saved time settings/);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:timePrefCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
