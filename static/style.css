@@ -635,3 +635,15 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #duration-answer strong{text-align:right}
  #duration-answer small{grid-column:2;text-align:right}
 }
+
+@media screen {
+ #tool-shortcuts{display:flex;align-items:center;flex-wrap:wrap;gap:0 1.25rem}
+ #tool-shortcuts a{display:inline-flex;align-items:center;min-height:44px;font-size:.9rem;font-weight:650;text-underline-offset:.22em}
+ #tool-shortcuts a:hover{text-decoration-thickness:2px}
+ #clock-out,#duration-converter,#minute-chart{scroll-margin-top:1rem}
+}
+@media screen and (max-width:540px){
+ #tool-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+ #tool-shortcuts a{font-size:.84rem;line-height:1.3}
+}
+@media print{#tool-shortcuts{display:none!important}}

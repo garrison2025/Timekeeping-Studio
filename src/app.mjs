@@ -344,7 +344,30 @@ function startDurationConverter(){
   id('duration-inputs').hidden=false;
 }
 const page=document.body.dataset.app;
-if(page==='card'){startWorkbench(false);startDurationConverter();}
+if(page==='card'){
+  const ready=startWorkbench(false);
+  startDurationConverter();
+  const shortcuts=id('tool-shortcuts');
+  function revealTool(){
+    const fragment=location.hash;
+    if(!['#clock-out','#duration-converter','#minute-chart'].includes(fragment))return;
+    const target=id(fragment.slice(1));
+    const panel=target.closest('details');
+    panel.open=true;
+    const focusTarget=target===panel?panel.querySelector('summary'):target;
+    focusTarget.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  }
+  // Wait for the card above the tools to finish loading before positioning.
+  ready.then(revealTool);
+  window.addEventListener('hashchange',revealTool);
+  shortcuts.addEventListener('click',event=>{
+    const link=event.target.closest('a');
+    if(!link||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    // Following the same fragment twice does not trigger hashchange.
+    if(link.hash===location.hash){event.preventDefault();revealTool();}
+  });
+}
 else if(page==='biweek')startWorkbench(true);
 else if(page==='overtime')startOvertime();
 else if(page==='pto')startPto();

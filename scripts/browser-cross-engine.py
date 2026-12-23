@@ -57,6 +57,24 @@ def run(engine, base, mode):
             assert item.failure() is None and target.stat().st_size > 0
             return target
 
+        go("/#clock-out", "#clockform")
+        expect(page.locator("#clock-out > summary")).to_be_focused()
+        page.locator("#clockform [name=completed]").fill("2:15")
+        page.locator('#tool-shortcuts a[href="#duration-converter"]').click()
+        expect(page.locator("#duration-value")).to_be_visible()
+        page.locator("#duration-converter > summary").click()
+        expect(page.locator("#duration-value")).to_be_hidden()
+        page.locator('#tool-shortcuts a[href="#duration-converter"]').click()
+        expect(page.locator("#duration-value")).to_be_visible()
+        page.go_back()
+        expect(page.locator("#clock-out > summary")).to_be_focused()
+        expect(page.locator("#clockform [name=completed]")).to_have_value("2:15")
+        page.go_forward()
+        expect(page.locator("#duration-converter > summary")).to_be_focused()
+        page.reload()
+        expect(page.locator("#duration-value")).to_be_visible()
+        go("/timesheet-templates/", ".template-grid")
+
         # Standard weekly example: no implicit persistence until edit/Save.
         go("/", "#examples > summary")
         example("#example-standard")
