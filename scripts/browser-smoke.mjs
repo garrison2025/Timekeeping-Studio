@@ -1603,7 +1603,16 @@ try{
  for(const width of [320,390,768,1280]){
   await pto.cmd('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<800});
   assert.equal(await pto.js('document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll("#ptoform input,#ptoform select,#pto-result .summary-main,#pto-result .summary-stat")].filter(e=>e.getClientRects().length).every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1&&b.height>=44})'),true,'PTO layout '+width);
-  if(width<=390)assert.equal(await pto.js('document.querySelector("#ledger").scrollWidth>document.querySelector("#ledger").clientWidth'),true,'mobile ledger scrolls within its own region');
+  if(width<=390){
+   await pto.until('!document.querySelector("#pto-list").hidden','daily balances visible');
+   assert.equal(await pto.text('#pto-list details:last-child strong'),'Balance 14.00 h');
+   assert.equal(await pto.js('[...document.querySelectorAll("#pto-list summary, #pto-csv, #pto-view")].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1)'),true,'mobile controls fit '+width);
+   await pto.click('#pto-view');
+   assert.equal(await pto.js('document.querySelector("#ledger").scrollWidth>document.querySelector("#ledger").clientWidth'),true,'mobile ledger scrolls within its own region');
+   await pto.click('#pto-view');
+  }else{
+   await pto.until('document.querySelector("#pto-list").hidden && !document.querySelector("#ledger").hidden','wide ledger visible');
+  }
  }
 
  assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);

@@ -584,3 +584,28 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 @media screen and (max-width:650px){
  .overtime-row>label:nth-child(5),.overtime-row>label:nth-child(6){grid-column:1/-1}
 }
+
+@media screen {
+ #pto-download:not([hidden]){margin:1rem 0 .6rem}
+ #pto-download-status:empty{display:none}
+ #pto-view,#pto-csv{min-height:44px;max-width:100%;white-space:normal}
+ #pto-list{font-variant-numeric:tabular-nums}
+ #pto-list details{border-top:1px solid var(--line)}
+ #pto-list summary{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.25rem .55rem;padding:.8rem .3rem;color:var(--ink);font-size:.9rem;list-style:none}
+ #pto-list summary::-webkit-details-marker{display:none}
+ #pto-list summary::before{content:"";width:.5rem;height:.5rem;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+ #pto-list details[open] summary::before{transform:rotate(45deg)}
+ #pto-list summary strong{grid-column:2;color:var(--accent);font-size:1rem}
+ #pto-list summary .shortfall{color:var(--bad)}
+ #pto-list summary small{grid-column:2/-1;font-size:.86rem;font-weight:500;color:var(--dim)}
+ #pto-list dl{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin:0 0 .7rem;background:var(--pale);padding:.75rem;border-radius:.65rem;font-size:.9rem;overflow-wrap:anywhere}
+ #pto-list dd{margin:0;text-align:right}
+}
+@media screen and (min-width:390px){
+ #pto-list summary{grid-template-columns:auto auto minmax(0,1fr)}
+ #pto-list summary strong{grid-column:3;text-align:right}
+}
+@media print{
+ #pto-view,#pto-list,#pto-download{display:none!important}
+ #ledger[hidden]:not(:empty){display:block!important}
+}

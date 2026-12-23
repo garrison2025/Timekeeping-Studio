@@ -168,6 +168,15 @@ def run(engine, base, mode):
         ledger = page.locator("#ledger")
         hint = page.locator("#pto-ledger-scroll")
         if mobile:
+            daily = page.locator("#pto-list details")
+            expect(daily).to_have_count(2)
+            expect(daily.last.locator("strong")).to_have_text("Balance 14.00 h")
+            expect(ledger).to_be_hidden()
+            expect(hint).to_be_hidden()
+            daily.last.locator("summary").click()
+            expect(daily.last.locator("dd")).to_have_text(["8.00 h", "0.00 h", "10.00 h", "0.00 h", "4.00 h", "14.00 h"])
+            page.locator("#pto-view").click()
+            expect(page.locator("#pto-list")).to_be_hidden()
             expect(hint).to_be_visible()
             expect(ledger).to_have_attribute("aria-describedby", "pto-ledger-scroll")
             assert ledger.evaluate("""e => {
@@ -190,6 +199,8 @@ def run(engine, base, mode):
         page.locator("#ptoform [name=balance]").fill("26")
         expect(ledger).to_be_hidden()
         expect(hint).to_be_hidden()
+        expect(page.locator("#pto-list")).to_be_empty()
+        expect(page.locator("#pto-view")).to_be_hidden()
         expect(page.locator("#pto-result")).to_be_empty()
 
         go("/timesheet-templates/", ".template-grid")

@@ -178,6 +178,34 @@ function startPto(){
   const download=id('pto-download'),downloadStatus=id('pto-download-status');
   const columns=['opening','expired','added','skipped','used','closing'];
   let activity=null;
+  const narrow=window.matchMedia('(max-width: 720px)');
+  const view=id('pto-view'),list=id('pto-list');
+  let preferTable=false;
+  function syncView(){
+    const compact=narrow.matches&&activity!==null;
+    const showList=compact&&!preferTable;
+    view.hidden=!compact;
+    view.textContent=showList?'Show full table':'Show daily balances';
+    list.hidden=!showList;
+    ledger.hidden=showList;
+    if(showList&&!list.childElementCount){
+      list.innerHTML='<p class="hint">Select a date for details. Skipped credits do not increase your balance.</p>'+
+        activity.rows.map((row,index)=>'<details data-index="'+index+'"><summary><span>'+e(row.date)+'</span><strong'+(row.closing<0?' class="shortfall"':'')+'>Balance '+(row.closing/100).toFixed(2)+' h</strong><small>'+
+          e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</small></summary></details>').join('');
+    }
+    syncLedgerHint();
+  }
+  // Build the breakdown only for rows the reader opens, even on long projections.
+  list.addEventListener('toggle',event=>{
+    const item=event.target;
+    if(!activity||!item.open||item.parentElement!==list||item.querySelector('dl'))return;
+    const row=activity.rows[Number(item.dataset.index)];
+    const breakdown=document.createElement('dl');
+    breakdown.innerHTML=columns.map(key=>'<dt>'+key[0].toUpperCase()+key.slice(1)+'</dt><dd>'+(row[key]/100).toFixed(2)+' h</dd>').join('');
+    item.append(breakdown);
+  },true);
+  view.addEventListener('click',()=>{preferTable=!preferTable;syncView();});
+  narrow.addEventListener('change',syncView);
   id('pto-csv').addEventListener('click',()=>{
     if(!activity)return;
     if(activity.inputs!==inputState()){
@@ -197,6 +225,9 @@ function startPto(){
   });
   const clearLedger=()=>{
     activity=null;
+    list.replaceChildren();
+    list.hidden=view.hidden=true;
+    ledger.hidden=false;
     download.hidden=true;
     downloadStatus.textContent='';
     // A freshly rendered projection needs a fresh scrollport. WebKit can
@@ -257,7 +288,7 @@ function startPto(){
         ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
           data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
-      syncLedgerHint();
+      syncView();
       const use=data.datedUse;
       const detail=use?' · PTO used on '+use.date+': '+hours(use.used)+'; balance before '+hours(use.before)+', after '+hours(use.after)+'.':
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
