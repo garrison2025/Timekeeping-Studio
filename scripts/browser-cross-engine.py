@@ -80,6 +80,17 @@ def run(engine, base, mode):
         page.locator("#clockform button[type=submit]").click()
         expect(page.locator("#clock-result")).to_contain_text("16:30")
 
+        expect(page.locator("#clock-result")).to_contain_text("4:30 PM")
+        paid = page.locator("#clockform [name=completed]")
+        paid.fill("4")
+        expect(page.locator("#clock-paid-hint")).to_have_text("0 hr 4 min already worked")
+        paid.fill("4.25h")
+        expect(page.locator("#clock-paid-hint")).to_have_text("4 hr 15 min already worked")
+        expect(page.locator("#clock-result")).to_be_empty()
+        page.locator("#clockform button[type=submit]").click()
+        expect(page.locator("#clock-result")).to_contain_text("12:15 (12:15 PM)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
         # Verify both hands-off persistence and a real download without
         # introducing an unsafe fallback on a browser missing Web Locks.
         page.locator(".sub:has(.names) > summary").click()

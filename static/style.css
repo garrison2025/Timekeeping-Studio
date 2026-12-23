@@ -609,3 +609,11 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #pto-view,#pto-list,#pto-download{display:none!important}
  #ledger[hidden]:not(:empty){display:block!important}
 }
+
+@media screen {
+ #clockform{align-items:start}
+ #clockform :is(input,button){min-width:0;width:100%;min-height:44px;font-size:1rem}
+ #clock-paid-hint{font-size:.86rem;font-weight:500;color:var(--dim)}
+ #clockform [aria-invalid=true]+#clock-paid-hint{color:var(--bad)}
+ #clock-result:not(:empty){padding:.8rem 1rem;line-height:1.6;border-left:3px solid var(--accent);background:var(--pale);font-variant-numeric:tabular-nums}
+}
