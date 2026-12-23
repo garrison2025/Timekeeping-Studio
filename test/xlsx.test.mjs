@@ -27,6 +27,31 @@ test('two blank templates are deterministic, distinct, editable, and hours-only'
  }
  assert.throws(()=>blankTimesheetXlsx(31),/weekly or biweekly/i);
 });
+test('blank templates check both valid adjacent shifts even across the biweekly divider',()=>{
+ const decode=s=>s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&quot;','"');
+ for(const days of [7,14]){
+  const {sheet,text}=unpackXlsx(blankTimesheetXlsx(days));
+  const get=(r)=>decode(sheet.match(new RegExp('<c r="H'+r+'"[^>]*><f>([^<]+)</f>'))[1]);
+  const first=11,last=10+days;
+  for(let row=first;row<=last;row++){
+   const formula=get(row);
+   assert.ok(formula.length<8192,'Excel cell formula length limit');
+   assert.doesNotMatch(formula,/H\d+/,'neighbor checks never depend on net-minute results');
+   for(const [a,b] of [[row-1,row],[row,row+1]]){
+    const date='B'+a+'+1=B'+b;
+    if(a<first||b>last){assert.ok(!formula.includes(date));continue;}
+    const other=a===row?b:a;
+    assert.ok(formula.includes('IFERROR(AND(NOT(OR(NOT(ISNUMBER(B'+other+')),COUNT(C'+other+':D'+other+')<>2'));
+    assert.ok(formula.includes(date+',OR(D'+a+'<C'+a+',AND(D'+a+'=C'+a+',N(F'+a+')=1)),ROUND(C'+b+'*1440,0)<ROUND(D'+a+'*1440,0)),FALSE)'));
+   }
+  }
+  assert.match(text,/including shift overlaps/);
+  if(days===14){
+   assert.ok(get(17).includes('B17+1=B18'));
+   assert.ok(get(18).includes('B17+1=B18'));
+  }
+ }
+});
 const iso='2026-12-07', r={date:iso,in:'08:00',out:'17:30',meal:'30',rate:'8123.45',project:'Job & =pilot'};
 const fixture={mode:'weekly',start:iso,weekAt:'00:00',timeMode:'wall',zone:'America/New_York',rows:[r],showProject:true,hideRate:false,company:' \t=4+4 中文 🧭 <test> _x0041_ \u0000',employee:'Employee',department:'Dept',signature:'Fictional signer',notes:'PRIVATE-RAW-MANUAL-NOTE',federalOvertime:true,dataId:'PRIVATE-ID-SENTINEL',secret:'PRIVATE-UNRELATED-KEY'};
 const work=timecard(fixture.rows,{weekStart:iso,periodDays:7,federalOvertime:true});

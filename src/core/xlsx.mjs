@@ -77,11 +77,23 @@ const signup=t=>label(t,data(null,S.input));
 export function blankTimesheetXlsx(days){
   if(days!==7&&days!==14)throw new RangeError('Choose a weekly or biweekly workbook.');
   const widths=[18,11,11,12,14,16,16,15,14], first=11, last=first+days-1, maxStart=serial('2099-12-31')-days+1;
-  const rows=[null,title(days===7?'Weekly timesheet':'Biweekly timesheet',widths.length),[data('Timesheet',S.sub)],null,signup('Company'),signup('Employee'),label('Period start',data(null,S.inputDate)),[data('One shift per day. Enter time as hh:mm, unpaid meal as minutes. Out before In is next day.',S.sub)],[data('Set 24 h shift to 1 only for identical punches. Fix CHECK before using totals. Hours group by shift start date; no payroll.',S.sub)],heads(['Date','In','Out','Meal min','24 h shift','Project','Net minutes','Worked HH:MM','Decimal hours'])];
+  const rows=[null,title(days===7?'Weekly timesheet':'Biweekly timesheet',widths.length),[data('Timesheet',S.sub)],null,signup('Company'),signup('Employee'),label('Period start',data(null,S.inputDate)),[data('One shift per day. Enter time as hh:mm, unpaid meal as minutes. Out before In is next day.',S.sub)],[data('Set 24 h shift to 1 only for identical punches. Fix CHECK (including shift overlaps). Hours group by shift start date; no payroll.',S.sub)],heads(['Date','In','Out','Meal min','24 h shift','Project','Net minutes','Worked HH:MM','Decimal hours'])];
+  const inOut=k=>'ROUND(MOD(D'+k+'-C'+k+',1)*1440,0)+IF(AND(C'+k+'=D'+k+',N(F'+k+')=1),1440,0)';
+  function invalidRow(k){
+    const span=inOut(k);
+    return 'OR(NOT(ISNUMBER(B'+k+')),COUNT(C'+k+':D'+k+')<>2,MIN(C'+k+':D'+k+')<0,MAX(C'+k+':D'+k+')>=1,ABS(C'+k+'*1440-ROUND(C'+k+'*1440,0))>0.000001,ABS(D'+k+'*1440-ROUND(D'+k+'*1440,0))>0.000001,AND(E'+k+'<>"",NOT(ISNUMBER(E'+k+'))),N(E'+k+')<0,N(E'+k+')<>INT(N(E'+k+')),AND(F'+k+'<>"",NOT(ISNUMBER(F'+k+'))),AND(F'+k+'<>"",F'+k+'<>0,F'+k+'<>1),AND(N(F'+k+')=1,C'+k+'<>D'+k+'),'+span+'<=0,N(E'+k+')>='+span+')';
+  }
+  // Each row is one calendar date. An overlap can only come from a previous
+  // row crossing midnight, including an explicit same-clock 24h shift.
+  // Check both rows directly from inputs (no circular dependencies), so a
+  // conflict across the biweekly divider suppresses both week totals.
+  const overlaps=(a,b,other)=>'IFERROR(AND(NOT('+invalidRow(other)+'),B'+a+'+1=B'+b+
+    ',OR(D'+a+'<C'+a+',AND(D'+a+'=C'+a+',N(F'+a+')=1)),ROUND(C'+b+'*1440,0)<ROUND(D'+a+'*1440,0)),FALSE)';
   for(let k=first;k<=last;k++){
-    const inOut='ROUND(MOD(D'+k+'-C'+k+',1)*1440,0)+IF(AND(C'+k+'=D'+k+',N(F'+k+')=1),1440,0)';
-    const invalid='OR(NOT(ISNUMBER(B'+k+')),COUNT(C'+k+':D'+k+')<>2,MIN(C'+k+':D'+k+')<0,MAX(C'+k+':D'+k+')>=1,ABS(C'+k+'*1440-ROUND(C'+k+'*1440,0))>0.000001,ABS(D'+k+'*1440-ROUND(D'+k+'*1440,0))>0.000001,AND(E'+k+'<>"",NOT(ISNUMBER(E'+k+'))),N(E'+k+')<0,N(E'+k+')<>INT(N(E'+k+')),AND(F'+k+'<>"",NOT(ISNUMBER(F'+k+'))),AND(F'+k+'<>"",F'+k+'<>0,F'+k+'<>1),AND(N(F'+k+')=1,C'+k+'<>D'+k+'),'+inOut+'<=0,N(E'+k+')>='+inOut+')';
-    rows.push([fx('IFERROR(IF(AND(ISNUMBER($C$7),$C$7=INT($C$7),$C$7>=61,$C$7<='+maxStart+'),$C$7+'+(k-first)+',""),"")',S.date),data(null,S.inputTime),data(null,S.inputTime),data(null,S.inputInt),data(null,S.inputInt),data(null,S.input),fx('IFERROR(IF(COUNTA(C'+k+':G'+k+')=0,"",IF('+invalid+',"CHECK",'+inOut+'-N(E'+k+'))),"CHECK")',S.integer),fx('IF(ISNUMBER(H'+k+'),H'+k+'/1440,"")',S.duration),fx('IF(ISNUMBER(H'+k+'),H'+k+'/60,"")',S.hours)]);
+    const span=inOut(k), checks=[invalidRow(k)];
+    if(k>first)checks.push(overlaps(k-1,k,k-1));
+    if(k<last)checks.push(overlaps(k,k+1,k+1));
+    rows.push([fx('IFERROR(IF(AND(ISNUMBER($C$7),$C$7=INT($C$7),$C$7>=61,$C$7<='+maxStart+'),$C$7+'+(k-first)+',""),"")',S.date),data(null,S.inputTime),data(null,S.inputTime),data(null,S.inputInt),data(null,S.inputInt),data(null,S.input),fx('IFERROR(IF(COUNTA(C'+k+':G'+k+')=0,"",IF(OR('+checks.join(',')+'),"CHECK",'+span+'-N(E'+k+'))),"CHECK")',S.integer),fx('IF(ISNUMBER(H'+k+'),H'+k+'/1440,"")',S.duration),fx('IF(ISNUMBER(H'+k+'),H'+k+'/60,"")',S.hours)]);
   }
   if(days===14){rows.push(tier(last+1,first,first+6,'Week 1'));rows.push(tier(last+2,first+7,last,'Week 2'));}
   rows.push(tier(rows.length+1,first,last,'Period total'),null,signup('Signature'),label('Sign-off date',data(null,S.inputDate)));
