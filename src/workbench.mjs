@@ -1,4 +1,5 @@
 import {workedMinutes} from './core/clock-input.mjs';
+import {createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
@@ -821,6 +822,34 @@ export async function startWorkbench(bi){
     try{ratePrefs.clear();rateMessage('Saved rate cleared. Existing rates and cards were not changed.');}
     catch{rateMessage('Could not clear the saved rate in this browser.');}
   });
+  const timePrefs=createTimePreference({
+    getItem:key=>window.localStorage.getItem(key),
+    setItem:(key,value)=>window.localStorage.setItem(key,value),
+    removeItem:key=>window.localStorage.removeItem(key)
+  });
+  const timePrefMessage=message=>id('time-pref-status').textContent=message;
+  id('time-pref-save').addEventListener('click',()=>{
+    if(state.workweek||ruleSaving){timePrefMessage('Saved independent workweek anchors are specific to a card and are not reusable settings.');return;}
+    try{
+      timePrefs.save({timeMode:id('time-mode').value,zone:id('zone').value,weekAt:id('week-time').value,interval:+id('rounding').value});
+      timePrefMessage('Time settings saved in this browser. No card changed.');
+    }catch{timePrefMessage('Settings not saved. Check the time fields and allow local storage.');}
+  });
+  id('time-pref-apply').addEventListener('click',()=>{
+    if(ruleSaving||blockUnfinishedRepaint())return;
+    try{
+      const settings=timePrefs.read();
+      if(!settings){timePrefMessage('No saved time settings. Choose and save them first.');return;}
+      const next=prepareTimeSettings(state,settings);
+      if(Object.keys(next).every(key=>state[key]===next[key])){timePrefMessage('This card already uses the saved settings.');return;}
+      Object.assign(state,next);update(true);
+      timePrefMessage('Saved time settings applied. Check the workweek start time and time zone for this period.');
+    }catch(error){timePrefMessage('No settings changed. '+error.message);}
+  });
+  id('time-pref-clear').addEventListener('click',()=>{
+    try{timePrefs.clear();timePrefMessage('Saved time settings cleared. Existing cards were not changed.');}
+    catch{timePrefMessage('Could not clear the saved settings in this browser.');}
+  });
   id('privacy-switch').onclick=()=>id('hide-rate').click();
   for(const [name,direction] of [['prev-period',-1],['next-period',1]]){
     id(name).onclick=()=>{
@@ -1083,6 +1112,10 @@ export async function startSaved(){
   const store=localTimeStore(), message=id('library-message'),list=id('record-list'),confirm=id('confirm-dialog');
   try{await store.refresh();}catch{/* Render the unavailable archive without allowing destructive actions. */}
   const notify=msg=>message.textContent=msg;
+  id('clear-time-pref').addEventListener('click',()=>{
+    try{createTimePreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved time settings cleared. Existing cards are unchanged.');}
+    catch{notify('Could not clear saved time settings in this browser.');}
+  });
   id('clear-rate-pref').addEventListener('click',()=>{
     try{createRatePreference({removeItem:key=>window.localStorage.removeItem(key)}).clear();notify('Saved hourly rate cleared. Existing cards are unchanged.');}
     catch{notify('Could not clear the saved hourly rate in this browser.');}

@@ -1044,6 +1044,26 @@ try{
   await archive.click('#clear-rate-pref');assert.match(await archive.text('#library-message'),/Saved hourly rate cleared/);
   await next.click('#bulk-rate-load');assert.match(await next.text('#bulk-rate-status'),/No saved rate/);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:bulkRateCtx});}
+ // Reusable time settings are not automatically applied to new cards.
+ const {browserContextId:timePrefCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ try{
+  const first=await tab(timePrefCtx);await first.go('/','#shift-0 input');
+  await first.fill('#time-mode','elapsed');await first.fill('#zone','America/Chicago');await first.fill('#week-time','07:00');await first.fill('#rounding','15');
+  await first.click('#time-pref-save');assert.match(await first.text('#time-pref-status'),/Time settings saved/);
+  const second=await tab(timePrefCtx);await second.go('/biweekly-time-card-calculator/','#shift-0 input');
+  const readSettings='["time-mode","zone","week-time","rounding"].map(k=>document.getElementById(k).value)';
+  assert.deepEqual(await second.js(readSettings),['wall','America/New_York','00:00','1']);
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/Saved time settings applied/);
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','15']);
+  await second.fill('#shift-0 [data-key=in]','09:00');
+  await second.fill('#rounding','5');
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No settings changed/);
+  assert.deepEqual(await second.js(readSettings),['elapsed','America/Chicago','07:00','5']);
+  assert.equal(await second.js('document.querySelector("#shift-0 [data-key=in]").value'),'09:00');
+  const archive=await tab(timePrefCtx);await archive.go('/my-timesheets/','#clear-time-pref');
+  await archive.click('#clear-time-pref');assert.match(await archive.text('#library-message'),/Saved time settings cleared/);
+  await second.click('#time-pref-apply');assert.match(await second.text('#time-pref-status'),/No saved time settings/);
+ }finally{await cdp('Target.disposeBrowserContext',{browserContextId:timePrefCtx});}
  // Applying Monday never erases pre-entered details or adds a second shift to a date.
  const {browserContextId:mondayCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const monday=await tab(mondayCtx);await monday.go('/','#shift-0 input');
