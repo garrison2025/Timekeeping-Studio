@@ -1607,6 +1607,15 @@ try{
  assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),2);
  assert.match(await pto.text('#ledger'),/Carryover.*17.00.*Pay date.*10.00.*4.00.*14.00/s);
+ await pto.click('#pto-csv');
+ const leaveCsv=await readFile(await capturedDownload(/^pto-activity\.csv$/),'utf8');
+ assert.equal(leaveCsv.charCodeAt(0),0xfeff);
+ assert.deepEqual(leaveCsv.trim().split('\r\n').slice(1),[
+   '"2027-01-01","","Carryover","25","17","0","0","0","8"',
+   '"2027-01-31","","Pay date + Leave","8","0","10","0","4","14"'
+ ]);
+ await pto.fill('[name=annual]','100');
+ assert.equal(await pto.js('document.querySelector("#pto-download").hidden'),true);
  const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
  for(const [key,value] of Object.entries(ptoFields))await pto.fill('#ptoform [name="'+key+'"]',value);
  const ptoSubmit=()=>pto.click('#ptoform button[type=submit]');
@@ -1764,6 +1773,9 @@ try{
  await ptoSubmit();
  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*calendar confirmed through 2027-03-19/);
  assert.deepEqual(await firstRow(),['2027-03-04','Pay date · originally scheduled 2027-03-05']);
+ await unlink(await capturedDownload(/^pto-activity[.]csv$/));
+ await pto.click("#pto-csv");
+ assert.match(await readFile(await capturedDownload(/^pto-activity[.]csv$/),"utf8"),/"2027-03-04","2027-03-05","Pay date"/);
  assert.equal(await pto.text('#ledger thead th:first-child'),'Actual date');
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
  await pto.fill('[name=used]','12');
