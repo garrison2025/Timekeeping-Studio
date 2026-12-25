@@ -54,3 +54,7 @@ python scripts/browser-cross-engine.py --engine webkit
 ```
 
 Checks use isolated fabricated cards at a loopback origin in desktop and 390px narrow contexts (mobile emulation with touch for WebKit), and include real downloads, numeric examples, safe local storage, reopening and idempotent restore where Web Locks are available. A missing lock must produce a visible refusal and editable rescue download instead of an unsafe write. No off-origin request or page exception is allowed. WebKit on Linux is not a certification of native Safari or a physical iPhone/iPad. OS printing and physical-device testing remain separate.
+
+### Search launch
+
+Leave `TIMEKEEPING_PUBLIC_ORIGIN` unset on previews. Set it only in the production environment after verifying the custom domain and making the old origin's JSON backup flow available. Use the lowercase HTTPS origin without a trailing slash. This generates canonical links and a sitemap for 11 pages. My Timesheets remains crawlable and excluded from indexing. A build served on multiple hostnames has identical HTML on all of them. Keep the preview build separate during migration, then consolidate alternate hosts after confirming that existing users can recover their cards. Check the actual deployed host and Search Console separately.

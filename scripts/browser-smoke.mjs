@@ -1449,6 +1449,13 @@ try{
  await cdp('Browser.setDownloadBehavior',{browserContextId:otContext,behavior:'allow',downloadPath:temp,eventsEnabled:true});
  const ot=await tab(otContext);await ot.cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await ot.go('/overtime-calculator/','.overtime-row');
+ await ot.fill('#rate-check','20.01');
+ assert.equal(await ot.text('#rate-preview'),'1.5× · $30.015/hr   ·   2× · $40.02/hr');
+ assert.equal(await ot.js('document.querySelector("#ot-csv").disabled'),true);
+ await ot.fill('#rate-check','20.011');
+ assert.match(await ot.text('#rate-preview'),/two decimal places/);
+ await ot.fill('#rate-check','');
+ assert.equal(await ot.text('#rate-preview'),'');
  await ot.js('(()=>{const native=window.confirm;const state={calls:[],allow:false,restore:()=>{window.confirm=native;}};window.otRemoveReview=state;window.confirm=(message)=>{state.calls.push(message);return state.allow;};return true;})()');
  await ot.click('#ot-rows button[data-remove="2"]');
  assert.equal(await ot.js('window.otRemoveReview.calls.length'),0);
@@ -1676,6 +1683,12 @@ try{
    '"2027-01-01","","Carryover","25","17","0","0","0","8"',
    '"2027-01-31","","Pay date + Leave","8","0","10","0","4","14"'
  ]);
+ await pto.js('document.querySelector("[name=leaveLog]").focus()');
+ await pto.cmd('Input.insertText',{text:' '.repeat(3200)+'2027-01-02 5'});
+ await pto.click('#ptoform button[type=submit]');
+ assert.match(await pto.text('#pto-result'),/100 short dated PTO use lines/);
+ assert.equal(await pto.js('document.querySelector("#pto-download").hidden'),true);
+ await pto.fill('[name=leaveLog]','');
  await pto.fill('[name=annual]','100');
  assert.equal(await pto.js('document.querySelector("#pto-download").hidden'),true);
  const ptoFields={hireDate:'2026-01-01',balanceDate:'2026-12-01',projectDate:'2026-12-31',annual:'96',balance:'78',used:'8',max:'80',carry:'',frequency:'monthly'};
