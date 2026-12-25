@@ -1,5 +1,5 @@
-import {startWorkbench,startSaved} from './workbench.mjs?v=clock-units1';
-import {addDays,hhmm,money,decimalHours,suggestRounding} from './core/time.mjs';
+import {startWorkbench,startSaved} from './workbench.mjs?v=rate-check1';
+import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
@@ -24,6 +24,21 @@ function resultMetrics(out,parts){
   out.replaceChildren(fragment);
 }
 function startOvertime(){
+  const base=id('rate-check'),preview=id('rate-preview');
+  function showRates(){
+    base.removeAttribute('aria-invalid');
+    try{
+      const cents=rateCents(base.value.trim());
+      // A cent multiplied by 1.5 can yield an exact half cent.
+      const half=cents%2?'5':'';
+      preview.textContent=cents===null?'': '1.5× · '+money(Math.floor(cents*3/2))+half+'/hr   ·   2× · '+money(cents*2)+'/hr';
+    }catch(error){
+      base.setAttribute('aria-invalid','true');
+      preview.textContent=error.message;
+    }
+  }
+  base.addEventListener('input',showRates);
+  showRates();
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
   const hide=id('ot-hide-pay'), excel=id('ot-xlsx');

@@ -647,3 +647,11 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #tool-shortcuts a{font-size:.84rem;line-height:1.3}
 }
 @media print{#tool-shortcuts{display:none!important}}
+
+@media screen {
+  .rate-check .rate-pair { display:flex; gap:1rem; align-items:center; flex-wrap:wrap }
+  .rate-pair label { flex:0 1 15rem; min-width:0 }
+  .rate-pair output { flex:1 1 16rem; font-weight:700; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+  .rate-check .hint { margin-bottom:0 }
+}
+@media print { .rate-check { display:none!important } }
