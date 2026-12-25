@@ -25,3 +25,8 @@ test('only explicit decimal hours resolving to whole minutes are accepted',()=>{
     assert.throws(()=>workedMinutes(raw),RangeError);
   }
 });
+
+test('padded pasted durations keep every digit before validation',()=>{
+  assert.equal(workedMinutes('       4:15'),255);
+  assert.throws(()=>workedMinutes('     4800'),RangeError);
+});

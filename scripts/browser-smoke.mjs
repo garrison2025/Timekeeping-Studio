@@ -585,6 +585,17 @@ try{
  assert.match(await main.text('#clock-result'),/Clock out at 00:15 the next day.*Paid work remaining: 0:30/);
  await clockFill('completed','480');await clockSubmit();
  assert.match(await main.text('#clock-result'),/already met.*No additional time/);
+ // Use browser text insertion, since assigning .value bypasses maxlength.
+ const pastePaid=async text=>{
+  await main.js('document.querySelector("#clockform [name=completed]").select()');
+  await main.cmd('Input.insertText',{text});
+  await clockSubmit();
+ };
+ await pastePaid('       4:15');
+ assert.match(await main.text('#clock-result'),/03:30 the next day.*3:45/);
+ await pastePaid('     4800');
+ assert.match(await main.text('#clock-result'),/H:MM/);
+ assert.equal(await main.js('document.activeElement.name'),'completed');
  await clockFill('completed','4:15');await clockSubmit();
  assert.match(await main.text('#clock-result'),/03:30 the next day.*3:45/);
  await clockFill('completed','4.25h');await clockSubmit();

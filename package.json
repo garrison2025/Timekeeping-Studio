@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=2",
     "serve": "node scripts/serve.mjs",
     "check": "npm test && npm run build",
     "test:browser": "node scripts/browser-smoke.mjs"
