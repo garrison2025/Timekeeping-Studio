@@ -315,6 +315,40 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     }
     if (!prior || item.end>prior.end) prior=item;
   }
+  // Date-only leave has no clock punches. Validate it independently of worked overlaps.
+  const leaveDays=new Map(),leaveReviews=[];
+  for(const line of lines.filter(x=>x.leave)){
+    const date=rows[line.index].date;
+    if(!leaveDays.has(date))leaveDays.set(date,[]);
+    leaveDays.get(date).push(line);
+  }
+  for(const [date,entries] of leaveDays){
+    const paid=entries.reduce((n,x)=>n+x.leaveMinutes,0);
+    if(paid>DAY){
+      for(const x of entries)errors.push({index:x.index,focusKey:'leaveMinutes',
+        message:date+' has '+hhmm(paid)+' of paid leave. Reduce or remove entries to stay within 24 hours per date.'});
+      continue;
+    }
+    const seen=new Map();
+    for(const x of entries){
+      const prior=seen.get(x.leaveMinutes);
+      if(prior)leaveReviews.push(date+': shifts '+(prior.index+1)+' and '+(x.index+1)+' each include '+hhmm(x.leaveMinutes)+' of paid leave. Check for duplicate entries.');
+      else seen.set(x.leaveMinutes,x);
+    }
+    const day=dayNumber(date);
+    const boundary=d=>mode==='elapsed'?previewCalendarBoundary(d,zone):d*DAY;
+    const from=boundary(day),to=boundary(day+1);
+    let worked=0,uncertain=false;
+    for(const x of list){
+      const span=overlap(from,to,x.start,x.end);
+      if(!span)continue;
+      if(x.meal&&x.mealStart==null&&span<x.end-x.start)uncertain=true;
+      worked+=span-(x.mealStart==null?Math.min(span,x.meal):overlap(from,to,x.mealStart,x.mealEnd));
+    }
+    if(worked+paid>DAY)leaveReviews.push(date+': work and paid leave together reach at least '+hhmm(worked+paid)+'. Check the dates and amounts.');
+    else if(uncertain&&list.reduce((n,x)=>n+overlap(from,to,x.start,x.end),0)+paid>DAY)
+      leaveReviews.push(date+': a meal on an overnight shift has no start time. Check how the break affects work and leave on this date.');
+  }
   const weekGroups=new Map();
   function group(index){
     if(!weekGroups.has(index)){
@@ -351,7 +385,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
   const weeks=[...weekGroups.values()].sort((a,b)=>a.index-b.index).map(({straightNumerator,leaveNumerator,...week})=>({...week,...calcWage({...week,straightNumerator,leaveNumerator},federalOvertime)}));
   if(errors.length) return {valid:false,errors,lines,weeks:[],totalMinutes:null,leaveMinutes:null,grossCents:null};
   const partialWorkweeks=federalOvertime?partialWorkweekCoverage(weeks,firstDate,periodDays,mode,zone):[];
-  return {valid:true,errors,lines,weeks,partialWorkweeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
+  return {valid:true,errors,lines,weeks,...(leaveReviews.length?{leaveReviews}:{}),partialWorkweeks,totalMinutes:weeks.reduce((n,w)=>n+w.worked,0),leaveMinutes:weeks.reduce((n,w)=>n+w.leave,0),grossCents:weeks.some(w=>w.gross==null)?null:weeks.reduce((n,w)=>n+w.gross,0)};
 }
 export function clockOut({start,targetHours,targetMinutes,mealMinutes=0,completedMinutes=0}) {
   const target=integer(targetHours,'Target hours',24)*60+integer(targetMinutes,'Target minutes',59);

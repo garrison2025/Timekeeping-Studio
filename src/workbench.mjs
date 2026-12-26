@@ -386,11 +386,44 @@ function foldWeek(area,card,openDays){
       };
     });
     const current=week.findIndex(r=>r.date===today());
-    select(openDays[slot]??(current<0?0:current));
+    const startAtTop=matchMedia('(max-width: 650px)').matches&&week.every(untouchedWorkShift);
+    select(openDays[slot]??(startAtTop||current<0?0:current));
   }
 }
 
+function compactCardControls(){
+  const mobile=matchMedia('(max-width: 650px)');
+  const mast=document.querySelector('.mast nav'),intake=document.querySelector('.intake');
+  const shortcuts=id('tool-shortcuts');
+  function toggle(label,panels){
+    const button=document.createElement('button');
+    button.type='button';button.className='compact-toggle secondary';
+    button.textContent=label;
+    button.setAttribute('aria-controls',panels.map((panel,i)=>panel.id||=label.toLowerCase().replaceAll(' ','-')+'-'+i).join(' '));
+    panels[0].before(button);
+    function show(open){
+      button.hidden=!mobile.matches;
+      button.setAttribute('aria-expanded',String(open));
+      for(const panel of panels)panel.classList.toggle('compact-closed',mobile.matches&&!open);
+    }
+    button.onclick=()=>show(button.getAttribute('aria-expanded')!=='true');
+    for(const panel of panels)panel.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&mobile.matches){show(false);button.focus();}
+    });
+    mobile.addEventListener('change',()=>show(panels.some(panel=>panel.contains(document.activeElement))));
+    show(false);
+  }
+  toggle('Menu',[mast]);
+  if(shortcuts)toggle('Quick tools',[shortcuts]);
+  toggle('Shift tools & presets',[intake,id('shift-presets')]);
+  document.body.classList.add('compact-ready');
+}
+
 export async function startWorkbench(bi){
+  if(bi){
+    id('apply-monday').insertAdjacentHTML('beforebegin','<label class="fill-week">Monday source <select id="fill-week"><option value="both">Both weeks</option><option value="0">Week 1</option><option value="1">Week 2</option></select></label>');
+  }
+  compactCardControls();
   const openDays=[];
   const store=localTimeStore();
   try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
@@ -781,11 +814,18 @@ export async function startWorkbench(bi){
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
       simulation+renderWorkweekPayBreakdown(state,result);
+      if(result.leaveReviews?.length){
+        resultBox.insertAdjacentHTML('afterbegin','<div class="alert leave-review"><strong>Check paid leave before sharing</strong><ul>'+
+          result.leaveReviews.map(note=>'<li>'+esc(note)+'</li>').join('')+
+          '</ul><label><input type="checkbox" id="leave-reviewed"> I checked these entries. Enable exports.</label></div>');
+        id('leave-reviewed').onchange=syncExportAvailability;
+      }
     }
     syncExportAvailability();
   }
   function syncExportAvailability(){
-    const ok=!ruleSaving&&result?.valid&&result.lines.length>0;
+    const ok=!ruleSaving&&result?.valid&&result.lines.length>0&&
+      (!result.leaveReviews?.length||id('leave-reviewed')?.checked);
     menu.classList.toggle('ready',!!ok);
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
@@ -1056,39 +1096,43 @@ export async function startWorkbench(bi){
   });
   id('apply-monday').addEventListener('click',()=>{
     if(blockUnfinishedRepaint())return;
-    const first=state.rows.slice(0,7).find(r=>new Date(dayNumber(r.date)*86400000).getUTCDay()===1&&r.in&&r.out&&r.kind==='work');
-    if(!first){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
-    const fields=['in','out','meal','mealStart','paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
-    // Blank work rows use empty strings, not zero. A typed zero still counts as a detail.
-    const untouched=r=>r.kind==='work'&&r.overnight!==true&&fields.every(k=>r[k]==null||r[k]==='');
-    const targets=[];
-    for(let weekday=1;weekday<=4;weekday++){
-      const date=addDays(first.date,weekday), dayRows=state.rows.filter(r=>r.date===date);
-      // One copy at most, and none on a date with any pre-entered shift or detail.
-      if(dayRows.length && dayRows.every(untouched))targets.push(dayRows[0]);
-    }
-    if(!targets.length){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
-    const proposed=targets.map(row=>({...first,date:row.date}));
+    const scope=bi?id('fill-week').value:'0';
+    const replacements=new Map();
+    let found=false;
+    const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate,
+      periodDays:count[state.mode],...(state.workweek?{policyAnchor:state.workweek.anchor}:{})};
     try{
-      if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
-        throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
-      const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate,
-        ...(state.workweek?{policyAnchor:state.workweek.anchor,periodDays:count[state.mode]}:{})};
-      const report=timecard([first,...proposed],config);
-      if(!report.valid){
-        const issue=report.errors[0],bad=[first,...proposed][issue?.index];
-        throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
+      for(const part of scope==='both'?[0,1]:[Number(scope)]){
+        const start=addDays(state.start,part*7);
+        const monday=addDays(start,(8-new Date(start+'T00:00:00Z').getUTCDay())%7);
+        const first=state.rows.find(r=>r.date===monday&&r.in&&r.out&&r.kind==='work');
+        if(!first)continue;
+        found=true;
+        const targets=[];
+        for(let offset=1;offset<=4;offset++){
+          const date=addDays(monday,offset), dayRows=state.rows.filter(r=>r.date===date);
+          if(dayRows.length&&dayRows.every(untouchedWorkShift))targets.push(dayRows[0]);
+        }
+        if(!targets.length)continue;
+        if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
+          throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
+        const proposed=targets.map(row=>({...first,date:row.date}));
+        const report=timecard([first,...proposed],config);
+        if(!report.valid){
+          const issue=report.errors[0],bad=[first,...proposed][issue?.index];
+          throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
+        }
+        targets.forEach((row,index)=>replacements.set(state.rows.indexOf(row),proposed[index]));
       }
-      // Existing shifts can cross onto another date. A blank target date
-      // is not necessarily free once its proposed punches are placed.
-      const replacements=new Map(targets.map((row,index)=>[state.rows.indexOf(row),proposed[index]]));
+      if(!found){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
+      if(!replacements.size){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
       const candidate=state.rows.map((row,index)=>replacements.get(index)??row);
       const combined=timecard(candidate,{...config,periodDays:count[state.mode]});
       const conflict=combined.errors.find(issue=>replacements.has(issue.index));
       if(conflict)throw new Error(candidate[conflict.index].date+': '+conflict.message);
     }catch(error){exportMsg('Monday shift was not copied. No rows were changed. '+error.message);return;}
-    targets.forEach((row,index)=>Object.assign(row,proposed[index]));
-    update(true);exportMsg('Monday filled '+targets.length+' untouched weekday '+(targets.length===1?'row':'rows')+'. Dates with existing details were not changed.');
+    for(const [index,row] of replacements)Object.assign(state.rows[index],row);
+    update(true);exportMsg('Monday filled '+replacements.size+' untouched weekday '+(replacements.size===1?'row':'rows')+'. Dates with existing details were not changed.');
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){
@@ -1144,7 +1188,11 @@ export async function startWorkbench(bi){
   id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){exportMsg('Excel export did not start: '+e.message);}});
   id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
   id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
-  window.addEventListener('beforeprint',()=>{id('print-report').innerHTML=createPrint(state,result);});
+  window.addEventListener('beforeprint',()=>{
+    id('print-report').innerHTML=result?.leaveReviews?.length&&!id('leave-reviewed')?.checked
+      ?'<h1>Check paid leave before printing</h1><p>Review the highlighted entries in your time card first.</p>'
+      :createPrint(state,result);
+  });
   window.addEventListener('afterprint',()=>id('print-report').replaceChildren());
   async function putSummaryOnClipboard(summary){
     exportMsg('');
