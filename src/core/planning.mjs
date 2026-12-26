@@ -6,32 +6,44 @@ function duration(text){
   if(!Number.isInteger(minutes)||minutes>10080)throw Error('Use H:MM or whole minutes, up to 168:00.');
   return minutes;
 }
-export function weeklyPlan({worked,target,start,meal,rate,goal,premium}){
+export function weeklyPlan({worked,target,start,meal,rate,goal,premium,available}){
   const done=duration(worked),wanted=duration(target),reference=clock(start);
   if(!/^\d{1,4}$/.test(meal)||+meal>1440)throw Error('Enter 0–1440 minutes of upcoming breaks.');
+  const left=available?duration(available):10080-done;
+  if(left+done>10080)throw Error('Worked time plus time left in the week cannot exceed 168 hours.');
   const when=remaining=>{
     if(remaining<=0)return 'already reached';
+    if(remaining+Number(meal)>left)return hhmm(remaining)+" needed · not enough time left in this workweek including breaks";
     const end=reference+remaining+Number(meal);
     return hhmm(remaining)+' left'+(remaining+Number(meal)>1440?' across shifts':' · '+clockLabel(end)+(end>=1440?' next day':''));
   };
   const out=['Weekly target · '+when(wanted-done),'40-hour mark · '+(done>2400?hhmm(done-2400)+' over':when(2400-done))];
   if(goal||rate){
-    const cents=rateCents(rate),amount=rateCents(goal);
+    const cents=rateCents(rate);
+    let amount;
+    try{amount=rateCents(goal);}catch{throw Error('Enter a weekly gross target up to $99,999.99 with at most two decimal places.');}
     if(!cents||!amount)throw Error('Enter both a positive hourly rate and a weekly gross target, or clear both.');
     // Solve in 120ths of a cent, rounding up only the final required minute.
-    const units=amount*120,base=2*cents;
+    // Match the time card’s half-up rounding to the nearest cent.
+    const units=amount*120-60,base=2*cents;
     const needed=premium&&units>2400*base?2400+Math.ceil((units-2400*base)/(3*cents)):Math.ceil(units/base);
     out.push('Gross target · '+(needed>10080?'unreachable in 168 hours':hhmm(needed)+' total · '+when(needed-done)));
   }
   return out;
 }
-export function convertBatch(text){
+export function convertBatch(text,decimal=false){
   const lines=text.trim().split(/\r?\n/);
   if(lines.length>500)throw Error('Use up to 500 durations.');
   let total=0;
   const rows=lines.map((line,i)=>{
     let mins;
-    try{mins=duration(line);}catch(e){throw Error('Line '+(i+1)+'. '+e.message);}
+    try{
+      if(decimal){
+        const value=line.trim();
+        if(!/^\d{1,3}(?:\.\d{1,4})?$/.test(value)||Number(value)>168)throw Error('Enter 0–168 decimal hours with up to four decimal places.');
+        mins=Math.round(Math.round(Number(value)*10000)*60/10000);
+      }else mins=duration(line);
+    }catch(e){throw Error('Line '+(i+1)+'. '+e.message);}
     total+=mins;
     return [i+1,hhmm(mins),decimalHours(mins)];
   });
@@ -41,7 +53,7 @@ export function convertBatch(text){
 // Intentionally limited to single-line, typed shift columns. Never evaluate formulas.
 export function readShifts(text){
   if(typeof text!=='string'||text.length>65536)throw Error('Use a CSV up to 64 KB.');
-  const lines=text.trim().split(/\r\n|\n|\r/);
+  const lines=text.trimEnd().split(/\r\n|\n|\r/);
   const cells=line=>line.split(',').map(s=>s.trim().replace(/^"([^"]*)"$/,'$1').trim());
   const header=cells(lines.shift()).map(s=>s.toLowerCase());
   const required=['date','in','out'],allowed=[...required,'meal','mealstart','rate'];

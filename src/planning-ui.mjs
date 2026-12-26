@@ -18,17 +18,19 @@ const download=(rows,name)=>saveDownload(csvFromRows(rows),name,'text/csv;charse
 function mountGoals(read){
   const form=$('goal-form'),output=$('plan-status');
   if(!form)return ()=>{};
+  let copied=false;
   const calculate=()=>{
     try{output.textContent=weeklyPlan(Object.fromEntries(new FormData(form))).join('\n');}
     catch(e){output.textContent=e.message;}
   };
-  form.oninput=()=>{output.textContent='';};
+  form.oninput=e=>{if(e.target.name==='worked')copied=false;output.textContent='';};
   form.onsubmit=e=>{e.preventDefault();calculate();};
   $('use-week').onclick=()=>{
     const {card,result}=read();
     if(card.mode!=='weekly'||!result?.valid||!result.totalMinutes||result.weeks.filter(w=>w.worked).length!==1){
       output.textContent='Use a valid weekly card with worked time in one workweek, or enter the hours yourself.';return;
     }
+    copied=true;
     form.elements.worked.value=hhmm(result.totalMinutes);
     calculate();
     output.textContent+='\nCopied the current card hours once. Add any missing shifts and copy again after edits.';
@@ -36,10 +38,14 @@ function mountGoals(read){
   let converted;
   const button=$('batch-download'),message=$('batch-message'),preview=$('batch-preview');
   $('batch-input').oninput=()=>{button.disabled=true;converted=null;preview.replaceChildren();message.textContent='';};
+  $('batch-format').onchange=()=>{
+    $('batch-input').placeholder=$('batch-format').value==='decimal'?'8.25':'8:15';
+    $('batch-input').oninput();
+  };
   $('batch-run').onclick=()=>{
     $('batch-input').oninput();
     try{
-      converted=convertBatch($('batch-input').value);
+      converted=convertBatch($('batch-input').value,$('batch-format').value==='decimal');
       table(preview,converted);
       message.textContent='Total · '+converted.at(-1)[1]+' / '+converted.at(-1)[2]+' hours';
       button.disabled=false;
@@ -48,9 +54,15 @@ function mountGoals(read){
   button.onclick=()=>{try{download(converted,'decimal-hours.csv');}catch{message.textContent='Download failed. Try again.';}};
   return hide=>{
     const section=$('goal-pay');
+    if(copied){
+      copied=false;
+      form.elements.worked.value='';
+      output.textContent='Card changed. Refresh with Use weekly card hours or enter worked time.';
+    }
     if(hide!==section.disabled){
       section.disabled=section.hidden=hide;
-      form.elements.goal.value=form.elements.rate.value=output.textContent='';
+      form.elements.goal.value=form.elements.rate.value='';
+      if(!output.textContent.startsWith('Card changed.'))output.textContent='';
     }
   };
 }
@@ -71,7 +83,7 @@ export function mountPlanning(read,blank,canUse,apply){
     const result=calculateStoredTimecard({...card,rows});
     if(!result.valid){
       const issue=result.errors[0];
-      throw Error('CSV line '+(issue.index+2)+'. '+issue.message);
+      throw Error('CSV line '+(issue.index+2)+'. '+issue.message.replace(/^Overlaps shift (\d+)/,(_,n)=>'Overlaps CSV line '+(+n+1)));
     }
     return result;
   }
@@ -106,7 +118,7 @@ export function mountPlanning(read,blank,canUse,apply){
       check(card,next);
       const n=pending.length;
       clear();apply(next);
-      message.textContent='Imported '+n+' shifts. Check the totals and save status above.';
+      message.textContent='Imported '+n+(n===1?' shift':' shifts')+'. Check the totals and save status above.';
     }catch(e){clear(e.message);}
   };
   return hide=>{

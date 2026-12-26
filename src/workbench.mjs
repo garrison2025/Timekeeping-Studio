@@ -5,7 +5,7 @@ import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/r
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
-import {DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -479,6 +479,28 @@ export async function startWorkbench(bi){
     id('save-separate').disabled=busy;
     id('rescue-download').disabled=busy||unfinishedInputs().length>0;
   }
+  let stepIndex=0;
+  function setStep(index){
+    stepIndex=index;
+    id('mobile-step').hidden=state.rows.length<2;
+    id('step-back').disabled=index===0;
+    id('step-next').disabled=index>=state.rows.length-1;
+    id('step-label').textContent='Shift '+(index+1)+' of '+state.rows.length;
+  }
+  formArea.addEventListener('click',e=>{
+    const day=e.target.closest('.fold-day');
+    if(day)setStep(Number(day.closest('.quick').id.slice(6)));
+  });
+  formArea.addEventListener('focusin',e=>{
+    const row=e.target.closest('.quick');
+    if(row)setStep(Number(row.id.slice(6)));
+  });
+  for(const [key,delta] of [['step-back',-1],['step-next',1]]){
+    id(key).onclick=()=>{
+      const field=id('shift-'+(stepIndex+delta))?.querySelector('input');
+      if(field){focusShiftInput(field);field.scrollIntoView({block:'center'});}
+    };
+  }
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
     id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
@@ -491,6 +513,7 @@ export async function startWorkbench(bi){
     formArea.innerHTML=state.rows.map(shortRow).join('');
     id('extra-rows').innerHTML=state.rows.map((r,i)=>optionRow(r,i,state)).join('');
     foldWeek(formArea,state,openDays);
+    setStep(Number(formArea.querySelector('.quick.chosen')?.id.slice(6)??0));
     const privacy=id('privacy-switch');
     privacy.setAttribute('aria-pressed',String(state.hideRate));
     privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
@@ -666,13 +689,41 @@ export async function startWorkbench(bi){
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
+    for(const day of longSplitDays(state,result)){
+      shiftReviews.push('<li>'+esc(day.date+' · '+hhmm(day.minutes)+' combined before unpaid meals, shifts '+day.shifts.join(', ')+'.')+'</li>');
+    }
+    const issues=id('issues');
+    const affected=[...new Set(result.errors.map(issue=>issue.index))].filter(i=>state.rows[i]);
+    issues.replaceChildren();issues.hidden=affected.length<2;
+    if(!issues.hidden){
+      const label=document.createElement('strong');
+      label.textContent=affected.length+' shifts to review';
+      issues.append(label);
+      for(const i of affected){
+        const button=document.createElement('button');
+        button.type='button';button.className='secondary';
+        button.textContent='Shift '+(i+1)+' · '+state.rows[i].date;
+        button.onclick=()=>{
+          const issue=result.errors.find(x=>x.index===i);
+          const key=issue.field||issue.focusKey||(isUnplacedCrossWeekMealError(issue)?'mealStart':
+            state.rows[i].kind==='leave'?'leaveMinutes':state.rows[i].in&&!state.rows[i].out?'out':'in');
+          const input=editor.querySelector('[data-row="'+i+'"][data-key="'+key+'"]')||id('shift-'+i).querySelector('input');
+          const panel=input.closest('details');if(panel)panel.open=true;
+          focusShiftInput(input);
+          input.scrollIntoView({block:'center'});
+        };
+        issues.append(button);
+      }
+    }
     const resultBox=id('totals');
     if(!result.valid){
       const issue=result.errors[0],row=state.rows[issue?.index];
       const title=anchorMessage?'Correct the fixed workweek start time':'Correct the marked inputs';
       const message=anchorMessage||(unfinished.length?finishInputMessage():result.message||issue?.message||'');
+      const confirmed=confirmedWorkOnly(result);
       resultBox.innerHTML='<div class="alert"><strong>'+title+'</strong>'+
-        (message?'<p>'+esc(message)+'</p>':'')+'Exports and totals are paused until every shift is valid.</div>';
+        (message?'<p>'+esc(message)+'</p>':'')+(confirmed===null?'Exports and totals are paused until every shift is valid.':
+        '<p>Confirmed worked time · '+esc(totalsFor(confirmed))+'</p>Workweek split, pay and exports are paused until each crossing meal has a start time.')+'</div>';
       let target=anchorMessage?anchorField:unfinished[0];
       if(!target&&row){
         const key=issue.field||issue.focusKey||(isUnplacedCrossWeekMealError(issue)?'mealStart':
@@ -725,7 +776,7 @@ export async function startWorkbench(bi){
       }).join('')+
       result.weeks.filter(x=>!required.includes(x.index)&&state.mode!=='daily').map(w=>tile((state.workweek?'Fixed workweek · ':w.index<0?'Prior week · ':w.index>= (bi?2:1)?'Following week · ':'Workweek · ')+w.startDate+' '+w.startClock,descr(w))).join('')+
       (result.leaveMinutes?tile('Paid non-worked time',totalsFor(result.leaveMinutes)+' · not overtime hours'):'')+
-      (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours</strong><p>'+
+      (shiftReviews.length?'<div id="long-shift-review"><strong>Review shifts over 16 hours or combined daily spans</strong><p>'+
         (state.timeMode==='elapsed'?'Elapsed':'Wall-clock')+' spans are measured from In to Out before unpaid meals. These shifts still count in your totals.</p><ul>'+shiftReviews.join('')+'</ul></div>':'')+
       (coverage?'<div id="workweek-coverage"><strong>Partial workweek estimate</strong>'+esc(coverage)+'</div>':'')+
       (!state.hideRate&&result.lines.length?tile(coverage?'Estimated gross (partial)':'Estimated gross',result.grossCents===null?'Add an hourly rate to every entered row.':money(result.grossCents)+' before deductions'):'')+
@@ -1221,9 +1272,38 @@ export async function startSaved(){
     if(!confirmed||!callback)return;
     try{await callback();render();id('archive-title')?.focus();}catch(e){notify(e.message);}
   });
+  const trends=id('trends'),bars=id('trend-body');
+  function compare(){
+    bars.replaceChildren();
+    if(!trends.open)return;
+    for(const mode of ['daily','weekly','biweekly']){
+      const series=[];
+      for(const card of store.read().filter(c=>c.mode===mode).sort((a,b)=>b.start.localeCompare(a.start)||b.updated.localeCompare(a.updated))){
+        try{
+          const result=calculateStoredTimecard(card);
+          if(result.valid&&result.totalMinutes)series.push({card,minutes:result.totalMinutes});
+        }catch{continue;}
+        if(series.length===8)break;
+      }
+      if(!series.length)continue;
+      const heading=document.createElement('h3');
+      heading.textContent=typeNames[mode];bars.append(heading);
+      const peak=Math.max(...series.map(s=>s.minutes));
+      for(const {card,minutes} of series.reverse()){
+        const link=document.createElement('a'),bar=document.createElement('meter');
+        link.href=url(card);link.textContent=card.start+' · '+hhmm(minutes);
+        bar.max=peak;bar.value=minutes;bar.setAttribute('aria-hidden','true');
+        link.append(bar);bars.append(link);
+      }
+    }
+    if(!bars.childElementCount)bars.textContent='Save a complete card with worked hours to compare periods.';
+  }
+  trends.ontoggle=()=>{try{compare();}catch{bars.textContent='Saved hours unavailable.';}};
   function render(){
     try{
+      bars.replaceChildren();
       const data=store.read().slice().sort((a,b)=>b.start.localeCompare(a.start)||b.updated.localeCompare(a.updated));
+      compare();
       clearButton.disabled=!data.length;
       const migrated=store.isMigrated();
       migrateButton.hidden=migrated;
