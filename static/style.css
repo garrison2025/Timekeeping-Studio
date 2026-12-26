@@ -690,3 +690,33 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  #mobile-step small{grid-area:1/1/2/3;text-align:center}
  #mobile-step button{min-height:44px;padding:.5rem;font-size:.9rem}
 }
+
+.leave-review{grid-column:1/-1;line-height:1.5}
+.leave-review label{cursor:pointer;font-weight:600}
+.fill-week{display:flex;align-items:center;gap:.45rem;font-size:.88rem}
+.fill-week select{width:auto;min-height:44px}
+.compact-toggle[hidden]{display:none}
+@media screen and (max-width:650px){
+ .compact-ready .compact-closed{display:none!important}
+ .compact-ready .mast .wrap{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:.4rem;padding-block:.35rem}
+ .compact-ready .mast nav{flex-basis:100%}
+ .compact-ready .mast .brand{font-size:1.1rem;gap:.35rem}
+ .compact-ready .logo{width:28px;height:30px}
+ .compact-ready .compact-toggle{min-height:44px;width:auto;padding:.45rem .65rem;font-size:.88rem;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:12px}
+ .compact-toggle::after{content:' ＋'}
+ .compact-toggle[aria-expanded=true]::after{content:' −'}
+ body.compact-ready .hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;padding:.65rem 0 .35rem}
+ .compact-ready .hero h1{font-size:clamp(1.35rem,6vw,1.75rem);margin:0}
+ .compact-ready .hero p,.compact-ready .hero .eyebrow,.compact-ready .hero .privacy-dot{display:none}
+ .compact-ready #tool-shortcuts{flex-basis:100%}
+ .compact-ready .workbench .group-head,.compact-ready .workbench #save-state{margin:0;padding:0}
+ .compact-ready .period-nav{margin:.35rem 0}
+ .compact-ready .workbench .setup-primary{margin:0 0 .45rem}
+ .compact-ready .setup-primary :is(input:not([type=checkbox]),select){min-height:44px;font-size:16px}
+ .compact-ready .workbench>.compact-toggle{width:100%;background:#eaf0e6;font-weight:600}
+ .compact-ready .fold-week{margin:.65rem auto .9rem}
+ .compact-ready .fold-week .fold-day{min-height:48px;padding:.7rem .9rem}
+ .compact-ready .fold-week .quick input{font-size:16px;min-height:46px}
+ .compact-ready .fill-week{grid-column:1/-1;justify-content:center}
+}
+@media print{.compact-toggle{display:none!important}}

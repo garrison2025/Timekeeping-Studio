@@ -15,6 +15,54 @@ PRIVATE = "FICTIONAL-WAGE-NOTE-CROSS-ENGINE"
 EMPLOYEE = "=4+4 中文"
 
 
+def check_card_controls(page, base, mobile):
+    page.goto(base + "/biweekly-time-card-calculator/?template=biweekly")
+    expect(page.locator("#shift-13")).to_be_attached()
+    if mobile:
+        page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
+    # Set a stable Monday and exercise the same input/change listeners as the picker.
+    def edit(selector, value):
+        page.locator(selector).evaluate("""(el, value) => {
+            el.value=value;
+            for(const event of ['input','change']) el.dispatchEvent(new Event(event,{bubbles:true}));
+        }""", value)
+
+    def field(i, key):
+        return f'[data-row="{i}"][data-key="{key}"]'
+
+    edit("#period-start", "2026-12-07")
+    edit(field(7, "in"), "09:00")
+    edit(field(7, "out"), "17:00")
+    page.locator("#apply-monday").click()
+    expect(page.locator(field(11, "in"))).to_have_value("09:00")
+    expect(page.locator(field(1, "in"))).to_have_value("")
+    edit(field(0, "in"), "08:00")
+    edit(field(0, "out"), "16:00")
+    page.locator("#fill-week").select_option("0")
+    page.locator("#apply-monday").click()
+    expect(page.locator(field(1, "in"))).to_have_value("08:00")
+    expect(page.locator(field(8, "in"))).to_have_value("09:00")
+    edit(field(6, "date"), "2026-12-12")
+    for i in [5, 6]:
+        edit(field(i, "kind"), "leave")
+        edit(field(i, "leaveMinutes"), "960")
+    expect(page.locator("#totals")).to_contain_text("24 hours per date")
+    for target in ["#csv", "#print", "#xlsx", "#copy-summary"]:
+        expect(page.locator(target)).to_be_disabled()
+    for i in [5, 6]:
+        edit(field(i, "leaveMinutes"), "480")
+    expect(page.locator("#csv")).to_be_disabled()
+    page.evaluate("window.dispatchEvent(new Event('beforeprint'))")
+    expect(page.locator("#print-report")).to_contain_text("Check paid leave before printing")
+    page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+    page.locator("#leave-reviewed").check()
+    expect(page.locator("#csv")).to_be_enabled()
+    edit(field(0, "out"), "16:15")
+    expect(page.locator("#csv")).to_be_disabled()
+    edit(field(6, "leaveMinutes"), "300")
+    expect(page.locator("#csv")).to_be_enabled()
+
+
 def run(engine, base, mode):
     mobile = mode == "narrow"
     settings = {"viewport": {"width": 390 if mobile else 1280, "height": 844},
@@ -40,6 +88,9 @@ def run(engine, base, mode):
         def go(path, ready):
             response = page.goto(base + path, wait_until="load")
             assert response and response.ok, path
+            if mobile and ready == "#examples > summary":
+                expect(page.locator(".chosen input").first).to_be_visible()
+                page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
             expect(page.locator(ready).first).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "page overflow " + path
 
@@ -60,6 +111,8 @@ def run(engine, base, mode):
         go("/#clock-out", "#clockform")
         expect(page.locator("#clock-out > summary")).to_be_focused()
         page.locator("#clockform [name=completed]").fill("2:15")
+        if mobile:
+            page.locator('.compact-toggle[aria-controls="tool-shortcuts"]').click()
         page.locator('#tool-shortcuts a[href="#duration-converter"]').click()
         expect(page.locator("#duration-value")).to_be_visible()
         page.locator("#duration-converter > summary").click()
@@ -253,6 +306,7 @@ def run(engine, base, mode):
             assert blank.read_bytes() == (ROOT / "dist" / "downloads" / name).read_bytes()
         go("/my-timesheets/", "#backup")
         assert page.locator('meta[name=robots]').get_attribute("content") == "noindex, follow"
+        check_card_controls(page, base, mobile)
         assert not errors, errors
         assert not external, external
         # Resource cancellation during normal navigation is legitimate.
