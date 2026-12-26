@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 
-const CALL_TIMEOUT=8000, STARTUP_TIMEOUT=18000, STOP_TIMEOUT=750;
+const CALL_TIMEOUT=20000, STARTUP_TIMEOUT=18000, STOP_TIMEOUT=750;
 const args=profile=>['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'];
 const STDERR_CLASSES=[
   ['missing-shared-library',/error while loading shared libraries|cannot open shared object file/i],

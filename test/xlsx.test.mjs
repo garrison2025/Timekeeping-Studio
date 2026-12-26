@@ -125,7 +125,7 @@ test('100 shifts and 100 manual lines export without leaking hidden rates',()=>{
  assert.match(text,/Witness/);
  assert.doesNotMatch(text,/87\.65|USD|gross|<f>|hidden|externalLink/i);
  assert.throws(()=>timecard([...rows,rows[0]],{weekStart:start}),/100/);
- const lines=rows.map(r=>({...r,hours:'1',multiplier:'15',description:'=1+2'}));
+ const lines=rows.map((r,i)=>({...r,date:'2026-12-'+(14+Math.floor(i/20)),hours:'1',multiplier:'15',description:'=1+2'}));
  const work=overtimeWorksheet(lines);
  assert.equal(work.minutes,6000);
  assert.doesNotMatch(unpackXlsx(overtimeXlsx(manualReport(lines,work,false))).text,/87\.65|USD|<f>/);
