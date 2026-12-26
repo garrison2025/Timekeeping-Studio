@@ -54,3 +54,37 @@ test('local CSV only accepts typed fields, card rules reject overlaps and out-of
  assert.equal(calculateStoredTimecard({...card,start:'2026-12-28'}).valid,false);
  for(const bad of [text.replace('Rate','Out'),text.replace(',20',',=20'),text.replace('22:00','26:00'),text.replace('Meal','Notes')])assert.throws(()=>readShifts(bad));
 });
+
+import {confirmedWorkOnly,longSplitDays} from '../src/core/time.mjs';
+const cardFor=rows=>({mode:'weekly',start:'2026-12-21',rows});
+test('first minute reaching displayed cents, deadline including break and target field feedback',()=>{
+ const args={...inputs,worked:'0',goal:'10.20',rate:'20.39',start:'09:00',meal:'0'};
+ assert.match(weeklyPlan(args)[2],/0:30 total .*09:30/);
+ assert.match(weeklyPlan({...args,available:'0:30',meal:'1'})[2],/not enough/);
+ assert.match(weeklyPlan({...inputs,worked:'167:30',target:'168:00',meal:'60'})[0],/not enough/);
+ assert.throws(()=>weeklyPlan({...args,goal:'10.222'}),/weekly gross target/);
+ assert.match(weeklyPlan({...inputs,rate:'20.39',goal:'815.60'})[2],/40:00 total/);
+});
+test('decimal batches are opt-in and rounded per duration',()=>{
+ assert.deepEqual(convertBatch('8.25\n0.5',true).at(-1),['Total','8:45','8.75']);
+ assert.throws(()=>convertBatch('8.25'));
+ assert.throws(()=>convertBatch('168.001',true));
+ assert.throws(()=>readShifts('\ndate,in,out\n2026-12-21,08:00,09:00'));
+});
+test('only an unplaced crossing meal allows confirmed work, never wages or other errors',()=>{
+ const shift={date:'2026-12-27',in:'22:00',out:'06:00',meal:'30',rate:'20'};
+ const result=calculateStoredTimecard(cardFor([shift]));
+ assert.equal(confirmedWorkOnly(result),450);
+ assert.equal(result.valid,false);assert.equal(result.grossCents,null);
+ assert.equal(confirmedWorkOnly(calculateStoredTimecard(cardFor([shift,{...shift,out:''}]))),null);
+ assert.equal(confirmedWorkOnly(calculateStoredTimecard(cardFor([shift,shift]))),null);
+});
+test('daily reviews split night shifts at local midnight, exclude paid leave, threshold is strict',()=>{
+ const a={date:'2026-12-21',in:'22:00',out:'06:00'};
+ const b={date:'2026-12-22',in:'07:00',out:'19:00'};
+ const check=c=>longSplitDays(c,calculateStoredTimecard(c));
+ assert.deepEqual(check(cardFor([a,b])),[{date:b.date,minutes:1080,shifts:[1,2]}]);
+ assert.deepEqual(check(cardFor([a,{...b,out:'17:00'},{date:b.date,kind:'leave',leaveMinutes:'120'}])),[]);
+ const spring={...cardFor([{...a,date:'2026-03-07'},{...b,date:'2026-03-08'}]),start:'2026-03-02',timeMode:'elapsed',zone:'America/New_York'};
+ assert.equal(check(spring)[0].minutes,1020);
+});

@@ -394,3 +394,32 @@ export function calculateStoredTimecard(card){
   const a=policy.anchor,occ=a.occurrence==='earlier'?' · first occurrence':a.occurrence==='later'?' · second occurrence':'';
   return {...result,workweekReport:{anchor:a.date+' '+a.time+' · '+a.zone+occ,payday:policy.payday}};
 }
+
+// Keep unresolved workweek allocation out of the normal pay and export path.
+export function confirmedWorkOnly(result){
+  if(result.valid||!result.errors.length||!result.errors.every(isUnplacedCrossWeekMealError))return null;
+  return result.lines.reduce((sum,line)=>sum+(line.leave?0:line.worked),0);
+}
+
+// Aggregate clock spans by local calendar date. Split overnight at local
+// midnight, even when a daylight-saving change makes a day shorter or longer.
+export function longSplitDays(card,result){
+  if(!result.valid)return [];
+  const days=new Map();
+  for(const line of result.lines){
+    if(line.leave)continue;
+    const date=card.rows[line.index].date;
+    const add=(key,minutes)=>{
+      if(!minutes)return;
+      const day=days.get(key)??{date:key,minutes:0,shifts:[]};
+      day.minutes+=minutes;day.shifts.push(line.index+1);days.set(key,day);
+    };
+    if(!line.isOvernight){add(date,line.end-line.start);continue;}
+    const tomorrow=dayNumber(date)+1;
+    const boundary=card.timeMode==='elapsed'?previewCalendarBoundary(tomorrow,card.zone):tomorrow*DAY;
+    const split=Math.min(line.end,Math.max(line.start,boundary));
+    add(date,split-line.start);
+    add(isoDay(tomorrow),line.end-split);
+  }
+  return [...days.values()].filter(day=>day.shifts.length>1&&day.minutes>16*60);
+}
