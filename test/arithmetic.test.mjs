@@ -211,7 +211,8 @@ t('PTO separate carryover/max, signaled shortfall, weekly alignment',()=>{
  const in0={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:120,balance:25,used:4,max:30,carry:8,frequency:'monthly'};
  const x=ptoProjection(in0);assert.equal(x.hundredths,1400);assert.equal(x.carryLost,1700);assert.equal(x.accrued,1000);
  const y=ptoProjection({...in0,balance:25,carry:'',max:30,used:0});assert.equal(y.hundredths,3000);assert.equal(y.capLost,500);
- assert.equal(ptoProjection({...in0,projectDate:in0.balanceDate,used:30}).shortfall,true);
+ assert.throws(()=>ptoProjection({...in0,projectDate:in0.balanceDate,used:30}),/end of that date/);
+ assert.equal(ptoProjection({...in0,projectDate:'2027-01-02',used:30}).shortfall,true);
  assert.throws(()=>ptoProjection({...in0,frequency:'weekly',nextPayDate:'2027-02-01'}));
  assert.equal(ptoProjection({...in0,frequency:'biweekly',annual:104,used:0,nextPayDate:'2027-01-08'}).accrued,800);
 });
@@ -328,8 +329,7 @@ t('hourly PTO accepts a same-day end-of-day balance without inventing worked hou
  const snapshot=ptoProjection(input);
  assert.deepEqual([snapshot.hundredths,snapshot.accrued,snapshot.credits,snapshot.ledger],[1250,0,0,[]]);
  assert.deepEqual(ptoProjection({...input,workLog:'  '+String.fromCharCode(10)+' '}),snapshot);
- const withLeave=ptoProjection({...input,used:'2.25'});
- assert.deepEqual([withLeave.hundredths,withLeave.accrued,withLeave.ledger[0].used],[1025,0,225]);
+ assert.throws(()=>ptoProjection({...input,used:'2.25'}),/end of that date/);
  assert.throws(()=>ptoProjection({...input,used:'2.25',usedDate:day}),/end of that date/);
  for(const workLog of [day+' 8',next+' 8'])assert.throws(()=>ptoProjection({...input,workLog}),/one unique date after the opening date/);
  assert.throws(()=>ptoProjection({...input,projectDate:next}),/Use one date and actual hours per line/);

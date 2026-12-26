@@ -1,6 +1,6 @@
-import {startWorkbench,startSaved} from './workbench.mjs?v=rate-check1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=planning2';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
-import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs';
+import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=planning2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -75,6 +75,8 @@ function startOvertime(){
   }
   function calc(){
     work=overtimeWorksheet(rows);
+    id('ot-review').textContent=work.warnings.join(' ');
+    id('ot-review').hidden=!work.warnings.length;
     // Native numeric and date inputs can expose unfinished segment text
     // as an empty value. That is not a deliberate blank or zero.
     const draftFields=unfinishedFields(),unfinished=new Set(draftFields.map(field=>Number(field.dataset.i)));
@@ -365,7 +367,7 @@ if(page==='card'){
   const shortcuts=id('tool-shortcuts');
   function revealTool(){
     const fragment=location.hash;
-    if(!['#clock-out','#duration-converter','#minute-chart'].includes(fragment))return;
+    if(!['#clock-out','#duration-converter','#minute-chart','#week-plan','#batch-time'].includes(fragment))return;
     const target=id(fragment.slice(1));
     const panel=target.closest('details');
     panel.open=true;

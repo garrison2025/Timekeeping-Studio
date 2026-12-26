@@ -655,3 +655,27 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
   .rate-check .hint { margin-bottom:0 }
 }
 @media print { .rate-check { display:none!important } }
+
+@media screen{
+ .helper{min-width:0;overflow-wrap:anywhere;scroll-margin-top:1rem}
+ .helper fieldset{min-width:0;border:1px solid var(--line);border-radius:12px;padding:1rem}
+ .helper legend{font-weight:650;padding:0 .5rem}
+ .helper input[type=file]{height:auto;max-width:100%;padding:.7rem}
+ .helper input::file-selector-button{padding:.5rem;border:1px solid var(--line);background:var(--paper);border-radius:.5rem}
+ .helper summary{min-height:44px;cursor:pointer}
+ .helper textarea{width:100%;font:inherit;line-height:1.5}
+ #plan-status:not(:empty),#ot-review:not([hidden]){display:block;white-space:pre-line;background:#fff1cd;color:#513704;padding:1rem;border-radius:12px;line-height:1.7;font-variant-numeric:tabular-nums}
+ #batch-preview,#shift-preview{max-height:20rem;max-width:100%;overflow:auto;margin:.75rem 0}
+ .helper table{width:100%;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+ .helper th{position:sticky;top:0;background:var(--paper);color:var(--ink)}
+ .helper :is(th,td){text-align:left;padding:.55rem}
+ #batch-preview tr:last-child{font-weight:bold}
+ #goal-pay[hidden]{display:none}
+ @media(max-width:650px){
+  .helper .fields{display:grid;grid-template-columns:minmax(0,1fr)}
+  .helper :is(input:not([type=checkbox]),textarea){font-size:16px;min-height:46px}
+  .helper button{min-height:46px;white-space:normal}
+  #shift-import{grid-column:1/-1}
+ }
+}
+@media print{.helper,#ot-review{display:none!important}}

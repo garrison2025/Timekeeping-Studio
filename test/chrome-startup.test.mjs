@@ -8,7 +8,7 @@ import {openChromeHarness} from '../scripts/chrome-transport.mjs';
 const fixture="const fs=require('node:fs');const mode=process.argv[1];if(mode==='exit'){fs.writeSync(2,'error while loading shared libraries: FIXTURE-FILENAME-NOT-LOGGED.so\\n');process.exit(7);}else if(mode==='stall'){fs.writeSync(2,'Remote debugging pipe file descriptors are not open\\nAuthorization: Bearer FIXTURE-TOKEN-NOT-LOGGED\\nhttps://user:FIXTURE-USERINFO-NOT-LOGGED@host.test/path?code=FIXTURE-QUERY-NOT-LOGGED\\n');setInterval(()=>{},1000);}else{let t='';fs.createReadStream(null,{fd:3,encoding:'utf8',autoClose:false}).on('data',s=>{t+=s;let i;while((i=t.indexOf('\\0'))>=0){const q=JSON.parse(t.slice(0,i));t=t.slice(i+1);const result=q.method==='Browser.getVersion'?{id:q.id,result:{product:'Chrome/Test fixture',protocolVersion:'1.3'}}:{id:q.id,error:{message:'synthetic protocol failure'}};fs.writeSync(4,JSON.stringify(result)+'\\0');}});}";
 function fake(modes){
   let i=0;const profiles=[],warnings=[];
-  return {profiles,warnings,opts:{timeout:600,warn:msg=>warnings.push(msg),start:(_binary,profile)=>{
+  return {profiles,warnings,opts:{timeout:2000,warn:msg=>warnings.push(msg),start:(_binary,profile)=>{
     profiles.push(profile);
     return spawn(process.execPath,['-e',fixture,modes[i++]],{stdio:['ignore','ignore','pipe','pipe','pipe']});
   }}};

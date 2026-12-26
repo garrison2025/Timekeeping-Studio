@@ -361,7 +361,9 @@ try{
   await main.click('#shift-2 .fold-day');
   await main.click('#shift-6 .fold-day');
   await main.click('#shift-0 .fold-day');
-  await hold(520);
+  // Wait for the final device resize and the actual fold transitions.
+  await main.js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  await main.until('document.querySelector(".fold-week").getAnimations({subtree:true}).every(a=>a.playState!=="running"||a.effect.getTiming().iterations===Infinity)','fold settled '+width);
   assert.equal(await main.js('document.querySelectorAll(".fold-week .chosen").length'),1);
   assert.equal(await main.js('document.querySelector("#shift-0 .fold-day").ariaExpanded'),"true");
   assert.equal(await main.js('document.documentElement.scrollWidth<=innerWidth'),true,'fold width '+width);
@@ -1631,7 +1633,7 @@ try{
  const otLong='WRAPBEGIN'+('syntheticpayline'.repeat(8))+'WRAPEND';
  await ot.js(`(()=>{for(let i=3;i<46;i++)document.querySelector('#ot-add').click();
   for(let i=0;i<46;i++){
-    const values={date:'2026-12-19',description:'OT-ROW-'+String(i+1).padStart(2,'0')+(i===0?' '+${JSON.stringify(otLong)}:''),hours:'1',minutes:'0',rate:'20',multiplier:'10'};
+    const values={date:'2026-12-'+(19+Math.floor(i/12)),description:'OT-ROW-'+String(i+1).padStart(2,'0')+(i===0?' '+${JSON.stringify(otLong)}:''),hours:'1',minutes:'0',rate:'20',multiplier:'10'};
     for(const [k,v] of Object.entries(values)){
       const el=document.querySelector('#ot-rows [data-i="'+i+'"][data-k="'+k+'"]');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));
     }
@@ -1763,8 +1765,8 @@ try{
     used:'4',usedDate:'',max:'',carry:'',nextPayDate:''}))await pto.fill('[name='+key+']',value);
   assert.equal(await pto.js('document.querySelector("#next-pay").hidden && document.querySelector("[name=nextPayDate]").disabled'),true);
   await ptoSubmit();
-  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*credits 0\.00 h in 0 credit event\(s\)/);
-  assert.match(await pto.text('#ledger'),/Leave.*12\.00.*4\.00.*8\.00/s);
+  assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
+  assert.equal(await pto.js('document.querySelector("#pto-download").hidden'),true);
   await pto.fill('[name=usedDate]','2026-12-21');await ptoSubmit();
   assert.match(await pto.text('#pto-result'),/opening balance is for the end of that date/);
   await pto.fill('[name=usedDate]','');

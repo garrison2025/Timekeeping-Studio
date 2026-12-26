@@ -1,3 +1,4 @@
+import {mountPlanning} from './planning-ui.mjs';
 import {workedMinutes} from './core/clock-input.mjs?v=hours1';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
@@ -583,7 +584,11 @@ export async function startWorkbench(bi){
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
+  const resetPlanning=mountPlanning(()=>({card:state,result}),rowBlank,
+    ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
+    rows=>{state.rows=rows;update(true);});
   function calculate(){
+    resetPlanning(state.hideRate);
     syncPresetTargets();
     // An older clipboard rejection must never reinsert a paid report after edits.
     shareGeneration++;
@@ -990,7 +995,12 @@ export async function startWorkbench(bi){
   id('add-shift').addEventListener('click',()=>{
     if(blockUnfinishedRepaint())return;
     if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
-    state.rows.push(rowBlank(state.rows.at(-1)?.date||state.start));update(true);
+    // Keep existing controls and focus intact when appending a shift.
+    const row=rowBlank(state.rows.at(-1)?.date||state.start),index=state.rows.length;
+    state.rows.push(row);
+    formArea.insertAdjacentHTML('beforeend',shortRow(row,index));
+    id('extra-rows').insertAdjacentHTML('beforeend',optionRow(row,index,state));
+    update();
     id('shift-'+(state.rows.length-1)).querySelector('input')?.focus();
   });
   id('apply-monday').addEventListener('click',()=>{

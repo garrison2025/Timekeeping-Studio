@@ -1,0 +1,117 @@
+import {weeklyPlan,convertBatch,readShifts} from './core/planning.mjs';
+import {calculateStoredTimecard,hhmm,addDays} from './core/time.mjs';
+import {saveDownload,csvFromRows} from './core/export.mjs';
+const $=key=>document.getElementById(key);
+function table(target,rows){
+  const grid=document.createElement('table');
+  for(const [i,row] of rows.entries()){
+    const tr=grid.insertRow();
+    for(const value of row){
+      const cell=document.createElement(i?'td':'th');
+      if(!i)cell.scope='col';
+      cell.textContent=value;tr.append(cell);
+    }
+  }
+  target.replaceChildren(grid);
+}
+const download=(rows,name)=>saveDownload(csvFromRows(rows),name,'text/csv;charset=utf-8');
+function mountGoals(read){
+  const form=$('goal-form'),output=$('plan-status');
+  if(!form)return ()=>{};
+  const calculate=()=>{
+    try{output.textContent=weeklyPlan(Object.fromEntries(new FormData(form))).join('\n');}
+    catch(e){output.textContent=e.message;}
+  };
+  form.oninput=()=>{output.textContent='';};
+  form.onsubmit=e=>{e.preventDefault();calculate();};
+  $('use-week').onclick=()=>{
+    const {card,result}=read();
+    if(card.mode!=='weekly'||!result?.valid||!result.totalMinutes||result.weeks.filter(w=>w.worked).length!==1){
+      output.textContent='Use a valid weekly card with worked time in one workweek, or enter the hours yourself.';return;
+    }
+    form.elements.worked.value=hhmm(result.totalMinutes);
+    calculate();
+    output.textContent+='\nCopied the current card hours once. Add any missing shifts and copy again after edits.';
+  };
+  let converted;
+  const button=$('batch-download'),message=$('batch-message'),preview=$('batch-preview');
+  $('batch-input').oninput=()=>{button.disabled=true;converted=null;preview.replaceChildren();message.textContent='';};
+  $('batch-run').onclick=()=>{
+    $('batch-input').oninput();
+    try{
+      converted=convertBatch($('batch-input').value);
+      table(preview,converted);
+      message.textContent='Total · '+converted.at(-1)[1]+' / '+converted.at(-1)[2]+' hours';
+      button.disabled=false;
+    }catch(e){message.textContent=e.message;}
+  };
+  button.onclick=()=>{try{download(converted,'decimal-hours.csv');}catch{message.textContent='Download failed. Try again.';}};
+  return hide=>{
+    const section=$('goal-pay');
+    if(hide!==section.disabled){
+      section.disabled=section.hidden=hide;
+      form.elements.goal.value=form.elements.rate.value=output.textContent='';
+    }
+  };
+}
+export function mountPlanning(read,blank,canUse,apply){
+  const sync=mountGoals(read);
+  const file=$('shift-file'),message=$('shift-message'),preview=$('shift-preview'),button=$('shift-apply');
+  let generation=0,pending;
+  function clear(note=''){
+    generation++;pending=null;button.disabled=true;preview.replaceChildren();message.textContent=note;
+  }
+  $('shift-sample').onclick=()=>{
+    try{download([['date','in','out','meal','mealStart','rate'],[read().card.start,'09:00','17:00','30','12:00','']],'shift-example.csv');}
+    catch{message.textContent='Could not download the example.';}
+  };
+  function check(card,rows){
+    if(!canUse())throw Error('Use a blank card. Existing shifts and unfinished edits will not be replaced.');
+    if(card.hideRate&&rows.some(r=>r.rate))throw Error('Remove rates from the CSV or turn on Show pay before importing rates.');
+    const result=calculateStoredTimecard({...card,rows});
+    if(!result.valid){
+      const issue=result.errors[0];
+      throw Error('CSV line '+(issue.index+2)+'. '+issue.message);
+    }
+    return result;
+  }
+  file.onchange=async()=>{
+    clear();
+    const selected=file.files[0];file.value='';
+    if(!selected)return;
+    const active=generation;
+    try{
+      if(selected.size>65536)throw Error('Choose a CSV up to 64 KB.');
+      const text=await selected.text();
+      if(active!==generation)return;
+      const {card}=read(),rows=readShifts(text).map(r=>({...blank(r.date),...r}));
+      const result=check(card,rows);
+      const headers=['Date','In','Out','Meal','Meal start'];
+      if(!card.hideRate)headers.push('Rate');
+      table(preview,[headers,...rows.map(r=>[r.date,r.in,r.out,r.meal||'0',r.mealStart||'—',...(card.hideRate?[]:[r.rate||'—'])])]);
+      message.textContent=rows.length+(rows.length===1?' shift · ':' shifts · ')+hhmm(result.totalMinutes)+' worked. Review before importing. The card will autosave locally.';
+      pending=rows;button.disabled=false;
+    }catch(e){clear(e.message);}
+  };
+  button.onclick=()=>{
+    if(!pending)return;
+    try{
+      const {card}=read();check(card,pending);
+      const rows=pending.slice();
+      const first=Array.from({length:{daily:1,weekly:7,biweekly:14}[card.mode]},(_,i)=>{
+        const date=addDays(card.start,i),index=rows.findIndex(r=>r.date===date);
+        return index<0?blank(date):rows.splice(index,1)[0];
+      });
+      const next=first.length+rows.length<=100?[...first,...rows]:pending.slice();
+      check(card,next);
+      const n=pending.length;
+      clear();apply(next);
+      message.textContent='Imported '+n+' shifts. Check the totals and save status above.';
+    }catch(e){clear(e.message);}
+  };
+  return hide=>{
+    sync(hide);
+    if(pending||!button.disabled)clear('Card changed. Select your CSV again.');
+    else generation++;
+  };
+}

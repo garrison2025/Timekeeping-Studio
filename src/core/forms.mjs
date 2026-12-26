@@ -26,7 +26,29 @@ export function overtimeWorksheet(rows) {
       scaled+=part; worked+=mins; lines.push({index:i,mins,cents});
     }catch(e){errors.push({index:i,message:e.message});}
   }
-  return {valid:!errors.length,errors,lines,minutes:errors.length?null:worked,cents:errors.length?null:Number((scaled+300n)/600n)};
+  const days=new Map(),warnings=[];
+  for(const line of lines){
+    const date=rows[line.index].date;
+    if(!days.has(date))days.set(date,[]);
+    days.get(date).push(line);
+  }
+  for(const [date,entries] of days){
+    const minutes=entries.reduce((sum,line)=>sum+line.mins,0);
+    if(minutes>1440){
+      for(const {index} of entries)errors.push({index,message:date+' exceeds 24 hours across pay lines. Split overnight time by date and count each minute once.'});
+      continue;
+    }
+    if(minutes>960)warnings.push(date+' exceeds 16 hours. Review lines '+entries.map(x=>x.index+1).join(', ')+'.');
+    const seen=new Map();
+    for(const {index,mins} of entries){
+      const row=rows[index],key=JSON.stringify([mins,rateCents(row.rate),String(row.description??'').trim().toLowerCase()]);
+      if(seen.has(key)){
+        const other=seen.get(key);
+        warnings.push('Lines '+(other+1)+' and '+(index+1)+(+rows[other].multiplier===+row.multiplier?' look identical.':' may count the same time at different rates.')+' Check that these are separate hours.');
+      }else seen.set(key,index);
+    }
+  }
+  return {warnings,valid:!errors.length,errors,lines,minutes:errors.length?null:worked,cents:errors.length?null:Number((scaled+300n)/600n)};
 }
 
 // The opening snapshot can already include a deficit; later debits still follow the selected policy.
@@ -114,6 +136,8 @@ export function ptoProjection(input) {
     if(useDay>project)throw new RangeError('PTO use cannot be after the projection date.');
     if(!used)throw new RangeError('Enter the hours used on the selected PTO use date.');
   }
+  if(!planOpening&&asOf===project&&used)
+    throw new RangeError('The opening balance is for the end of that date. Set additional use to zero or project to a later date.');
   // Multiple dated debits are an alternative to the legacy single-use fields.
   // Sort through calendar iteration, not the order in which lines were entered.
   const leaveByDay=new Map(), datedUses=[];
@@ -234,11 +258,6 @@ export function ptoProjection(input) {
     }
   }
   calendarYears.push(yearLedger);
-  if(!planOpening&&asOf===project&&used){
-    bal-=used*scale;
-    if(bal<0&&input.negative==='block')throw new RangeError('PTO use exceeds the available balance.');
-    ledger.push({date:input.projectDate,event:'Leave',opening:start,expired:0,added:0,skipped:0,used,closing:round(bal)});
-  }
   const result=bal;
   return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
