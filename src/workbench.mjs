@@ -6,7 +6,7 @@ import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} f
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
+import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -107,8 +107,22 @@ function optionRow(row,i,state){
 }
 function cycleCopy(store,say){
   const box=id('cycle-copy-dialog'), rate=id('cycle-copy-rate'), rateOption=id('cycle-copy-rate-option');
+  const selector=document.createElement('label'), choices=document.createElement('select');
+  selector.textContent='Choose the previous time card';
+  choices.id='copy-source';
+  selector.append(choices);
+  const identity=document.createElement('p');
+  identity.id='copy-identity';
+  identity.setAttribute('aria-live','polite');
+  id('cycle-copy-range').before(selector,identity);
+  const submit=box.querySelector('button[value=confirm]');
+  function resetPreview(){
+    pending=null;submit.disabled=true;rate.checked=false;rateOption.hidden=true;
+    identity.textContent='';
+    for(const key of ['cycle-copy-range','cycle-copy-omissions','cycle-copy-dates','cycle-copy-rate-label'])id(key).replaceChildren();
+  }
   let pending=null;
-  box.addEventListener('close',()=>{if(!box.open){pending=null;rate.checked=false;}});
+  box.addEventListener('close',()=>{if(!box.open){resetPreview();choices.replaceChildren();choices.onchange=null;}});
   box.querySelector('form').addEventListener('submit',async event=>{
     event.preventDefault();
     const accepted=event.submitter?.value==='confirm',chooseRate=rate.checked, request=pending;
@@ -120,19 +134,47 @@ function cycleCopy(store,say){
       request.opened(copy);
     }catch(error){say(error.message);}
   });
-  return (source,opened,mayCopy=()=>true)=>{
+  const label=c=>(c.employee||'Unnamed employee')+' · '+(c.company||'No company')+' · saved '+c.updated.slice(0,16).replace('T',' ')+' UTC';
+  function preview(source,opened,mayCopy){
     const targetId=makeId(),plan=copyPlan(source,targetId);
     if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
     if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
+    let totals;
+    try{totals=calculateStoredTimecard({...plan.candidate,hideRate:true});}
+    catch{totals={valid:false};} // The save path reports the precise dated validation error.
+    identity.textContent=label(source)+' · '+(totals.valid?'Worked hours in new period '+hhmm(totals.totalMinutes):'Hours unavailable until all shifts are valid');
     id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
     id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.candidate.workweek?'The fixed workweek anchor is retained; the new pay date is blank. ':'')+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
     const grouped=new Map();
-    for(const shift of plan.shifts){const key=shift.sourceDate+' → '+shift.targetDate;grouped.set(key,(grouped.get(key)??0)+1);}
+    for(const shift of plan.shifts){
+      const key=shift.sourceDate+' → '+shift.targetDate;
+      if(!grouped.has(key))grouped.set(key,[]);
+      grouped.get(key).push(shift.row.in+'–'+shift.row.out+(shift.row.overnight?' +1':''));
+    }
     const dates=id('cycle-copy-dates');
-    dates.replaceChildren(...[...grouped].map(([day,total])=>{const item=document.createElement('li');item.textContent=day+(total>1?' ('+total+' shifts)':'');return item;}));
+    dates.replaceChildren(...[...grouped].map(([day,times])=>{const item=document.createElement('li');item.textContent=day+' · '+times.join(', ');return item;}));
     rate.checked=false;rateOption.hidden=!plan.rateAllowed;
     id('cycle-copy-rate-label').textContent=plan.rateAllowed?'Use '+money(plan.uniformRate)+' per hour for the copied shifts, only if it still applies.':'';
-    pending={source,opened,mayCopy,targetId};box.showModal();
+    submit.disabled=false;pending={source,opened,mayCopy,targetId};
+  }
+  return (input,opened,mayCopy=()=>true)=>{
+    resetPreview();
+    const cards=Array.isArray(input)?input:[input];
+    selector.hidden=cards.length===1;
+    choices.replaceChildren();
+    if(cards.length===1)preview(cards[0],opened,mayCopy);
+    else{
+      choices.add(new Option('Select a card…',''));
+      cards.forEach((c,i)=>choices.add(new Option((i+1)+'. '+label(c),String(i))));
+      choices.onchange=()=>{
+        resetPreview();
+        if(!choices.value)return;
+        try{preview(cards[Number(choices.value)],opened,mayCopy);}
+        catch(error){identity.textContent=error.message;}
+      };
+    }
+    box.showModal();
+    if(!selector.hidden)choices.focus();
   };
 }
 function loadedState(store,mode) {
@@ -390,6 +432,54 @@ function foldWeek(area,card,openDays){
   }
 }
 
+// Group by the entered shift date, keeping overnight punches together and
+// paid leave separate. Never present a partial date as a complete total.
+function renderSplitDays(area,card,result){
+  const groups=new Map(),invalid=new Set(result.errors.map(x=>x.index));
+  const lines=new Map(result.lines.map(line=>[line.index,line]));
+  card.rows.forEach((r,index)=>{
+    if(!groups.has(r.date))groups.set(r.date,[]);
+    groups.get(r.date).push(index);
+  });
+  let panel=id('split-days');
+  if(!panel){
+    panel=document.createElement('div');panel.id='split-days';area.after(panel);
+  }
+  const opened=new Set([...panel.querySelectorAll('details[open]')].map(d=>d.dataset.date));
+  panel.replaceChildren();
+  for(const date of [...groups.keys()].sort()){
+    const indices=groups.get(date);
+    if(indices.length<2)continue;
+    const entries=indices.filter(i=>lines.has(i)||invalid.has(i));
+    if(!entries.length||(entries.length===1&&entries[0]===indices[0]))continue;
+    const check=entries.some(i=>invalid.has(i));
+    const worked=entries.reduce((n,i)=>n+(lines.get(i)?.worked||0),0);
+    const leave=entries.reduce((n,i)=>n+(lines.get(i)?.leaveMinutes||0),0);
+    const summary=check?'Check shifts':hhmm(worked)+' worked'+(leave?' · '+hhmm(leave)+' PTO':'');
+    const day=id('shift-'+indices[0]).querySelector('.fold-day');
+    if(day){
+      day.querySelector('b').textContent=check?'Check':worked?hhmm(worked):'PTO '+hhmm(leave);
+      const info=day.querySelector('em');
+      info.textContent=entries.length+' '+(entries.length===1?'entry':'entries')+(leave&&worked?' incl. PTO':'');
+      info.title=summary;
+      day.parentElement.classList.toggle('recorded',!check);
+    }
+    const details=document.createElement('details'),title=document.createElement('summary');
+    details.className='sub';details.dataset.date=date;details.open=opened.has(date);
+    title.textContent=date+' · '+summary;
+    details.append(title);
+    for(const i of entries.sort((a,b)=>(lines.get(a)?.start??Infinity)-(lines.get(b)?.start??Infinity))){
+      const r=card.rows[i],line=lines.get(i),button=document.createElement('button');
+      button.type='button';button.className='secondary';
+      button.textContent='Shift '+(i+1)+' · '+(invalid.has(i)?'Review entry':line.leave?'PTO '+hhmm(line.leaveMinutes):
+        r.in+'–'+r.out+(line.isOvernight?' +1':'')+' · '+hhmm(line.worked));
+      button.onclick=()=>focusShiftInput(id('shift-'+i).querySelector('input'));
+      details.append(button);
+    }
+    panel.append(details);
+  }
+}
+
 function mondayInBlock(start,part){
   const date=addDays(start,part*7);
   return addDays(date,(8-new Date(date+'T00:00:00Z').getUTCDay())%7);
@@ -558,9 +648,9 @@ export async function startWorkbench(bi){
     id('save-separate').disabled=busy;
     id('rescue-download').disabled=busy||unfinishedInputs().length>0;
   }
-  let stepIndex=0;
+  let stepIndex=0,activeCard=null,activeRow=null;
   function setStep(index){
-    stepIndex=index;
+    stepIndex=index;activeCard=state;activeRow=state.rows[index];
     const date=new Date(dayNumber(state.rows[index].date)*86400000);
     id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+monthDay.format(date);
     id('mobile-step').hidden=state.rows.length<2;
@@ -597,7 +687,11 @@ export async function startWorkbench(bi){
     formArea.innerHTML=state.rows.map(shortRow).join('');
     id('extra-rows').innerHTML=state.rows.map((r,i)=>optionRow(r,i,state)).join('');
     foldWeek(formArea,state,openDays);
-    setStep(Number(formArea.querySelector('.quick.chosen')?.id.slice(6)??0));
+    // Each week has its own open day. Preserve the last interacted row across
+    // repaints, including a split row or a row replaced by a period shift.
+    const kept=activeCard===state?state.rows.indexOf(activeRow):-1;
+    const fallback=activeCard===state&&state.rows[stepIndex]?stepIndex:Number(formArea.querySelector('.quick.chosen')?.id.slice(6)??0);
+    setStep(kept>=0?kept:fallback);
     const privacy=id('privacy-switch');
     privacy.setAttribute('aria-pressed',String(state.hideRate));
     privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
@@ -774,6 +868,7 @@ export async function startWorkbench(bi){
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
+    renderSplitDays(formArea,state,result);
     for(const day of longSplitDays(state,result)){
       shiftReviews.push('<li>'+esc(day.date+' · '+hhmm(day.minutes)+' combined before unpaid meals, shifts '+day.shifts.join(', ')+'.')+'</li>');
     }
@@ -1163,8 +1258,8 @@ export async function startWorkbench(bi){
   id('copy-prior').addEventListener('click',()=>{
     try{
       if(!canCopyIntoEditor())throw new Error('This editor already has entries. They were not replaced; use a blank period to copy.');
-      const prev=store.read().filter(x=>x.mode===state.mode&&x.start===addDays(state.start,-count[state.mode])).sort((a,b)=>b.updated.localeCompare(a.updated))[0];
-      if(!prev)throw new Error('No saved card for the immediately preceding '+typeNames[state.mode].toLowerCase()+' period.');
+      const prev=store.read().filter(x=>x.mode===state.mode&&x.start===addDays(state.start,-count[state.mode])).sort((a,b)=>b.updated.localeCompare(a.updated));
+      if(!prev.length)throw new Error('No saved card for the immediately preceding '+typeNames[state.mode].toLowerCase()+' period.');
       const editor=state.id;
       openCycleCopy(prev,copy=>{
         // A newer edit survives even if saving a new independent record was in flight.
@@ -1329,6 +1424,33 @@ export async function startSaved(){
 
   const migrateButton=id('migrate-storage'), storageLabel=id('storage-label');
   const openCycleCopy=cycleCopy(store,notify);
+  // Keep just the last successful deletion in this page's memory. Do not
+  // persist deleted private data or replace any newer same-ID record.
+  const undo=document.createElement('button');
+  undo.id='undo-delete';undo.type='button';undo.className='secondary';undo.hidden=true;
+  id('library-message').after(undo);
+  let deleted=null;
+  function rememberDeletion(bytes,count){
+    deleted=bytes;undo.hidden=false;
+    undo.textContent='Undo last deletion ('+count+')';
+  }
+  window.addEventListener('pagehide',()=>{deleted=null;undo.hidden=true;});
+  undo.onclick=async()=>{
+    const bytes=deleted;
+    if(!bytes)return;
+    undo.disabled=true;
+    try{
+      await store.refresh();
+      if(bytes!==deleted)return;
+      const review=store.previewRestore(bytes);
+      if(review.conflicts)throw Error('A different version is now saved. Undo stopped without overwriting any cards.');
+      const restored=await store.restore(review);
+      if(deleted===bytes){deleted=null;undo.hidden=true;}
+      render();notify('Deletion undone. '+restored.added+' restored, '+restored.duplicates+' already present.');
+    }catch(e){notify(e.message);}
+    finally{undo.disabled=false;}
+  };
+  const undoNotice=' Undo is available only on this page until you reload, leave or delete again. Keep a private JSON backup for later recovery.';
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
   let chosen=null,task=null;
   const clearButton=id('clear-cards'), confirmButton=confirm.querySelector('button[value=confirm]');
@@ -1385,7 +1507,10 @@ export async function startSaved(){
     if(!remove&&!copy)return;
     try{
       const card=store.read().find(c=>c.id===(remove||copy));if(!card)throw new Error('This card changed. Refresh the list.');
-      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser. Only an existing JSON backup can recover it.',async()=>{await store.remove(card);notify('Card removed from this browser.');});
+      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser.'+undoNotice,async()=>{
+        const bytes=portablePayload([card]);
+        await store.remove(card);rememberDeletion(bytes,1);notify('Card removed from this browser.'+undoNotice);
+      },'Delete card');
       else openCycleCopy(card,saved=>{location.href=url(saved);});
     }catch(e){notify(e.message);}
   });
@@ -1402,9 +1527,10 @@ export async function startSaved(){
     try{
       const review=store.previewClear();
       if(!review.count){render();return;}
-      dialog('Delete all saved time cards?', 'Permanently remove '+review.count+' saved card(s) from this browser. A JSON backup downloaded beforehand is the only way to restore them. Unsaved edits in other tabs are not deleted.',async()=>{
+      const bytes=store.backup();
+      dialog('Delete all saved time cards?', 'Remove '+review.count+' saved card(s) from this browser. Unsaved edits in other tabs are not deleted.'+undoNotice,async()=>{
         const removed=await store.clear(review);
-        notify(removed+' saved card(s) removed from this browser.');
+        rememberDeletion(bytes,removed);notify(removed+' saved card(s) removed from this browser.'+undoNotice);
       },'Delete all '+review.count+' cards');
     }catch(e){notify(e.message);}
   });

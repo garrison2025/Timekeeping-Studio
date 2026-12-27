@@ -726,3 +726,10 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  .compact-ready .fill-week{flex-wrap:wrap}
  .compact-ready .fill-week select{max-width:100%;font-size:16px}
 }
+
+#cycle-copy-dialog{overflow-wrap:anywhere;max-height:90dvh;overflow:auto}
+#cycle-copy-dialog label[hidden]{display:none}
+#copy-source{display:block;width:100%;min-width:0;max-width:100%;margin-top:.45rem;font-size:1rem}
+#copy-identity:not(:empty){background:#eef3e6;color:#254335;border-radius:10px;padding:.75rem;font-weight:650}
+#split-days details{margin-block:.6rem}
+#split-days button{margin:.25rem .5rem .25rem 0;max-width:100%;min-height:44px;white-space:normal}
