@@ -5,7 +5,7 @@ import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/r
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
-import {confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,timecard,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -391,6 +391,51 @@ function foldWeek(area,card,openDays){
   }
 }
 
+function mondayInBlock(start,part){
+  const date=addDays(start,part*7);
+  return addDays(date,(8-new Date(date+'T00:00:00Z').getUTCDay())%7);
+}
+
+// Plan every selected Monday together. Keep row numbers stable, reuse spare
+// blank rows and append only when a split schedule needs additional punches.
+export function planMondayFill(card,scope){
+  const {rows}=card;
+  const candidate=rows.slice(),changed=new Set(),sources=new Set(),dates=[];
+  const blocks=card.mode==='biweekly'?(scope==='both'?[0,1]:[Number(scope)]):[0];
+  for(const part of blocks){
+    const monday=mondayInBlock(card.start,part);
+    const shifts=rows.filter((r,i)=>{
+      if(r.date!==monday||r.kind!=='work'||(!r.in&&!r.out))return false;
+      sources.add(i);
+      return true;
+    });
+    if(!shifts.length)continue;
+    for(let offset=1;offset<=4;offset++){
+      const date=addDays(monday,offset);
+      const slots=[];
+      rows.forEach((r,i)=>{if(r.date===date)slots.push(i);});
+      if(!slots.length||!slots.every(i=>untouchedWorkShift(rows[i])))continue;
+      dates.push(date);
+      shifts.forEach((shift,n)=>{
+        if(!shift.in||!shift.out)throw Error(monday+': finish both punches for each Monday shift.');
+        if(needsSameDayFoldToCopy(shift,card.timeMode,card.zone))
+          throw Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
+        const i=slots[n]??candidate.length;
+        if(i>=100)throw Error('The complete schedule would exceed 100 shifts. Fill fewer days manually.');
+        candidate[i]={...shift,date};
+        changed.add(i);
+      });
+    }
+  }
+  if(!sources.size)return {message:'Enter a Monday shift before filling Tuesday through Friday.'};
+  if(!changed.size)return {message:'No untouched Tuesday–Friday rows are available. No existing entries were changed.'};
+  const result=calculateStoredTimecard({...card,rows:candidate});
+  const conflict=result.errors.find(e=>changed.has(e.index)||sources.has(e.index));
+  if(conflict)throw Error(candidate[conflict.index].date+': '+conflict.message);
+  return {rows:candidate,message:'Monday filled '+changed.size+' untouched weekday '+(changed.size===1?'row':'rows')+
+    ' across '+dates.length+(dates.length===1?' date':' dates')+' ('+dates.join(', ')+'). Dates with existing details were not changed.'};
+}
+
 function compactCardControls(){
   const mobile=matchMedia('(max-width: 650px)');
   const mast=document.querySelector('.mast nav'),intake=document.querySelector('.intake');
@@ -423,6 +468,8 @@ export async function startWorkbench(bi){
   if(bi){
     id('apply-monday').insertAdjacentHTML('beforebegin','<label class="fill-week">Monday source <select id="fill-week"><option value="both">Both weeks</option><option value="0">Week 1</option><option value="1">Week 2</option></select></label>');
   }
+  document.querySelector('.intake').insertAdjacentHTML('afterend','<p id="fill-note" class="hint"></p>');
+  if(bi)id('fill-week').addEventListener('change',()=>{id('fill-note').textContent='';});
   compactCardControls();
   const openDays=[];
   const store=localTimeStore();
@@ -541,6 +588,9 @@ export async function startWorkbench(bi){
     reflectSavedZone(id('zone'),state.zone);id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
     id('hide-rate').checked=state.hideRate;id('show-project').checked=state.showProject;id('federal').checked=state.federalOvertime;
     id('federal').disabled=state.mode==='daily';id('federal-label').hidden=state.mode==='daily';if(id('mode')) id('mode').value=state.mode;
+    if(bi)for(const part of [0,1]){
+      id('fill-week').options[part+1].textContent='Week '+(part+1)+' · '+mondayInBlock(state.start,part);
+    }
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
     busyFields.forEach(k=>{id(k).value=state[k];});
     formArea.innerHTML=state.rows.map(shortRow).join('');
@@ -644,6 +694,7 @@ export async function startWorkbench(bi){
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
   function calculate(){
+    id('fill-note').textContent='';
     resetPlanning(state.hideRate);
     syncPresetTargets();
     // An older clipboard rejection must never reinsert a paid report after edits.
@@ -1096,43 +1147,12 @@ export async function startWorkbench(bi){
   });
   id('apply-monday').addEventListener('click',()=>{
     if(blockUnfinishedRepaint())return;
-    const scope=bi?id('fill-week').value:'0';
-    const replacements=new Map();
-    let found=false;
-    const config={weekStart:state.start,weekAt:state.weekAt,mode:state.timeMode,zone:state.zone,timeOnly:state.hideRate,
-      periodDays:count[state.mode],...(state.workweek?{policyAnchor:state.workweek.anchor}:{})};
-    try{
-      for(const part of scope==='both'?[0,1]:[Number(scope)]){
-        const start=addDays(state.start,part*7);
-        const monday=addDays(start,(8-new Date(start+'T00:00:00Z').getUTCDay())%7);
-        const first=state.rows.find(r=>r.date===monday&&r.in&&r.out&&r.kind==='work');
-        if(!first)continue;
-        found=true;
-        const targets=[];
-        for(let offset=1;offset<=4;offset++){
-          const date=addDays(monday,offset), dayRows=state.rows.filter(r=>r.date===date);
-          if(dayRows.length&&dayRows.every(untouchedWorkShift))targets.push(dayRows[0]);
-        }
-        if(!targets.length)continue;
-        if(needsSameDayFoldToCopy(first,state.timeMode,state.zone))
-          throw new Error('The Monday shift relies on a repeated clock hour. Enter each intended shift on its own date.');
-        const proposed=targets.map(row=>({...first,date:row.date}));
-        const report=timecard([first,...proposed],config);
-        if(!report.valid){
-          const issue=report.errors[0],bad=[first,...proposed][issue?.index];
-          throw new Error((bad?bad.date+': ':'')+(issue?.message||'Check the Monday shift and target dates.'));
-        }
-        targets.forEach((row,index)=>replacements.set(state.rows.indexOf(row),proposed[index]));
-      }
-      if(!found){exportMsg('Enter a Monday shift before filling Tuesday through Friday.');return;}
-      if(!replacements.size){exportMsg('No untouched Tuesday–Friday rows are available. No existing entries were changed.');return;}
-      const candidate=state.rows.map((row,index)=>replacements.get(index)??row);
-      const combined=timecard(candidate,{...config,periodDays:count[state.mode]});
-      const conflict=combined.errors.find(issue=>replacements.has(issue.index));
-      if(conflict)throw new Error(candidate[conflict.index].date+': '+conflict.message);
-    }catch(error){exportMsg('Monday shift was not copied. No rows were changed. '+error.message);return;}
-    for(const [index,row] of replacements)Object.assign(state.rows[index],row);
-    update(true);exportMsg('Monday filled '+replacements.size+' untouched weekday '+(replacements.size===1?'row':'rows')+'. Dates with existing details were not changed.');
+    let plan;
+    try{plan=planMondayFill(state,bi?id('fill-week').value:'0');}
+    catch(error){plan={message:'Monday shift was not copied. No rows were changed. '+error.message};}
+    if(plan.rows){state.rows=plan.rows;update(true);}
+    id('fill-note').textContent=plan.message;
+    exportMsg(plan.message);
   });
   const openCycleCopy=cycleCopy(store,exportMsg);
   function canCopyIntoEditor(){

@@ -720,3 +720,9 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  .compact-ready .fill-week{grid-column:1/-1;justify-content:center}
 }
 @media print{.compact-toggle{display:none!important}}
+#fill-note:empty{display:none}
+#fill-note:not(:empty){clear:both;padding:.8rem 1rem;margin:.5rem 0;background:var(--pale);color:var(--ink);border-radius:10px;line-height:1.5}
+@media screen and (max-width:400px){
+ .compact-ready .fill-week{flex-wrap:wrap}
+ .compact-ready .fill-week select{max-width:100%;font-size:16px}
+}
