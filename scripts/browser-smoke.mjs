@@ -1035,19 +1035,35 @@ try{
   await preset.fill('#shift-1 [data-key=in]','08:00');await preset.fill('#shift-1 [data-key=out]','09:00');await preset.fill('#shift-1 [data-key=meal]','0');
   await preset.click('#shift-presets > summary');
   assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="1")'),false,'explicit zero row excluded');
-  await preset.fill('#preset-shift','0');
+  await preset.click('#shift-0 .fold-day');
+  assert.equal(await preset.js('document.querySelector("#preset-shift").value'),'0');
   await preset.click('#preset-apply');
   assert.match(await preset.text('#totals'),/8:30/);
   assert.match(await preset.text('#preset-status'),/Filled shift 1 on 2026-12-14/);
   assert.equal(await preset.js('document.querySelector("#shift-0 [data-key=in]").value'),"09:00");
   assert.equal(await preset.js(`document.querySelector('#extra-rows [data-row="0"][data-key="rate"]').value`),"");
   assert.equal(await preset.js('Array.from(document.querySelector("#preset-shift").options).some(o=>o.value==="0")'),false,'filled row excluded');
+  assert.equal(await preset.js('document.querySelector("#preset-apply").disabled && document.querySelector("#preset-shift").value===""'),true);
+  await preset.js('document.querySelector("#preset-apply").click()');
+  assert.match(await preset.text('#totals'),/8:30/);
+  await preset.click('#shift-4 .fold-day');
+  assert.equal(await preset.js('document.querySelector("#preset-shift").value'),'4');
   await preset.fill('#preset-kind','night');await preset.fill('#preset-shift','2');await preset.click('#preset-apply');
   assert.match(await preset.text('#totals'),/17:00/);
+  assert.equal(await preset.js('document.querySelector("#shift-2 .fold-day").ariaExpanded==="true" && document.querySelector("#preset-apply").disabled'),true);
+  assert.match(await preset.text('#add-shift'),/Wed Dec 16/);
   await preset.click('#save');
   await preset.until('document.querySelector("#save-state").textContent.includes("Saved in this browser")','preset edits saved');
   const persisted=await preset.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records[0]');
   assert.deepEqual([persisted.rows[0].in,persisted.rows[0].meal,persisted.rows[0].rate,persisted.rows[1].meal,persisted.rows[2].in,persisted.rows[2].out],['09:00','30','','0','22:00','06:30']);
+  await preset.click('#advanced-shifts > summary');
+  await preset.js(`document.querySelector('#extra-rows [data-row="5"][data-key=rate]').focus()`);
+  assert.match(await preset.text('#add-shift'),/Sat Dec 19/);
+  await preset.click('#add-shift');
+  assert.equal(await preset.js('document.querySelector("#preset-shift").value'),'7');
+  await preset.click('#preset-apply');
+  assert.match(await preset.text('#preset-status'),/Filled shift 8 on 2026-12-19/);
+  assert.match(await preset.text('#totals'),/25:30/);
  }finally{await cdp('Target.disposeBrowserContext',{browserContextId:presetCtx});}
  // A saved preference is isolated from actual cards and shared by both editors.
  const {browserContextId:prefCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
