@@ -136,7 +136,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
       // A restored backup may reuse the same ID, revision and timestamp.
       return writeCard(card,card.rev,loaded===null?null:JSON.stringify(loaded));
     },
-    async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false,reviewedSource=null){
+    async copyNext(sourceId,sourceRevision,targetId,withUniformRate=false,reviewedSource=null,reviewedTargets=[]){
       // A restore may replace the source with the same ID, revision and timestamp.
       const snapshot=reviewedSource===null?null:JSON.stringify(safeCard(reviewedSource));
       return exclusive(()=>{
@@ -144,7 +144,9 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         if(!source||source.rev!==sourceRevision||(snapshot!==null&&snapshot!==JSON.stringify(source)))throw new Error('The source card changed. Review the copy again.');
         const {candidate,shifts}=copyPlan(source,targetId,withUniformRate);
         if(!shifts.length)throw new Error('No complete worked shifts are available to copy.');
-        if(cards.some(x=>x.id===targetId||(x.mode===candidate.mode&&x.start===candidate.start)))throw new Error('A card already exists for the target period. It was not changed.');
+        const targets=reviewCopyTargets(cards,candidate);
+        if(JSON.stringify(targets)!==JSON.stringify(reviewedTargets))
+          throw new Error('The cards for this period changed. Review the copy again. No card was created.');
         const saved=safeCard({...candidate,rev:1,updated:now()});
         checkPeriodCopy(saved);
         atomicSave(storage,[...cards,saved]);
@@ -197,6 +199,24 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     }
   };
 }
+// A name is a local duplicate guard, not a unique employee identifier.
+// Refuse ambiguous matches even when the company or department differs.
+const employeeKey=name=>(name??'').normalize('NFKC').replace(/\p{Cf}/gu,'').trim().replace(/\s+/gu,' ').toUpperCase();
+export function reviewCopyTargets(cards,candidate){
+  if(cards.some(c=>c.id===candidate.id))throw new Error('A card with this ID already exists. It was not changed.');
+  const name=employeeKey(candidate.employee),targets=[];
+  for(const c of cards){
+    if(c.mode!==candidate.mode||c.start!==candidate.start)continue;
+    const other=employeeKey(c.employee);
+    if(!name||!other||name===other){
+      const reason=name&&other?'Open the saved card for this employee in My Timesheets.':'Enter employee names on the original and existing cards before copying.';
+      throw new Error('A card already exists for the target period. It was not changed. '+reason);
+    }
+    targets.push([c.id,other]);
+  }
+  return targets.sort(([a],[b])=>a.localeCompare(b));
+}
+
 // Run both during review and again inside the write lock.
 export function checkPeriodCopy(saved){
   // Moving valid source punches to new dates can land in a DST gap.

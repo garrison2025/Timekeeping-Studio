@@ -1,7 +1,7 @@
 import t from 'node:test';
 import assert from 'node:assert/strict';
 import {timecard} from '../src/core/time.mjs';
-import {createStore,copyPrior,copyPlan,editableBackupCopy,STORAGE_KEY} from '../src/core/store.mjs';
+import {createStore,copyPrior,copyPlan,reviewCopyTargets,editableBackupCopy,STORAGE_KEY} from '../src/core/store.mjs';
 const baseline={id:'local-test-a',rev:0,mode:'weekly',start:'2026-12-13',weekAt:'00:00',timeMode:'wall',zone:'America/New_York',rows:[{date:'2026-12-13',in:'09:00',out:'17:00'}],interval:1,company:'Fiction',signature:'Private signature'};
 const safeClock=()=> '2026-12-19T12:00:00.000Z';
 function fake(){
@@ -428,4 +428,38 @@ t('copy keeps the weekday cards aligned and appends all split shifts in stable o
   assert.equal(candidate.rows[0].in,'09:00');
   if(days===14)assert.equal(candidate.rows[7].in,'09:00');
  }
+});
+
+t('separate named employees can explicitly copy into one period without changing existing cards',async()=>{
+ const f=fake(),store=createStore(f.io,f.locks,safeClock);
+ const a=await store.save({...previousPeriod,employee:'Alex Lane'},0);
+ const b=await store.save({...previousPeriod,id:'second-worker',employee:'Jo Lee'},0);
+ const first=await store.copyNext(a.id,1,'first-target',true);
+ const {candidate}=copyPlan(b,'second-target');
+ const targets=reviewCopyTargets(store.read(),candidate);
+ const before=f.bytes;
+ await assert.rejects(store.copyNext(b.id,1,candidate.id),/Review the copy again/);
+ assert.equal(f.bytes,before);
+ const second=await store.copyNext(b.id,1,candidate.id,false,b,targets);
+ assert.equal(second.start,first.start);
+ assert.equal(second.employee,'Jo Lee');
+ assert.equal(second.rows[0].rate,'');
+ assert.deepEqual(store.read().find(c=>c.id===first.id),first);
+ await assert.rejects(store.copyNext(b.id,1,'duplicate-target'),/already exists/);
+});
+t('ambiguous names, reused IDs and a different target after review stop the copy',async()=>{
+ const f=fake(),store=createStore(f.io,f.locks,safeClock);
+ const a=await store.save({...previousPeriod,employee:'Alex Lane'},0);
+ const first=await store.copyNext(a.id,1,'first-target');
+ for(const employee of ['','  ','Ａｌｅｘ   lane','alex LANE','Alex\u200b Lane']){
+   assert.throws(()=>reviewCopyTargets([first],{...first,id:'other-target',company:'Other',employee}),/already exists/);
+ }
+ assert.throws(()=>reviewCopyTargets([{...first,employee:''}],{...first,id:'other-target'}),/Enter employee names/);
+ assert.throws(()=>reviewCopyTargets([first],{...first,start:'2027-01-01'}),/ID already exists/);
+ const b=await store.save({...previousPeriod,id:'other-worker',employee:'Jo Lee'},0);
+ const targets=reviewCopyTargets(store.read(),copyPlan(b,'other-target').candidate);
+ await store.save({...first,employee:'Pat'},1);
+ const before=f.bytes;
+ await assert.rejects(store.copyNext(b.id,1,'other-target',false,b,targets),/Review the copy again/);
+ assert.equal(f.bytes,before);
 });
