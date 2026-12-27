@@ -43,6 +43,7 @@ function startOvertime(){
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
   const hide=id('ot-hide-pay'), excel=id('ot-xlsx');
+  hide.checked=hide.defaultChecked; base.value=base.defaultValue;
   hide.addEventListener('change',calc);
   excel.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
@@ -59,9 +60,9 @@ function startOvertime(){
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
     container.innerHTML=rows.map((r,i)=>{
-      const field=(k,l,type,attrs='')=>'<label>'+l+' <input type="'+type+'"'+mark(i,k)+' value="'+e(r[k])+'" '+attrs+'></label>';
+      const field=(k,l,type,attrs='')=>'<label>'+l+' <input autocomplete="off" type="'+type+'"'+mark(i,k)+' value="'+e(r[k])+'" '+attrs+'></label>';
       return '<div class="overtime-row">'+field('date','Date','date')+field('description','Description','text','maxlength="150"')+field('hours','Hours','number','min="0" max="24"')+field('minutes','Minutes','number','min="0" max="59"')+field('rate','Hourly rate','text','inputmode="decimal" maxlength="10"')+
-      '<label>Pay type <select'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
+      '<label>Pay type <select autocomplete="off"'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
     }).join('');
     calc();
   }
@@ -170,6 +171,8 @@ function startPto(){
   const form=id('ptoform'),out=id('pto-result');
   const payrollBox=id('pto-pay-adjustments'),payrollToggle=form.elements.useConfirmedPayroll,
     payrollFields=id('pto-pay-adjustment-fields'),confirmedThrough=form.elements.confirmedPayThrough;
+  // Firefox can restore form history before module startup. Capture only clean defaults.
+  form.reset();
   form.elements.balanceDate.value=localToday();
   form.elements.projectDate.value=addDays(localToday(),90);
   function freq(){

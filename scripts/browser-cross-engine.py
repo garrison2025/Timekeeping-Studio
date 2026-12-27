@@ -307,6 +307,7 @@ def run(engine, base, mode):
         expect(page.locator("#ptoform [name=balance]")).to_have_value("26")
         page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Clear draft").click()
+        expect(page.locator("#ptoform [name=balance]")).to_have_value("")
         page.reload()
         expect(page.locator("#ptoform [name=balance]")).to_have_value("")
         go("/timesheet-templates/", ".template-grid")
