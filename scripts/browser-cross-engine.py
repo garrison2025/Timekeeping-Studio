@@ -245,6 +245,10 @@ def run(engine, base, mode):
 
         go("/overtime-calculator/", "#ot-example")
         page.locator("#ot-example").click()
+        page.locator("#ot-hide-pay").check()
+        page.reload()
+        expect(page.locator("#ot-hide-pay")).to_be_checked()
+        expect(page.get_by_text("Draft restored", exact=False)).to_be_visible()
         expect(page.locator("#ot-result .summary-main .summary-value")).to_have_text("$160.00")
         expect(page.locator("#ot-result .summary-stat .summary-value")).to_have_text("6:00")
         assert page.evaluate("""() => {
@@ -299,6 +303,12 @@ def run(engine, base, mode):
         expect(page.locator("#pto-view")).to_be_hidden()
         expect(page.locator("#pto-result")).to_be_empty()
 
+        page.reload()
+        expect(page.locator("#ptoform [name=balance]")).to_have_value("26")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Clear draft").click()
+        page.reload()
+        expect(page.locator("#ptoform [name=balance]")).to_have_value("")
         go("/timesheet-templates/", ".template-grid")
         assert page.locator("a[download]").count() == 6
         for name in ["weekly-timesheet.xlsx", "biweekly-timesheet.xlsx"]:

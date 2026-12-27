@@ -195,7 +195,7 @@ export function ptoProjection(input) {
     'Enter the first pay date after your balance date (within one pay period).');
   const actualPaySlots=input.actualPaydays===undefined?null:
     confirmedPaydays(input.actualPaydays,{first,step:periods,firstIncluded,project,asOf,yearStart});
-  let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0;
+  let bal=start*count[frequency], earned=0, lostCarry=0, discarded=0, credits=0, scheduledCredits=0;
   const calendarYears=[];
   let yearLedger={year:openingYear-Number(asOf<yearStart(openingYear)),scheduled:0,credited:0,carryLost:0};
   const round=x=>Math.round(x/count[frequency]);
@@ -234,7 +234,8 @@ export function ptoProjection(input) {
       skipped=scheduled-added;
       yearLedger.scheduled+=scheduled;yearLedger.credited+=added;
       bal+=added;earned+=added;discarded+=skipped;
-      if(scheduled)credits++;
+      if(scheduled)scheduledCredits++;
+      if(added>0)credits++;
     }
     // Each date applies any carryover cutoff, then any new credit and cap,
     // then any PTO used on that date.
@@ -259,7 +260,7 @@ export function ptoProjection(input) {
   }
   calendarYears.push(yearLedger);
   const result=bal;
-  return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,shortfall:result<0,
+  return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,scheduledCredits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
     ...(leaveByDay.size?{datedUses}:{}),
     calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};
