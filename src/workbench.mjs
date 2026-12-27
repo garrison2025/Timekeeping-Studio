@@ -6,7 +6,7 @@ import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} f
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
+import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,reviewCopyTargets,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -116,7 +116,9 @@ function cycleCopy(store,say){
   identity.setAttribute('aria-live','polite');
   id('cycle-copy-range').before(selector,identity);
   const submit=box.querySelector('button[value=confirm]');
+  const defaultSubmit=submit.textContent;
   function resetPreview(){
+    submit.textContent=defaultSubmit;
     pending=null;submit.disabled=true;rate.checked=false;rateOption.hidden=true;
     identity.textContent='';identity.classList.remove('error-line');
     for(const key of ['cycle-copy-range','cycle-copy-omissions','cycle-copy-dates','cycle-copy-rate-label'])id(key).replaceChildren();
@@ -130,7 +132,7 @@ function cycleCopy(store,say){
     if(!accepted||!request)return;
     try{
       if(!request.mayCopy())throw new Error('This editor changed. Your current entries were not replaced.');
-      const copy=await store.copyNext(request.source.id,request.source.rev,request.targetId,chooseRate,request.source);
+      const copy=await store.copyNext(request.source.id,request.source.rev,request.targetId,chooseRate,request.source,request.targets);
       request.opened(copy);
     }catch(error){say(error.message);}
   });
@@ -138,7 +140,8 @@ function cycleCopy(store,say){
   function preview(source,opened,mayCopy){
     const targetId=makeId(),plan=copyPlan(source,targetId);
     if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
-    if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
+    const targets=reviewCopyTargets(store.read(),plan.candidate);
+    if(targets.length)submit.textContent='Create a separate card';
     let totals,blocked;
     try{totals=checkPeriodCopy({...plan.candidate,hideRate:true});}
     catch(error){blocked=error.message;}
@@ -146,6 +149,7 @@ function cycleCopy(store,say){
     const summary=blocked||(totals.valid?'Worked hours in new period '+hhmm(totals.totalMinutes):
       'Hours unavailable. Review '+(plan.candidate.rows[issue?.index]?.date||'the new card')+' after copying. '+(issue?.message||''));
     identity.textContent=label(source)+' · '+summary;
+    if(targets.length&&!blocked)identity.textContent+=' · '+targets.length+' other card(s) already saved for these dates. Check the employee name. Existing cards will stay unchanged.';
     identity.classList.toggle('error-line',Boolean(blocked));
     id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
     id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.candidate.workweek?'The fixed workweek anchor is retained; the new pay date is blank. ':'')+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
@@ -170,7 +174,7 @@ function cycleCopy(store,say){
     if(blocked)return;
     rate.checked=false;rateOption.hidden=!plan.rateAllowed;
     id('cycle-copy-rate-label').textContent=plan.rateAllowed?'Use '+money(plan.uniformRate)+' per hour for the copied shifts, only if it still applies.':'';
-    submit.disabled=false;pending={source,opened,mayCopy,targetId};
+    submit.disabled=false;pending={source,opened,mayCopy,targetId,targets};
   }
   return (input,opened,mayCopy=()=>true)=>{
     resetPreview();
@@ -1494,6 +1498,7 @@ export async function startSaved(){
   };
   const undoNotice=' Undo is available only on this page until you reload, leave or delete again. Keep a private JSON backup for later recovery.';
   const url=c=>(c.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(c.id);
+  const owner=c=>[c.employee.trim()||'Unnamed employee',c.company.trim()].filter(Boolean).join(' · ');
   let chosen=null,task=null;
   const clearButton=id('clear-cards'), confirmButton=confirm.querySelector('button[value=confirm]');
   function dialog(title,body,fn,action='Continue'){confirmButton.textContent=action;confirmButton.classList.toggle('danger',action.startsWith('Delete'));id('confirm-title').textContent=title;id('confirm-text').textContent=body;task=fn;confirm.returnValue='cancel';confirm.showModal();}
@@ -1524,7 +1529,7 @@ export async function startSaved(){
       const peak=Math.max(...series.map(s=>s.minutes));
       for(const {card,minutes} of series.reverse()){
         const link=document.createElement('a'),bar=document.createElement('meter');
-        link.href=url(card);link.textContent=card.start+' · '+hhmm(minutes);
+        link.href=url(card);link.textContent=card.start+' · '+hhmm(minutes)+' · '+owner(card);
         bar.max=peak;bar.value=minutes;bar.setAttribute('aria-hidden','true');
         link.append(bar);bars.append(link);
       }
@@ -1541,7 +1546,7 @@ export async function startSaved(){
       const migrated=store.isMigrated();
       migrateButton.hidden=migrated;
       storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
-      list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+(c.employee?' · '+c.employee:''))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
+      list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
     }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
   list.addEventListener('click',event=>{
@@ -1549,7 +1554,7 @@ export async function startSaved(){
     if(!remove&&!copy)return;
     try{
       const card=store.read().find(c=>c.id===(remove||copy));if(!card)throw new Error('This card changed. Refresh the list.');
-      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' from this browser.'+undoNotice,async()=>{
+      if(remove)dialog('Delete this local time card?','Remove '+typeNames[card.mode]+' starting '+card.start+' for '+owner(card)+' from this browser.'+undoNotice,async()=>{
         const bytes=portablePayload([card]);
         await store.remove(card);rememberDeletion(bytes,1);notify('Card removed from this browser.'+undoNotice);
       },'Delete card');
