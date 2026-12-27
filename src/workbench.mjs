@@ -664,8 +664,12 @@ export async function startWorkbench(bi){
     id('rescue-download').disabled=busy||unfinishedInputs().length>0;
   }
   let stepIndex=0,activeCard=null,activeRow=null;
-  function setStep(index){
+  function setStep(index,selectPreset=false){
     stepIndex=index;activeCard=state;activeRow=state.rows[index];
+    if(selectPreset){
+      presetRow=activeRow;
+      syncPresetTargets();
+    }
     const date=new Date(dayNumber(state.rows[index].date)*86400000);
     id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+monthDay.format(date);
     id('mobile-step').hidden=state.rows.length<2;
@@ -675,11 +679,18 @@ export async function startWorkbench(bi){
   }
   formArea.addEventListener('click',e=>{
     const day=e.target.closest('.fold-day');
-    if(day)setStep(Number(day.closest('.quick').id.slice(6)));
+    if(day)setStep(Number(day.closest('.quick').id.slice(6)),true);
   });
   formArea.addEventListener('focusin',e=>{
     const row=e.target.closest('.quick');
-    if(row)setStep(Number(row.id.slice(6)));
+    if(row&&(!e.target.matches('.fold-day')||row.classList.contains('chosen')))setStep(Number(row.id.slice(6)),true);
+  });
+  // Advanced punches and the quick editor refer to the same active shift.
+  id('extra-rows').addEventListener('focusin',event=>{
+    const index=event.target.dataset.row;
+    if(index==null)return;
+    id('shift-'+index)?.querySelector('.fold-day[aria-expanded=false]')?.click();
+    setStep(Number(index),true);
   });
   for(const [key,delta] of [['step-back',-1],['step-next',1]]){
     id(key).onclick=()=>{
@@ -706,7 +717,7 @@ export async function startWorkbench(bi){
     // repaints, including a split row or a row replaced by a period shift.
     const kept=activeCard===state?state.rows.indexOf(activeRow):-1;
     const fallback=activeCard===state&&state.rows[stepIndex]?stepIndex:Number(formArea.querySelector('.quick.chosen')?.id.slice(6)??0);
-    setStep(kept>=0?kept:fallback);
+    setStep(kept>=0?kept:fallback,activeCard!==state);
     const privacy=id('privacy-switch');
     privacy.setAttribute('aria-pressed',String(state.hideRate));
     privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
@@ -718,19 +729,30 @@ export async function startWorkbench(bi){
     range.textContent=format.formatRange(new Date(start*86400000),new Date((start+days-1)*86400000));
     id('prev-period').disabled=start-days<dayNumber('1900-01-01');
     id('next-period').disabled=start+days>dayNumber(MAX_CARD_START);
-    if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
+    if(advanced)id('advanced-shifts').open=true;
+    // A previously focused field must not override a newer date selection.
+    if(row!=null&&Number(row)===stepIndex&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
   const presetTarget=id('preset-shift'),presetKind=id('preset-kind'),presetApply=id('preset-apply');
   const presetStatus=s=>id('preset-status').textContent=s;
+  // Keep the actual row, not a mutable array position. Never silently advance
+  // to the first available date after applying a preset or deleting a row.
+  let presetRow=null;
+  presetTarget.addEventListener('change',()=>{
+    presetRow=presetTarget.value===''?null:state.rows[Number(presetTarget.value)];
+    presetApply.disabled=!untouchedWorkShift(presetRow);
+  });
   function syncPresetTargets(){
-    const previous=presetTarget.value;
     const options=state.rows.map((row,index)=>({row,index})).filter(({row})=>untouchedWorkShift(row));
     presetTarget.replaceChildren();
     if(!options.length){const opt=new Option('No untouched shifts available','');opt.disabled=true;presetTarget.add(opt);presetTarget.disabled=presetApply.disabled=true;return;}
+    const selected=options.find(({row})=>row===presetRow);
+    if(!selected)presetTarget.add(new Option('Choose an empty shift…',''));
     options.forEach(({row,index})=>presetTarget.add(new Option(row.date+' · Shift '+(index+1),String(index))));
-    presetTarget.disabled=presetApply.disabled=false;
-    if(options.some(({index})=>String(index)===previous))presetTarget.value=previous;
+    presetTarget.disabled=false;
+    presetTarget.value=selected?String(selected.index):'';
+    presetApply.disabled=!selected;
   }
   const prefs=createShiftPreference({
     getItem:key=>window.localStorage.getItem(key),
@@ -796,7 +818,11 @@ export async function startWorkbench(bi){
     const index=Number(presetTarget.value);
     try{
       const proposed=prepareShiftPreset(state,index,readPresetFields());
-      state.rows[index]=proposed;update(true);
+      state.rows[index]=proposed;
+      presetRow=null;
+      if(id('shift-'+index).querySelector('.fold-day'))openDays[Math.floor(index/7)]=index%7;
+      setStep(index);
+      update(true);
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
@@ -1193,6 +1219,7 @@ export async function startWorkbench(bi){
         event.target.value=state.start;
         return;
       }
+      presetRow=movedRows[state.rows.indexOf(presetRow)]??null;
       state.rows=movedRows;state.start=date;
       // Moving an empty editor to the destination must not autosave a placeholder
       // that would then block its own guarded Copy Previous operation.
