@@ -241,7 +241,14 @@ export function copyPlan(card,id,withUniformRate=false) {
   if(withUniformRate&&rateAllowed)for(const shift of shifts)shift.row.rate=(uniformRate/100).toFixed(2);
   const rows=shifts.map(x=>x.row), seen=new Set(rows.map(row=>row.date));
   for(let i=0;i<days&&rows.length<100;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
+  // The weekday editor expects one leading row per date. Keep every extra
+  // punch after that calendar, even when the row limit leaves dates missing.
   rows.sort((a,b)=>a.date.localeCompare(b.date));
+  const extras=[];
+  for(let i=rows.length-1;i>0;i--){
+    if(rows[i].date===rows[i-1].date)extras.push(rows.splice(i,1)[0]);
+  }
+  rows.push(...extras.reverse());
   const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows,
     ...(card.workweek?{workweek:{anchor:{...card.workweek.anchor},payday:''}}:{})};
   return {candidate,shifts,leaveSkipped,incompleteSkipped,rateAllowed,uniformRate,end};

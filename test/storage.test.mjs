@@ -414,3 +414,18 @@ t('clear all needs exact single-use review and never deletes cards changed or ad
  assert.equal((await a.restore(a.previewRestore(backup))).added,2);
  assert.equal(a.read().length,2);
 });
+
+t('copy keeps the weekday cards aligned and appends all split shifts in stable order',()=>{
+ for(const [mode,days] of [['weekly',7],['biweekly',14]]){
+  const source={...previousPeriod,mode,rows:['09:00','13:00','17:00'].map((start,i)=>({
+   date:'2026-12-07',kind:'work',in:start,out:['12:00','16:00','18:00'][i],rate:'20'
+  }))};
+  if(days===14)source.rows.push({...source.rows[0],date:'2026-12-14'});
+  const {candidate}=copyPlan(source,'copy-split-fixture',true);
+  assert.equal(candidate.rows.length,days+2);
+  for(let i=0;i<days;i++)assert.equal(candidate.rows[i].date,new Date(Date.parse(candidate.start)+i*86400000).toISOString().slice(0,10));
+  assert.deepEqual(candidate.rows.slice(days).map(r=>[r.date,r.in,r.rate]),[[candidate.start,'13:00','20.00'],[candidate.start,'17:00','20.00']]);
+  assert.equal(candidate.rows[0].in,'09:00');
+  if(days===14)assert.equal(candidate.rows[7].in,'09:00');
+ }
+});

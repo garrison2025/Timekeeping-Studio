@@ -562,6 +562,8 @@ export async function startWorkbench(bi){
   let stepIndex=0;
   function setStep(index){
     stepIndex=index;
+    const date=new Date(dayNumber(state.rows[index].date)*86400000);
+    id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+monthDay.format(date);
     id('mobile-step').hidden=state.rows.length<2;
     id('step-back').disabled=index===0;
     id('step-next').disabled=index>=state.rows.length-1;
@@ -1138,7 +1140,7 @@ export async function startWorkbench(bi){
     if(blockUnfinishedRepaint())return;
     if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     // Keep existing controls and focus intact when appending a shift.
-    const row=rowBlank(state.rows.at(-1)?.date||state.start),index=state.rows.length;
+    const row=rowBlank(state.rows[stepIndex].date),index=state.rows.length;
     state.rows.push(row);
     formArea.insertAdjacentHTML('beforeend',shortRow(row,index));
     id('extra-rows').insertAdjacentHTML('beforeend',optionRow(row,index,state));

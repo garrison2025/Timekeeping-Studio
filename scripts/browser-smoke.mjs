@@ -618,9 +618,11 @@ try{
  assert.match(await main.text('#shift-0 .fold-day em'),/06:30 [＋+]1/);
  assert.match(await main.text('#totals'),/8:30.*8\.50/);
  const {browserContextId:overlapContext}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});const overlap=await tab(overlapContext);await overlap.go('/','#shift-0 input');await overlap.click('#examples > summary');await overlap.click('#example-standard');
+ await overlap.click('#shift-0 .fold-day');
+ assert.match(await overlap.text('#add-shift'),/Add a shift · Mon/);
  await overlap.click('#add-shift');
  await overlap.js('document.querySelector("#advanced-shifts").open=true');
- await overlap.fill('#advanced-shifts [data-row="7"][data-key=date]',await overlap.js('document.querySelector("#period-start").value'));
+ assert.equal(await overlap.js(`document.querySelector('#extra-rows [data-row="7"][data-key=date]').value===document.querySelector("#period-start").value`),true);
  await overlap.fill('#shift-7 [data-key=in]','09:30');await overlap.fill('#shift-7 [data-key=out]','10:00');
  assert.match(await overlap.text('#problem-7'),/Overlaps shift 1 by 30 minutes \(wall clock\)/);
  assert.equal(await overlap.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
