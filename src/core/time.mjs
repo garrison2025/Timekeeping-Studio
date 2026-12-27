@@ -418,6 +418,12 @@ export function previewDayWindow(firstDay,lastDay,zone){
   return {from,to};
 }
 
+// Keep editor indices intact. In elapsed mode the resolved start distinguishes
+// two occurrences of the same local clock time during the fall transition.
+export function reportLines(result){
+  return result.lines.slice().sort((a,b)=>a.start-b.start||a.index-b.index);
+}
+
 const modeDays={daily:1,weekly:7,biweekly:14};
 export function calculateStoredTimecard(card){
   const policy=card.workweek;

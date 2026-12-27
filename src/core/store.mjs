@@ -239,9 +239,22 @@ export function copyPlan(card,id,withUniformRate=false) {
   const uniformRate=rates.length&&rates[0]!=null&&rates.every(r=>r===rates[0])?rates[0]:null;
   const rateAllowed=card.hideRate!==true&&uniformRate!==null;
   if(withUniformRate&&rateAllowed)for(const shift of shifts)shift.row.rate=(uniformRate/100).toFixed(2);
-  const rows=shifts.map(x=>x.row), seen=new Set(rows.map(row=>row.date));
-  for(let i=0;i<days&&rows.length<100;i++){const date=addDays(start,i);if(!seen.has(date))rows.push({date,kind:'work'});}
-  rows.sort((a,b)=>a.date.localeCompare(b.date));
+  // Keep one primary row per date for the foldable calendar. A full card
+  // may have room only for its recorded shifts, never discard one for a blank.
+  shifts.sort((a,b)=>a.targetDate.localeCompare(b.targetDate)||clock(a.row.in)-clock(b.row.in));
+  const first=new Map(),extra=[];
+  for(const {row} of shifts){
+    if(first.has(row.date))extra.push(row);
+    else first.set(row.date,row);
+  }
+  const rows=[];
+  let room=100-shifts.length;
+  for(let i=0;i<days;i++){
+    const date=addDays(start,i);
+    if(first.has(date))rows.push(first.get(date));
+    else if(room>0){rows.push({date,kind:'work'});room--;}
+  }
+  rows.push(...extra);
   const candidate={id,rev:0,updated:'',start,mode:card.mode,weekAt:card.weekAt,timeMode:card.timeMode,zone:card.zone,interval:card.interval,hideRate:card.hideRate,showProject:card.showProject,federalOvertime:card.federalOvertime,company:card.company,employee:card.employee,department:'',signature:'',notes:'',rows,
     ...(card.workweek?{workweek:{anchor:{...card.workweek.anchor},payday:''}}:{})};
   return {candidate,shifts,leaveSkipped,incompleteSkipped,rateAllowed,uniformRate,end};

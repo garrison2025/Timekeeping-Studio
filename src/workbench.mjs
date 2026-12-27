@@ -5,7 +5,7 @@ import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/r
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
-import {confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
+import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -145,9 +145,7 @@ function loadedState(store,mode) {
   }catch(error){return {card:blankCard(mode),notice:'Could not read the saved card. '+error.message};}
 }
 function sourceRows(c,result){
-  const model=new Map(result.lines.map(x=>[x.index,x]));
-  const out=[];
-  c.rows.forEach((r,i)=>{const m=model.get(i);if(m)out.push({r,m});});return out;
+  return reportLines(result).map(m=>({r:c.rows[m.index],m}));
 }
 const weekHasPartialCoverage=(result,index)=>result.partialWorkweeks?.some(w=>w.index===index)??false;
 function coverageWarning(result){
@@ -185,13 +183,14 @@ export function renderWorkweekPayBreakdown(card,result){
 }
 export function wordReport(c,result){
   const from=c.start,to=addDays(c.start,count[c.mode]-1),coverage=coverageWarning(result);
-  const clockNotes=sourceRows(c,result).map(({r,m})=>repeatedClockNote(c,r,m)).filter(Boolean);
+  const entries=sourceRows(c,result);
+  const clockNotes=entries.map(({r,m})=>repeatedClockNote(c,r,m)).filter(Boolean);
   return typeNames[c.mode]+' timesheet '+from+(from===to?'':' to '+to)+'\n'+
   [c.company,c.employee,c.department].filter(Boolean).join(' · ')+'\n'+
   (result.workweekReport?'Fixed workweek anchor: '+result.workweekReport.anchor+'\n'+
     (result.workweekReport.payday?'Pay date: '+result.workweekReport.payday+'\n':''):'')+
   'Time measurement: '+(c.timeMode==='elapsed'?'Elapsed in '+c.zone:'Wall clock')+'\n'+
-  sourceRows(c,result).map(({r,m})=>{
+  entries.map(({r,m})=>{
     const meal=placedMealLabel(m,c.timeMode,c.zone);
     const detail=m.leave?'Paid leave '+hhmm(m.leaveMinutes):
       r.in+'–'+r.out+(m.isOvernight?' (+1 day)':'')+', meal '+m.meal+' min, worked '+hhmm(m.worked)+
@@ -562,6 +561,8 @@ export async function startWorkbench(bi){
   let stepIndex=0;
   function setStep(index){
     stepIndex=index;
+    const date=new Date(dayNumber(state.rows[index].date)*86400000);
+    id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+monthDay.format(date);
     id('mobile-step').hidden=state.rows.length<2;
     id('step-back').disabled=index===0;
     id('step-next').disabled=index>=state.rows.length-1;
@@ -1138,7 +1139,7 @@ export async function startWorkbench(bi){
     if(blockUnfinishedRepaint())return;
     if(state.rows.length>=100){exportMsg('This card allows up to 100 shifts.');return;}
     // Keep existing controls and focus intact when appending a shift.
-    const row=rowBlank(state.rows.at(-1)?.date||state.start),index=state.rows.length;
+    const row=rowBlank(state.rows[stepIndex].date),index=state.rows.length;
     state.rows.push(row);
     formArea.insertAdjacentHTML('beforeend',shortRow(row,index));
     id('extra-rows').insertAdjacentHTML('beforeend',optionRow(row,index,state));
