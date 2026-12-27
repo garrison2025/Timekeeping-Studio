@@ -146,24 +146,7 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
         if(!shifts.length)throw new Error('No complete worked shifts are available to copy.');
         if(cards.some(x=>x.id===targetId||(x.mode===candidate.mode&&x.start===candidate.start)))throw new Error('A card already exists for the target period. It was not changed.');
         const saved=safeCard({...candidate,rev:1,updated:now()});
-        // Moving valid source punches to new dates can land in a DST gap.
-        // Apply the same dated checks as editor save; keep legacy reads structural.
-        try{
-          assertDatedElapsedPunchesExist(saved);
-          if(!saved.workweek)assertElapsedWeekAnchorExists(saved);
-          // Copy is an explicit action, not an editable partial-draft save.
-          // Refuse complete punches that conflict in the proposed card.
-          const check=timecard(saved.rows,{weekStart:saved.start,weekAt:saved.weekAt,
-            mode:saved.timeMode,zone:saved.zone,federalOvertime:saved.federalOvertime,
-            periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate,
-            ...(saved.workweek?{policyAnchor:saved.workweek.anchor}:{})});
-          // Unresolved repeated-hour choices are still allowed in the new
-          // editable card; only a definitively detected overlap blocks a copy.
-          const rejected=check.errors.find(issue=>isShiftOverlapError(issue)||(saved.workweek&&isUnplacedCrossWeekMealError(issue)));
-          if(rejected)throw new Error(saved.rows[rejected.index].date+' · '+rejected.message);
-        }catch(error){
-          throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
-        }
+        checkPeriodCopy(saved);
         atomicSave(storage,[...cards,saved]);
         return saved;
       });
@@ -214,6 +197,29 @@ export function createStore(storage, locks, now=()=>new Date().toISOString()) {
     }
   };
 }
+// Run both during review and again inside the write lock.
+export function checkPeriodCopy(saved){
+  // Moving valid source punches to new dates can land in a DST gap.
+  // Apply the same dated checks as editor save; keep legacy reads structural.
+  try{
+    assertDatedElapsedPunchesExist(saved);
+    if(!saved.workweek)assertElapsedWeekAnchorExists(saved);
+    // Copy is an explicit action, not an editable partial-draft save.
+    // Refuse complete punches that conflict in the proposed card.
+    const check=timecard(saved.rows,{weekStart:saved.start,weekAt:saved.weekAt,
+      mode:saved.timeMode,zone:saved.zone,federalOvertime:saved.federalOvertime,
+      periodDays:saved.mode==='biweekly'?14:saved.mode==='weekly'?7:1,timeOnly:saved.hideRate,
+      ...(saved.workweek?{policyAnchor:saved.workweek.anchor}:{})});
+    // Unresolved repeated-hour choices are still allowed in the new
+    // editable card; only a definitively detected overlap blocks a copy.
+    const rejected=check.errors.find(issue=>isShiftOverlapError(issue)||(saved.workweek&&isUnplacedCrossWeekMealError(issue)));
+    if(rejected)throw new Error(saved.rows[rejected.index].date+' · '+rejected.message);
+    return check;
+  }catch(error){
+    throw new Error('The next-period card for '+saved.start+' was not created. '+error.message,{cause:error});
+  }
+}
+
 export function copyPlan(card,id,withUniformRate=false) {
   const days=card.mode==='biweekly'?14:card.mode==='weekly'?7:1;
   const sourceStart=dayNumber(card.start),start=addDays(card.start,days),end=addDays(start,days-1);

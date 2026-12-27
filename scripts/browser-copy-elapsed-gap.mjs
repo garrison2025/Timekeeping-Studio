@@ -15,13 +15,14 @@ export async function assertCopyRejectsNonexistentElapsedTarget(page){
  const storage='localStorage.getItem("timekeeping-studio:v1")';
  const records='JSON.parse('+storage+').records';
  const noPrivateStatus=/(COPY_DST_PRIVATE|mailto:)/;
- async function rejectWithStatus(status,locationCheck){
+ async function rejectWithStatus(locationCheck){
   assert.equal(await page.js('document.querySelector('+JSON.stringify(dialog)+')?.open===true'),true);
   assert.match(await page.text('#cycle-copy-dates'),/2026-03-01 → 2026-03-08/);
   assert.equal(await page.js('!document.getElementById("cycle-copy-rate").checked'),true);
-  await page.click(submit);
-  await page.until('!document.getElementById("cycle-copy-dialog").open && document.querySelector('+JSON.stringify(status)+')?.textContent.includes("The next-period card for 2026-03-08 was not created.")','actual copy rejection with requested target date');
-  const message=await page.text(status);
+  assert.equal(await page.js('document.querySelector('+JSON.stringify(submit)+').disabled'),true);
+  const message=await page.text('#copy-identity');
+  assert.match(message,/The next-period card for 2026-03-08 was not created/);
+  await page.click(dialog+' button[value=cancel]');
   assert.match(message,/In clock time does not exist/);
   assert.doesNotMatch(message,noPrivateStatus);
   assert.equal(await page.js(locationCheck),true,'a rejected copy does not navigate');
@@ -39,7 +40,7 @@ export async function assertCopyRejectsNonexistentElapsedTarget(page){
 
  await page.fill('#period-start',next);
  await page.click('#copy-prior');
- await rejectWithStatus('#export-msg','location.pathname==="/" && !new URLSearchParams(location.search).has("id")');
+ await rejectWithStatus('location.pathname==="/" && !new URLSearchParams(location.search).has("id")');
  assert.equal(await page.js(storage),sourceBytes);
  assert.equal(await page.js('document.getElementById("period-start").value'),next);
  assert.equal(await page.js('document.querySelector("#shift-0 [data-key=in]").value'),'');
@@ -47,7 +48,7 @@ export async function assertCopyRejectsNonexistentElapsedTarget(page){
 
  await page.go(archive,'#record-list article');
  await page.click(copy);
- await rejectWithStatus('#library-message','location.pathname==="/my-timesheets/" && !location.search');
+ await rejectWithStatus('location.pathname==="/my-timesheets/" && !location.search');
  assert.equal(await page.js(storage),sourceBytes);
  assert.equal(await page.js('document.querySelectorAll("#record-list article").length'),1);
 

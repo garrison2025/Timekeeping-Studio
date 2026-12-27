@@ -6,7 +6,7 @@ import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} f
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,editableBackupCopy} from './core/store.mjs?v=ledger1';
+import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -118,7 +118,7 @@ function cycleCopy(store,say){
   const submit=box.querySelector('button[value=confirm]');
   function resetPreview(){
     pending=null;submit.disabled=true;rate.checked=false;rateOption.hidden=true;
-    identity.textContent='';
+    identity.textContent='';identity.classList.remove('error-line');
     for(const key of ['cycle-copy-range','cycle-copy-omissions','cycle-copy-dates','cycle-copy-rate-label'])id(key).replaceChildren();
   }
   let pending=null;
@@ -139,20 +139,35 @@ function cycleCopy(store,say){
     const targetId=makeId(),plan=copyPlan(source,targetId);
     if(!plan.shifts.length)throw new Error('No complete worked shifts are available to copy.');
     if(store.read().some(c=>c.mode===source.mode&&c.start===plan.candidate.start))throw new Error('A card already exists for the target period. It was not changed.');
-    let totals;
-    try{totals=calculateStoredTimecard({...plan.candidate,hideRate:true});}
-    catch{totals={valid:false};} // The save path reports the precise dated validation error.
-    identity.textContent=label(source)+' · '+(totals.valid?'Worked hours in new period '+hhmm(totals.totalMinutes):'Hours unavailable until all shifts are valid');
+    let totals,blocked;
+    try{totals=checkPeriodCopy({...plan.candidate,hideRate:true});}
+    catch(error){blocked=error.message;}
+    const issue=totals?.errors[0];
+    const summary=blocked||(totals.valid?'Worked hours in new period '+hhmm(totals.totalMinutes):
+      'Hours unavailable. Review '+(plan.candidate.rows[issue?.index]?.date||'the new card')+' after copying. '+(issue?.message||''));
+    identity.textContent=label(source)+' · '+summary;
+    identity.classList.toggle('error-line',Boolean(blocked));
     id('cycle-copy-range').textContent=source.start+' → '+plan.candidate.start+' through '+plan.end+' · '+plan.shifts.length+' worked shift(s).';
     id('cycle-copy-omissions').textContent=plan.leaveSkipped+' paid leave row(s) and '+plan.incompleteSkipped+' incomplete shift(s) skipped. Notes, department, project tags, signatures or previous daylight-saving choices are not copied. '+(plan.candidate.workweek?'The fixed workweek anchor is retained; the new pay date is blank. ':'')+(plan.rateAllowed?'No hourly rates are copied unless you opt in below.':'Prior rates are mixed, unavailable or hidden, so no rate will be copied.');
+    const lines=new Map(totals?.lines.map(line=>[plan.candidate.rows[line.index],line]));
     const grouped=new Map();
-    for(const shift of plan.shifts){
-      const key=shift.sourceDate+' → '+shift.targetDate;
-      if(!grouped.has(key))grouped.set(key,[]);
-      grouped.get(key).push(shift.row.in+'–'+shift.row.out+(shift.row.overnight?' +1':''));
+    for(const {sourceDate,targetDate,row} of plan.shifts){
+      const key=sourceDate+' → '+targetDate;
+      if(!grouped.has(key)){
+        const item=document.createElement('li'),heading=document.createElement('strong');
+        heading.textContent=key;item.append(heading);grouped.set(key,item);
+      }
+      const line=lines.get(row),detail=document.createElement('div');
+      const nextDay=line?.isOvernight??(row.out<row.in||row.overnight);
+      const parts=[row.in+'–'+row.out+(nextDay?' (next day)':'')];
+      if(Number(row.meal)>0)parts.push(row.meal+' min unpaid meal'+(row.mealStart?' at '+row.mealStart:''));
+      if(Number(row.paidBreak)>0)parts.push(row.paidBreak+' min paid rest');
+      if(totals?.valid&&line)parts.push(hhmm(line.worked)+' worked');
+      detail.textContent=parts.join(' · ');
+      grouped.get(key).append(detail);
     }
-    const dates=id('cycle-copy-dates');
-    dates.replaceChildren(...[...grouped].map(([day,times])=>{const item=document.createElement('li');item.textContent=day+' · '+times.join(', ');return item;}));
+    id('cycle-copy-dates').replaceChildren(...grouped.values());
+    if(blocked)return;
     rate.checked=false;rateOption.hidden=!plan.rateAllowed;
     id('cycle-copy-rate-label').textContent=plan.rateAllowed?'Use '+money(plan.uniformRate)+' per hour for the copied shifts, only if it still applies.':'';
     submit.disabled=false;pending={source,opened,mayCopy,targetId};
