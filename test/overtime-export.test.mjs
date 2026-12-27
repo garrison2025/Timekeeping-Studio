@@ -43,13 +43,13 @@ test('empty or invalid worksheet fails closed without any partial or previous am
  }
 });
 
-test('manual results explain differing line and total rounding only in the paid view',()=>{
+test('manual results explain differing line and total rounding regardless of export settings',()=>{
  const note='The total is rounded once from unrounded amounts, so it can differ from the sum of displayed line estimates.';
  const tiny=[make('0','1','0.29','10'),make('0','1','0.20','15'),make('0','1','0.15','20')];
  const result=overtimeWorksheet(tiny);
  assert.deepEqual(result.lines.map(line=>line.cents),[0,1,1]);
  assert.equal(overtimeScreenStatus(result), 'Estimated before deductions: $0.01 · 0:03 total time · '+note);
- assert.equal(overtimeScreenStatus(result,true), 'Estimated before deductions: $0.01 · 0:03 total time');
+ assert.equal(overtimeScreenStatus(result,true), 'Estimated before deductions: $0.01 · 0:03 total time · '+note);
  assert.ok(overtimeCsv(tiny,result).includes(note));
  assert.ok(overtimePrint(tiny,result).includes(note));
  const thirds=Array.from({length:3},()=>make('0','20','10','10'));

@@ -1,8 +1,9 @@
+import {attachDraft} from './draft.mjs';
 import {startWorkbench,startSaved} from './workbench.mjs?v=planning2';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
-import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=planning2';
+import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=drafts1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
-import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs';
+import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs?v=drafts1';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
 const id=s=>document.getElementById(s);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -42,6 +43,7 @@ function startOvertime(){
   const rows=[];
   const container=id('ot-rows'), csv=id('ot-csv'), print=id('ot-print'), report=id('print-report'), notice=id('ot-export-message');
   const hide=id('ot-hide-pay'), excel=id('ot-xlsx');
+  hide.checked=hide.defaultChecked; base.value=base.defaultValue;
   hide.addEventListener('change',calc);
   excel.addEventListener('click',()=>{
     if(!canExportOvertime(work))return;
@@ -58,9 +60,9 @@ function startOvertime(){
   const mark=(i,k)=>' data-i="'+i+'" data-k="'+k+'" aria-label="'+({date:'Date',description:'Description',hours:'Hours',minutes:'Minutes',rate:'Hourly rate',multiplier:'Pay type'}[k])+' for pay line '+(i+1)+'" aria-describedby="ot-err-'+i+'"';
   function render(){
     container.innerHTML=rows.map((r,i)=>{
-      const field=(k,l,type,attrs='')=>'<label>'+l+' <input type="'+type+'"'+mark(i,k)+' value="'+e(r[k])+'" '+attrs+'></label>';
+      const field=(k,l,type,attrs='')=>'<label>'+l+' <input autocomplete="off" type="'+type+'"'+mark(i,k)+' value="'+e(r[k])+'" '+attrs+'></label>';
       return '<div class="overtime-row">'+field('date','Date','date')+field('description','Description','text','maxlength="150"')+field('hours','Hours','number','min="0" max="24"')+field('minutes','Minutes','number','min="0" max="59"')+field('rate','Hourly rate','text','inputmode="decimal" maxlength="10"')+
-      '<label>Pay type <select'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
+      '<label>Pay type <select autocomplete="off"'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
     }).join('');
     calc();
   }
@@ -95,7 +97,7 @@ function startOvertime(){
       const row=id('ot-err-'+i).closest('.overtime-row');
       row.classList.toggle('invalid',!!error);for(const el of row.querySelectorAll('input,select')){if(error)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');}
     });
-    const out=id('ot-result'),status=overtimeScreenStatus(work,hide.checked);
+    const out=id('ot-result'),status=overtimeScreenStatus(work);
     if(canExportOvertime(work))resultMetrics(out,[
       {kind:'main',lead:'Estimated before deductions: ',value:money(work.cents)},
       {kind:'stat',value:hhmm(work.minutes),tail:' total time'},
@@ -118,11 +120,29 @@ function startOvertime(){
   window.addEventListener('beforeprint',renderPrint);
   window.addEventListener('afterprint',()=>report.replaceChildren());
   rows.push(blank(),blank(),blank());render();
+  const saveDraft=attachDraft({
+    key:'overtime',anchor:id('rate-title').closest('section'),
+    incomplete:()=>unfinishedFields().length>0,
+    read:()=>({base:base.value,hide:hide.checked,rows:rows.map(row=>({...row}))}),
+    apply:data=>{
+      if(typeof data.base!=='string'||typeof data.hide!=='boolean'||!Array.isArray(data.rows)||
+        !data.rows.length||data.rows.length>100||data.rows.some(row=>
+          !Object.keys(blank()).every(k=>typeof row[k]==='string')||!['10','15','20'].includes(row.multiplier)))
+        throw Error('Invalid worksheet draft');
+      base.value=data.base; hide.checked=data.hide;
+      rows.splice(0,rows.length,...data.rows.map(row=>({...row})));
+      showRates(); render();
+      if([...container.querySelectorAll('input')].some(el=>el.value!==rows[el.dataset.i][el.dataset.k]))
+        throw Error('Invalid worksheet input');
+    }
+  });
+  base.addEventListener('input',saveDraft);
+  hide.addEventListener('change',saveDraft);
   container.addEventListener('input',event=>{
     const el=event.target;
     if(!el.dataset.k)return;
     if(!el.validity.badInput)rows[+el.dataset.i][el.dataset.k]=el.value;
-    calc();
+    calc();saveDraft();
   });
   container.addEventListener('click',event=>{
     const button=event.target.closest('button[data-remove]');
@@ -131,26 +151,28 @@ function startOvertime(){
     if(!row||blockUnfinished(index))return;
     const unfinished=unfinishedRows().has(index);
     if((hasEntry(row)||unfinished)&&!window.confirm('Remove pay line '+(index+1)+' and discard its entered values?'))return;
-    rows.splice(index,1);if(!rows.length)rows.push(blank());render();
+    rows.splice(index,1);if(!rows.length)rows.push(blank());render();saveDraft();
     const next=container.querySelectorAll('button[data-remove]')[Math.min(index,rows.length-1)];
     (next||id('ot-add')).focus();
   });
   id('ot-add').addEventListener('click',()=>{
     if(blockUnfinished())return;
     if(rows.length>=100){id('ot-result').textContent='At most 100 pay lines.';return;}
-    rows.push(blank());render();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
+    rows.push(blank());render();saveDraft();container.querySelectorAll('.overtime-row')[rows.length-1]?.querySelector('input').focus();
   });
   id('ot-example').addEventListener('click',()=>{
     // Preserve partial input as well as already calculable rows.
     if((rows.some(hasEntry)||unfinishedRows().size)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
-    rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours,minutes:'0',rate:'20',multiplier})));render();
+    rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours:String(hours),minutes:'0',rate:'20',multiplier:String(multiplier)})));render();saveDraft();
   });
 }
 function startPto(){
   const form=id('ptoform'),out=id('pto-result');
   const payrollBox=id('pto-pay-adjustments'),payrollToggle=form.elements.useConfirmedPayroll,
     payrollFields=id('pto-pay-adjustment-fields'),confirmedThrough=form.elements.confirmedPayThrough;
+  // Firefox can restore form history before module startup. Capture only clean defaults.
+  form.reset();
   form.elements.balanceDate.value=localToday();
   form.elements.projectDate.value=addDays(localToday(),90);
   function freq(){
@@ -311,7 +333,7 @@ function startPto(){
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
       resultMetrics(out,[
         {kind:'main',lead:'Projected balance: ',value:hours(data.hundredths)},
-        {kind:'stat',lead:'Estimated credits ',value:hours(data.accrued),tail:' in '+data.credits+' credit event(s)'},
+        {kind:'stat',lead:'Estimated credits ',value:hours(data.accrued),tail:' in '+data.credits+' credit event(s) · '+data.scheduledCredits+' scheduled · '+(data.scheduledCredits-data.credits)+' fully blocked by cap'},
         {kind:'stat',lead:'Carryover removed ',value:hours(data.carryLost)},
         {kind:'stat',lead:'Not accrued at max cap ',value:hours(data.capLost)},
         {kind:'stat',value:data.days.toFixed(2),tail:' workdays'},
@@ -328,12 +350,35 @@ function startPto(){
   const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name)
     .map(field=>[field.name,field.value,field.validity?.badInput===true,field.type==='checkbox'&&field.checked]));
   let untouched=inputState();
+  const fields=[...form.elements].filter(el=>el.name);
+  const saveDraft=attachDraft({
+    key:'pto',anchor:form,
+    incomplete:()=>fields.some(el=>el.validity.badInput),
+    read:()=>Object.fromEntries(fields.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value])),
+    apply:data=>{
+      for(const el of fields){
+        const value=data[el.name];
+        if(el.type==='checkbox'){
+          if(typeof value!=='boolean')throw Error('Invalid checkbox');
+          el.checked=value;
+        }else{
+          if(typeof value!=='string')throw Error('Invalid draft field');
+          el.value=value;
+          if(el.value!==value)throw Error('Invalid draft value');
+        }
+      }
+      clearProjection();syncOpeningBasis();checkOpening();
+      payrollBox.open=payrollToggle.checked&&!payrollToggle.disabled;
+    }
+  });
+  form.addEventListener('input',saveDraft);
+  form.addEventListener('change',saveDraft);
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
     const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
     payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
-    syncOpeningBasis();untouched=inputState();calc();
+    syncOpeningBasis();untouched=inputState();calc();saveDraft();
   });
 }
 function startDurationConverter(){

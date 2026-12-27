@@ -566,3 +566,12 @@ t('review hints locate advanced fields, including repeated local hours, without 
   assert.equal(result.totalMinutes,null);
  }
 });
+
+t('PTO distinguishes scheduled, partially credited and fully blocked events',()=>{
+ const plan={hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-02-28',
+   balance:'25',max:'30',annual:'120',frequency:'monthly',negative:'warn'};
+ const result=ptoProjection(plan);
+ assert.deepEqual([result.scheduledCredits,result.credits,result.accrued,result.capLost],[2,1,500,1500]);
+ const full=ptoProjection({...plan,balance:'30'});
+ assert.deepEqual([full.scheduledCredits,full.credits,full.accrued,full.capLost],[2,0,0,2000]);
+});
