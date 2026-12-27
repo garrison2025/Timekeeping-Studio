@@ -1,4 +1,4 @@
-import {addDays,clock,dayNumber,elapsedClockOccurrence,placedMealLabel,rateCents} from './time.mjs';
+import {reportLines,addDays,clock,dayNumber,elapsedClockOccurrence,placedMealLabel,rateCents} from './time.mjs';
 
 export const xlsxMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const nspace='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -129,7 +129,7 @@ export function filledTimesheetXlsx(card,result){
   if(showPay){widths.push(15);cols.push('Hourly rate USD');}
   const basis=card.timeMode==='elapsed'?'Elapsed':'Wall clock';
   const rows=[null,title(names[card.mode]+' timesheet',widths.length),[data('Timesheet',S.sub)],null,label('Company',card.company),label('Employee',card.employee),label('Department',card.department),[data('Period',S.label),dt(card.start),dt(addDays(card.start,periods[card.mode]-1))],label('Time basis',basis+(card.timeMode==='elapsed'?' · '+card.zone:'')),heads(cols)];
-  for(const x of result.lines){
+  for(const x of reportLines(result)){
     const s=card.rows[x.index];
     // This is an allowlist; e.g. no local IDs, revision, arbitrary keys or pay-dependent notes.
     rows.push([dt(s.date),x.leave?'Paid leave':'Worked',x.leave?null:tm(s.in),x.leave?null:tm(s.out),x.isOvernight?'Yes':null,x.leave?null:m(x.meal),x.leave?null:m(x.paidBreak),x.leave?null:dur(x.worked),x.leave?null:hour(x.worked),x.leave?m(x.leaveMinutes):null,clockBasisCell(basis,card,s,x),...(showProject?[wrapped(s.project,25)]:[]),...(showPay?[usd(x.rate)]:[])]);
