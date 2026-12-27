@@ -1,4 +1,4 @@
-import {attachDraft} from './draft.mjs';
+import {attachDraft} from './draft.mjs?v=retain1';
 import {startWorkbench,startSaved} from './workbench.mjs?v=planning2';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=drafts1';
@@ -24,6 +24,31 @@ function resultMetrics(out,parts){
   });
   out.replaceChildren(fragment);
 }
+// Use the same time-only projection and activity rows as the actual exports.
+function reviewExport(trigger,content){
+  trigger.addEventListener('click',()=>{
+    const dialog=document.createElement('dialog');
+    dialog.className='export-review';
+    dialog.setAttribute('aria-labelledby','review-heading');
+    dialog.innerHTML='<h2 id="review-heading">Review before exporting</h2><p class="hint"></p><div class="review-body" tabindex="0"></div><div class="actions"><button class="secondary" type="button" autofocus>Cancel</button><button type="button" id="review-export">Continue</button></div>';
+    const projection=content();
+    if(!projection)return;
+    const body=dialog.querySelector('.review-body');
+    body.innerHTML=projection.html;
+    dialog.querySelector('p').textContent=projection.note;
+    document.body.append(dialog);
+    const close=()=>{dialog.close();dialog.remove();trigger.focus();};
+    dialog.oncancel=event=>{event.preventDefault();close();};
+    dialog.querySelector('button').onclick=close;
+    const go=dialog.querySelector('#review-export');
+    go.textContent=trigger.id==='ot-print'?'Print / PDF':trigger.id==='ot-xlsx'?'Download Excel':'Download CSV';
+    go.onclick=()=>{
+      close();
+      if(content()?.html===projection.html)trigger.dispatchEvent(new Event('approved-export'));
+    };
+    dialog.showModal();
+  });
+}
 function startOvertime(){
   const base=id('rate-check'),preview=id('rate-preview');
   function showRates(){
@@ -45,7 +70,7 @@ function startOvertime(){
   const hide=id('ot-hide-pay'), excel=id('ot-xlsx');
   hide.checked=hide.defaultChecked; base.value=base.defaultValue;
   hide.addEventListener('change',calc);
-  excel.addEventListener('click',()=>{
+  excel.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
     try{
       const projection=manualReport(rows,work,!hide.checked);
@@ -54,6 +79,10 @@ function startOvertime(){
     }catch{notice.textContent='The Excel download could not start.';}
   });
   let work;
+  for(const trigger of [excel,csv,print])reviewExport(trigger,()=>canExportOvertime(work)?{
+    html:overtimePrint(rows,work,hide.checked),
+    note:hide.checked?'Time only. Check descriptions for private details.':'Includes wages and rates. Check descriptions before sharing.'
+  }:null);
   const renderPrint=()=>{report.innerHTML=overtimePrint(rows,work,hide.checked);};
   const blank=()=>({date:'',description:'',hours:'',minutes:'',rate:'',multiplier:'10'});
   const hasEntry=(r)=>Boolean(r.date||r.description||r.hours||r.minutes||r.rate||r.multiplier!=='10');
@@ -105,14 +134,14 @@ function startOvertime(){
     ]);
     else out.textContent=status;
   }
-  csv.addEventListener('click',()=>{
+  csv.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
     try{
       saveDownload(overtimeCsv(rows,work,hide.checked),hide.checked?'manual-time-only.csv':'manual-overtime-estimate.csv','text/csv;charset=utf-8');
       notice.textContent='CSV download started. Check Downloads.';
     }catch{notice.textContent='The CSV download could not start.';}
   });
-  print.addEventListener('click',()=>{
+  print.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
     try{renderPrint();window.print();notice.textContent='Choose Save as PDF in the print dialog.';}
     catch{notice.textContent='The print dialog could not open.';}
@@ -245,7 +274,14 @@ function startPto(){
   },true);
   view.addEventListener('click',()=>{preferTable=!preferTable;syncView();});
   narrow.addEventListener('change',syncView);
-  id('pto-csv').addEventListener('click',()=>{
+  reviewExport(id('pto-csv'),()=>{
+    if(!activity)return null;
+    if(activity.inputs!==inputState()){
+      clearProjection();out.textContent='Inputs changed. Project your balance again before downloading.';return null;
+    }
+    return {html:ledger.innerHTML,note:'Private leave activity. Check credits, usage and closing balances.'};
+  });
+  id('pto-csv').addEventListener('approved-export',()=>{
     if(!activity)return;
     if(activity.inputs!==inputState()){
       clearProjection();
@@ -349,10 +385,11 @@ function startPto(){
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
   const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name)
     .map(field=>[field.name,field.value,field.validity?.badInput===true,field.type==='checkbox'&&field.checked]));
-  let untouched=inputState();
+  const blankState=inputState();
+  let untouched=blankState;
   const fields=[...form.elements].filter(el=>el.name);
   const saveDraft=attachDraft({
-    key:'pto',anchor:form,
+    key:'pto',anchor:form,resetExample:()=>{untouched=blankState;},
     incomplete:()=>fields.some(el=>el.validity.badInput),
     read:()=>Object.fromEntries(fields.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value])),
     apply:data=>{
