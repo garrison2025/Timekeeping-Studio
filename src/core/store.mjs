@@ -63,7 +63,7 @@ function parseEnvelope(text) {
 }
 const payload = list => JSON.stringify({format:SIGNATURE,version:list.some(c=>Object.hasOwn(c,'workweek'))?2:1,records:list});
 const fitsBackup=text=>new TextEncoder().encode(text).length<=BACKUP_LIMIT;
-function portablePayload(list){
+export function portablePayload(list){
   const normal=payload(list);
   if(fitsBackup(normal))return normal;
   // Older/sparse v1 archives can grow past the restore limit after defaults

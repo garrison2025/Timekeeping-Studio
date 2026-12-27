@@ -452,6 +452,23 @@ try{
  const target=records.find(c=>c.id!=='copy-fixture-source'), kept=records.find(c=>c.id==='copy-fixture-source');
  assert.equal(target.start,'2026-12-14');assert.equal(target.notes,'');assert.equal(target.signature,'');assert.equal(target.rows[0].rate,'');assert.equal(target.rows[0].project,'');assert.ok(target.rows.every(x=>x.kind!=='leave'));
  assert.equal(kept.notes,'REMOVE ONE-OFF NOTE');assert.equal(kept.rows[1].leaveMinutes,'480');
+ // An ambiguous period needs a deliberate source selection. Rate consent
+ // must never carry over from a different employee.
+ const {browserContextId:chooseCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
+ const choose=await tab(chooseCtx);
+ await choose.cmd('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+ await choose.go('/','#shift-0 input');
+ const alternative={...source,id:'copy-second-person',employee:'Worker Two',company:'Two Co',rows:[{...source.rows[0],out:'12:30'}]};
+ await choose.js('localStorage.setItem("timekeeping-studio:v1",'+JSON.stringify(JSON.stringify({format:'Timekeeping Studio',version:1,records:[source,alternative]}))+')');
+ await choose.fill('#period-start','2026-12-14');await choose.click('#copy-prior');
+ assert.equal(await choose.js('document.querySelector("#cycle-copy-dialog button[value=confirm]").disabled'),true);
+ await choose.fill('#copy-source','0');await choose.click('#cycle-copy-rate');
+ await choose.fill('#copy-source','1');
+ assert.match(await choose.text('#copy-identity'),/Worker Two.*Two Co.*3:00/);
+ assert.equal(await choose.js('!document.querySelector("#cycle-copy-rate").checked && document.querySelector("#cycle-copy-dialog").scrollWidth<=document.querySelector("#cycle-copy-dialog").clientWidth'),true);
+ await choose.click('#cycle-copy-dialog button[value=confirm]');
+ await choose.until('document.querySelector("#employee").value==="Worker Two"','selected employee copied');
+ await cdp('Target.disposeBrowserContext',{browserContextId:chooseCtx});
  const cycleSaved=await tab(cycleContext);await cycleSaved.go('/my-timesheets/','#record-list article');
  await cycleSaved.click('[data-copy="copy-fixture-source"]');
  assert.match(await cycleSaved.text('#library-message'),/already exists.*not changed/);
@@ -626,6 +643,13 @@ try{
  await overlap.fill('#shift-7 [data-key=in]','09:30');await overlap.fill('#shift-7 [data-key=out]','10:00');
  assert.match(await overlap.text('#problem-7'),/Overlaps shift 1 by 30 minutes \(wall clock\)/);
  assert.equal(await overlap.js('document.querySelector("#csv").disabled && document.querySelector("#print").disabled'),true);
+ assert.equal(await overlap.text('#shift-0 .fold-day b'),'Check');
+ await overlap.fill('#shift-7 [data-key=in]','18:00');await overlap.fill('#shift-7 [data-key=out]','20:00');
+ assert.equal(await overlap.text('#shift-0 .fold-day b'),'9:30');
+ assert.match(await overlap.text('#split-days summary'),/9:30 worked/);
+ await overlap.click('#split-days summary');
+ await overlap.click('#split-days button:last-of-type');
+ assert.equal(await overlap.js('document.activeElement.dataset.row'),'7');
  const {browserContextId:t10Context}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  const t10=await tab(t10Context);await t10.go('/','#shift-0 input');
  await t10.fill('#period-start','2026-12-14');
@@ -1353,7 +1377,7 @@ try{
  await restoreTarget.go('/?id='+rescueRecord.id,'#shift-0 input');
  assert.equal(await restoreTarget.js('document.querySelector("#notes").value'),'SYNTHETIC UNSAVED, 中文');
  assert.equal(await restoreTarget.js('document.querySelector("#shift-0 [data-key=in]").value+":"+document.querySelector("#shift-0 [data-key=out]").value'),'09:00:');
- // Bulk deletion reviews the exact archive and is reversible only via an existing JSON backup.
+ // Bulk deletion reviews the exact archive. Reload expires in-memory undo.
  await restoreTarget.go('/my-timesheets/','#record-list article');
  await restoreTarget.click('#clear-cards');
  await restoreTarget.until('document.querySelector("#confirm-dialog").open','bulk delete review');
@@ -1373,7 +1397,7 @@ try{
  await restoreTarget.until('document.querySelector("#clear-cards").disabled && !document.querySelector("#record-list article")','confirmed archive deletion');
  assert.equal(await clearEditor.js('JSON.parse(localStorage.getItem("timekeeping-studio:v1")).records.length'),0);
  await restoreTarget.go('/my-timesheets/','#clear-cards');
- assert.equal(await restoreTarget.js('document.querySelector("#clear-cards").disabled'),true);
+ assert.equal(await restoreTarget.js('document.querySelector("#clear-cards").disabled && document.querySelector("#undo-delete").hidden'),true);
  await selectFile(mixedBackup,restoreTarget);await restoreTarget.click('#restore-button');
  await restoreTarget.until('document.querySelector("#confirm-dialog").open','restore after bulk delete');
  await restoreTarget.click('#confirm-dialog button[value=confirm]');
@@ -1408,6 +1432,11 @@ try{
  await restoreTarget.click('#confirm-dialog button[value=confirm]');
  await restoreTarget.until('document.querySelector("#clear-cards").disabled && document.querySelector("#library-message").textContent.includes("removed")','IndexedDB clear succeeds');
  assert.equal(JSON.parse(await restoreTarget.js(ledgerBytes)).records.length,0);
+ await restoreTarget.click('#undo-delete');
+ await restoreTarget.until('document.querySelector("#undo-delete").hidden && document.querySelector("#record-list article")','IndexedDB undo restores saved cards');
+ assert.deepEqual(JSON.parse(await restoreTarget.js(ledgerBytes)),persisted);
+ await restoreTarget.click('#clear-cards');await restoreTarget.click('#confirm-dialog button[value=confirm]');
+ await restoreTarget.until('document.querySelector("#clear-cards").disabled','clear restored cards');
  await selectFile(mixedBackup,restoreTarget);await restoreTarget.click('#restore-button');
  await restoreTarget.until('document.querySelector("#confirm-dialog").open','IndexedDB backup review');
  await restoreTarget.click('#confirm-dialog button[value=confirm]');
@@ -1914,6 +1943,9 @@ try{
  const projectText='PROJECTWRAPBEGIN fictional greenhouse inspection and equipment handover where the label must wrap PROJECTWRAPEND';
  await bi.fill('#advanced-shifts [data-row="0"][data-key=project]',projectText);
  await bi.click("#shift-13 .fold-day");
+ await bi.click('#privacy-switch');
+ assert.match(await bi.text('#add-shift'),/Sun Dec 20/);
+ await bi.click('#privacy-switch');
  assert.match(await bi.text("#add-shift"),/Sun Dec 20/);
  // 34 contiguous 10-minute shifts and one overnight start on the second Sunday;
  // both page sizes must fit dates, clock punches, and the next-day annotation.
