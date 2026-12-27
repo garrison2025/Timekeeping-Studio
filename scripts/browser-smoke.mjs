@@ -469,7 +469,7 @@ try{
  assert.equal(await copyOverlap.js('document.querySelector("#cycle-copy-dialog").open'),true);
  await copyOverlap.click('#cycle-copy-dialog button[value=confirm]');
  await copyOverlap.until('document.querySelector("#library-message").textContent.includes("was not created")','overlapping next-period copy rejected');
- assert.match(await copyOverlap.text('#library-message'),/2026-12-14.*Overlaps shift 2 by 60 minutes/);
+ assert.match(await copyOverlap.text('#library-message'),/2026-12-14.*Overlaps shift 8 by 60 minutes/);
  assert.equal(await copyOverlap.js('localStorage.getItem("timekeeping-studio:v1")'),overlapArchive);
  await copyOverlap.go('/my-timesheets/','#record-list article');
  assert.equal(await copyOverlap.js('document.querySelectorAll("#record-list article").length'),1);
@@ -1913,6 +1913,8 @@ try{
  await bi.click('#advanced-shifts > summary');
  const projectText='PROJECTWRAPBEGIN fictional greenhouse inspection and equipment handover where the label must wrap PROJECTWRAPEND';
  await bi.fill('#advanced-shifts [data-row="0"][data-key=project]',projectText);
+ await bi.click("#shift-13 .fold-day");
+ assert.match(await bi.text("#add-shift"),/Sun Dec 20/);
  // 34 contiguous 10-minute shifts and one overnight start on the second Sunday;
  // both page sizes must fit dates, clock punches, and the next-day annotation.
  await bi.js('(()=>{for(let n=0;n<35;n++){document.querySelector("#add-shift").click();const last=[...document.querySelectorAll(".shift.quick")].at(-1);for(const [key,min] of (n===34?[["in",22*60],["out",6*60+30]]:[["in",n*10],["out",(n+1)*10]])){const f=last.querySelector("[data-key="+key+"]");f.value=String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0");f.dispatchEvent(new Event("input",{bubbles:true}));}}return true;})()');
