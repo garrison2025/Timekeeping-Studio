@@ -729,7 +729,9 @@ export async function startWorkbench(bi){
     range.textContent=format.formatRange(new Date(start*86400000),new Date((start+days-1)*86400000));
     id('prev-period').disabled=start-days<dayNumber('1900-01-01');
     id('next-period').disabled=start+days>dayNumber(MAX_CARD_START);
-    if(advanced)id('advanced-shifts').open=true;if(row!=null&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
+    if(advanced)id('advanced-shifts').open=true;
+    // A previously focused field must not override a newer date selection.
+    if(row!=null&&Number(row)===stepIndex&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
     calculate();
   }
   const presetTarget=id('preset-shift'),presetKind=id('preset-kind'),presetApply=id('preset-apply');
