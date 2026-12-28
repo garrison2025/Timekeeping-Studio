@@ -1,3 +1,4 @@
+import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs';
 import {mountPlanning} from './planning-ui.mjs';
 import {workedMinutes} from './core/clock-input.mjs?v=hours1';
@@ -584,6 +585,18 @@ export async function startWorkbench(bi){
   const store=localTimeStore();
   try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
   const loaded=loadedState(store,bi?'biweekly':'weekly');
+  if(!location.search&&!location.hash){
+    try{
+      const last=store.read().slice().sort((a,b)=>b.updated.localeCompare(a.updated))[0];
+      if(last){
+        const link=document.createElement('a');
+        link.className='resume-card';
+        link.href=(last.mode==='biweekly'?'/biweekly-time-card-calculator/':'/')+'?id='+encodeURIComponent(last.id);
+        link.textContent='Continue last saved '+last.mode+' card · '+last.start;
+        id('save-state').after(link);
+      }
+    }catch{/* Archive warnings are handled in My Timesheets. */}
+  }
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
   let writeDone=null, ruleSaving=false;
   let loadedSnapshot=state.rev?structuredClone(state):null;
@@ -831,6 +844,7 @@ export async function startWorkbench(bi){
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
+  const refreshEstimate=mountReview();
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
   },()=>blockUnfinishedRepaint()||ruleSaving);
@@ -1017,6 +1031,7 @@ export async function startWorkbench(bi){
         id('leave-reviewed').onchange=syncExportAvailability;
       }
     }
+    refreshEstimate(state,result);
     syncGrid(result);
     syncExportAvailability();
   }

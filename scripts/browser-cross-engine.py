@@ -244,7 +244,16 @@ def run(engine, base, mode):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
         expect(page.locator("#week-change")).to_contain_text("−10:00")
+        expect(page.locator(".ot-state button")).to_have_attribute("aria-pressed", "true")
+        page.locator(".stub-check summary").click()
+        page.locator("#stub-3").fill("1590.00")
+        expect(page.locator(".stub-check")).to_contain_text("−$60.00")
+        page.locator("#appearance").click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
         go("/overtime-calculator/", "#ot-example")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        page.locator("#appearance").click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
         page.locator("#ot-example").click()
         page.locator("#ot-hide-pay").check()
         page.locator("#ot-xlsx").click()
@@ -268,6 +277,7 @@ def run(engine, base, mode):
         page.locator("#pto-example").click()
         expect(page.locator("#pto-result .summary-main .summary-value")).to_have_text("14.00 h")
         expect(page.locator("#ledger tbody tr")).to_have_count(2)
+        expect(page.locator("#pto-trend")).to_contain_text("17.00 h expires")
 
         # The date remains visible when the narrow ledger is panned sideways.
         ledger = page.locator("#ledger")

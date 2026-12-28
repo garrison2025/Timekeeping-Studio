@@ -1,5 +1,6 @@
+import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=quick1';
-import {startWorkbench,startSaved} from './workbench.mjs?v=quick1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=review1';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=quick1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -50,6 +51,7 @@ function reviewExport(trigger,content){
   });
 }
 function startOvertime(){
+  const compare=mountComparison(id('ot-result'));
   const base=id('rate-check'),preview=id('rate-preview');
   function showRates(){
     base.removeAttribute('aria-invalid');
@@ -133,6 +135,8 @@ function startOvertime(){
       ...status.split(' · ').slice(2).map(tail=>({kind:'note',tail}))
     ]);
     else out.textContent=status;
+    compare(canExportOvertime(work)&&!hide.checked?[...[10,15,20].map(m=>work.lines.reduce((total,line)=>
+      total+(Number(rows[line.index].multiplier)===m?line.mins:0),0)),work.cents]:null);
   }
   csv.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
@@ -299,7 +303,11 @@ function startPto(){
       downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
     }
   });
+  const chart=document.createElement('section');
+  chart.id='pto-trend';chart.className='insight';chart.hidden=true;
+  out.after(chart);
   const clearLedger=()=>{
+    chart.replaceChildren();chart.hidden=true;
     activity=null;
     list.replaceChildren();
     list.hidden=view.hidden=true;
@@ -359,6 +367,7 @@ function startPto(){
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
       input.goalHours=goal.value;
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
+      chart.innerHTML=ptoTrend(data,input);chart.hidden=false;
       if(data.ledger.length){
         activity={inputs:inputState(),rows:data.ledger};
         download.hidden=false;
