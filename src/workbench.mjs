@@ -159,7 +159,7 @@ function cycleCopy(store,say){
     const lines=new Map(totals?.lines.map(line=>[plan.candidate.rows[line.index],line]));
     const grouped=new Map();
     for(const {sourceDate,targetDate,row} of plan.shifts){
-      const key=dateLabel(sourceDate)+' → '+dateLabel(targetDate;
+      const key=dateLabel(sourceDate)+' → '+dateLabel(targetDate);
       if(!grouped.has(key)){
         const item=document.createElement('li'),heading=document.createElement('strong');
         heading.textContent=key;item.append(heading);grouped.set(key,item);
