@@ -733,3 +733,21 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 #copy-identity:not(:empty){background:#eef3e6;color:#254335;border-radius:10px;padding:.75rem;font-weight:650}
 #split-days details{margin-block:.6rem}
 #split-days button{margin:.25rem .5rem .25rem 0;max-width:100%;min-height:44px;white-space:normal}
+
+.draft-tools{margin:0 0 1rem;border:1px solid var(--line);border-radius:16px;background:var(--paper);padding:.65rem 1rem;overflow-wrap:anywhere}
+.draft-tools .actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.25rem 0}
+.draft-tools .actions span{flex:1 1 12rem}
+.draft-tools details{border-top:1px solid var(--line);margin-top:.5rem;padding:.45rem 0}
+.draft-tools summary{color:var(--accent);font-weight:650;cursor:pointer;padding:.5rem 0}
+.draft-tools label{display:flex;align-items:center;gap:.6rem}
+.draft-tools input[type=checkbox]{width:1.2rem;height:1.2rem;flex:none}
+.draft-tools p{margin:.5rem 0}
+.draft-tools p:empty{display:none}
+.draft-tools button,.export-review button{min-height:44px}
+.export-review{width:min(92vw,52rem);max-height:92dvh;padding:1rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:1rem}
+.export-review::backdrop{background:#16252f88}
+.export-review .review-body{overflow:auto;max-height:50dvh;border-block:1px solid var(--line);font-size:.94rem}
+.export-review .review-body :is(h1,h2){font-size:1rem;letter-spacing:normal}
+.export-review .review-body table{width:100%;white-space:nowrap}
+.export-review .actions{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}
+@media print{.draft-tools,.export-review{display:none!important}}

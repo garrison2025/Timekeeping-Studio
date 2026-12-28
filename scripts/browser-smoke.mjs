@@ -1657,7 +1657,7 @@ try{
   return {path,text:file.stdout};
  };
  const otCsv=async(tag)=>{
-  await ot.click('#ot-csv');
+  await ot.click('#ot-csv'); await ot.click('#review-export');
   const path=await capturedDownload(/^manual-overtime-estimate\.csv$/);
   const bytes=await readFile(path);await unlink(path);
   assert.deepEqual([...bytes.subarray(0,3)],[239,187,191]);
@@ -1665,15 +1665,15 @@ try{
   return bytes.toString('utf8');
  };
  await ot.js('(()=>{window.print=()=>{window.otClickedPrint=true;};return true;})()');
- await ot.click('#ot-print');
+ await ot.click('#ot-print'); await ot.click('#review-export');
  assert.equal(await ot.js('window.otClickedPrint && document.querySelector("#print-report tbody").rows.length===3'),true);
  assert.match((await otPdf('160')).text,/Worked: 6:00.*\$160\.00/);
  assert.match(await otCsv('160'),/"","Total estimate before deductions","360","","","160\.00"/);
- await ot.click('#ot-xlsx');
+ await ot.click('#ot-xlsx'); await ot.click('#review-export');
  numeric(unpackXlsx(await readFile(await capturedDownload(/^overtime-worksheet-filled\.xlsx$/))).sheet,'Pre-tax estimate USD',160);
  await ot.click('#ot-hide-pay');
- await ot.click('#ot-xlsx');
- await ot.click('#ot-csv');
+ await ot.click('#ot-xlsx'); await ot.click('#review-export');
+ await ot.click('#ot-csv'); await ot.click('#review-export');
  const privateBook=unpackXlsx(await readFile(await capturedDownload(/^overtime-worksheet-filled-time-only\.xlsx$/)));
  const privateCsv=await readFile(await capturedDownload(/^manual-time-only\.csv$/),'utf8');
  for(const output of [privateBook.text,privateCsv,(await otPdf('hidden')).text]){
@@ -1750,7 +1750,7 @@ try{
  assert.match(await pto.text('#pto-use-guide'),/end of its date.*capped credit, then use/);
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),2);
  assert.match(await pto.text('#ledger'),/Carryover.*17.00.*Pay date.*10.00.*4.00.*14.00/s);
- await pto.click('#pto-csv');
+ await pto.click('#pto-csv'); await pto.click('#review-export');
  const leaveCsv=await readFile(await capturedDownload(/^pto-activity\.csv$/),'utf8');
  assert.equal(leaveCsv.charCodeAt(0),0xfeff);
  assert.deepEqual(leaveCsv.trim().split('\r\n').slice(1),[
@@ -1923,7 +1923,7 @@ try{
  assert.match(await pto.text('#pto-result'),/Projected balance: 8\.00 h.*calendar confirmed through 2027-03-19/);
  assert.deepEqual(await firstRow(),['2027-03-04','Pay date · originally scheduled 2027-03-05']);
  await unlink(await capturedDownload(/^pto-activity[.]csv$/));
- await pto.click("#pto-csv");
+ await pto.click("#pto-csv"); await pto.click('#review-export');
  assert.match(await readFile(await capturedDownload(/^pto-activity[.]csv$/),"utf8"),/"2027-03-04","2027-03-05","Pay date"/);
  assert.equal(await pto.text('#ledger thead th:first-child'),'Actual date');
  assert.equal(await pto.js('document.querySelectorAll("#ledger tbody tr").length'),1);
