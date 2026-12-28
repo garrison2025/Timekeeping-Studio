@@ -63,6 +63,10 @@ export function elapsedClockOccurrence(epoch,zone){
 // Report the exact placed unpaid interval used to allocate worked minutes.
 // Unplaced meals have no invented start or end; elapsed times use the resolved instants.
 export function placedMealLabel(line,mode,zone){
+  if(line.breakRanges&&mode==='elapsed'){
+    const label=t=>clockLabel(zonedCivil(t,zone))+(elapsedClockOccurrence(t,zone)?.label.startsWith('first')?' (first)':elapsedClockOccurrence(t,zone)?' (second)':'');
+    return 'Unpaid breaks: '+line.breakRanges.map(([a,b])=>label(a)+'–'+label(b)).join(', ');
+  }
   if(line.breakRanges)return 'Unpaid breaks: '+line.breakRanges.map(([a,b])=>clockLabel(a)+'–'+clockLabel(b)).join(', ');
   if(line.leave||!Number.isSafeInteger(line.mealStart)||!Number.isSafeInteger(line.mealEnd))return '';
   const format=minute=>{
@@ -115,6 +119,7 @@ export function assertDatedElapsedPunchesExist(card){
     if(row.kind==='leave')continue;
     const begin=entered(row.in),end=entered(row.out);
     const workDate=dayNumber(row.date);
+    if(row.breakRanges&&begin!==null&&end!==null)elapsedBreakMinutes(row,card.zone);
     const ensure=(minute,label)=>{
       const candidates=instantCandidates(minute,card.zone);
       if(!candidates.length)
@@ -197,12 +202,49 @@ function atInput(key,read){
   try{return read();}
   catch(error){if(error instanceof RangeError)error.focusKey??=key;throw error;}
 }
+export function workedInWeek(line,base){
+  const span=overlap(line.start,line.end,base,base+WEEK);
+  if(!span)return 0;
+  const meal=line.breakRanges?breakOverlap(line,base,base+WEEK):line.mealStart==null?line.meal:overlap(line.mealStart,line.mealEnd,base,base+WEEK);
+  return span-meal;
+}
 function breakOverlap(line,a,b){
   return line.breakRanges.reduce((n,[from,to])=>n+overlap(a,b,from,to),0);
 }
+// Resolve both endpoints before subtracting. A repeated hour can reverse
+// the displayed clock order while elapsed time still increases.
+function resolveBreaks(row,mode,zone,workDate,begin,isOvernight,start,end){
+  let cursor=start,total=0;
+  const ranges=row.breakRanges.split(',').map((pair,i)=>{
+    const endpoint=(token,side)=>{
+      const match=/^(\d\d:\d\d)([ab]?)$/.exec(token);
+      if(!match)fail('Enter the start and end of break '+(i+1)+'.');
+      const civil=mealCivilTime(workDate,clock(match[1]),begin,isOvernight);
+      if(mode!=='elapsed'){
+        if(match[2])fail('Remove repeated-hour choices before using wall time.');
+        return civil;
+      }
+      const candidates=instantCandidates(civil,zone);
+      const label='Break '+(i+1)+' '+side+' ('+match[1]+')';
+      if(!candidates.length)fail(label+' does not exist in '+zone+'.');
+      if(candidates.length>1&&!match[2])fail(label+' occurs twice. Choose First or Second.');
+      if(candidates.length===1&&match[2])fail(label+' is not repeated. Choose Auto.');
+      return match[2]==='b'?candidates.at(-1):candidates[0];
+    };
+    const [a,b,...rest]=pair.split('-'),from=endpoint(a,'start'),to=endpoint(b,'end');
+    if(rest.length||from<=cursor||to<=from||to>=end)failAt('meal','Check break '+(i+1)+'. Keep breaks inside the shift and in order with work between them.');
+    cursor=to;total+=to-from;
+    return [from,to];
+  });
+  return {ranges,total};
+}
+export function elapsedBreakMinutes(row,zone){
+  const base=normalization({...row,meal:'',mealStart:'',paidBreak:'',rate:'',breakRanges:''},{mode:'elapsed',zone});
+  return resolveBreaks(row,'elapsed',zone,dayNumber(row.date),clock(row.in),base.isOvernight,base.start,base.end).total;
+}
 function normalization(row, config) {
-  if(row.breakRanges&&(config.mode!=='wall'||row.kind==='leave'||row.mealStart))
-    failAt('meal','Use a wall-clock worked shift with no separate meal start, or clear multiple breaks first.');
+  if(row.breakRanges&&(row.kind==='leave'||row.mealStart))
+    failAt('meal','Use a worked shift with no separate meal start, or clear multiple breaks first.');
   const workDate = dayNumber(row.date);
   const leave = row.kind === 'leave';
   if (leave) {
@@ -242,13 +284,8 @@ function normalization(row, config) {
   }
   let breakRanges;
   if(row.breakRanges){
-    const asMinute=t=>workDate*DAY+clock(t)+(clock(t)<begin?DAY:0);
-    let cursor=start,total=0;
-    breakRanges=row.breakRanges.split(',').map(pair=>{
-      const [a,b,...rest]=pair.split('-'),from=asMinute(a),to=asMinute(b);
-      if(rest.length||from<=cursor||to<=from||to>=end)failAt('meal','Review multiple breaks after changing this shift.');
-      cursor=to;total+=to-from;return [from,to];
-    });
+    const {ranges,total}=resolveBreaks(row,config.mode,config.zone,workDate,begin,isOvernight,start,end);
+    breakRanges=ranges;
     if(total!==meal)failAt('meal','Update the deduction using Multiple breaks.');
   }
   return {index:row.index,...(breakRanges?{breakRanges}:{}),start,end,meal,mealStart,mealEnd,paidBreak,rate:atInput('rate',()=>rateCents(row.rate)),isOvernight,worked:end-start-meal};
@@ -391,9 +428,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     }
     for(let w=w1;w<=w2;w++){
       const base=anchor+w*WEEK;
-      const span=overlap(line.start,line.end,base,base+WEEK);
-      const meal=line.breakRanges?breakOverlap(line,base,base+WEEK):line.mealStart==null?line.meal:overlap(line.mealStart,line.mealEnd,base,base+WEEK);
-      const mins=span-meal;
+      const mins=workedInWeek(line,base);
       if(!mins)continue;
       const g=group(w);g.worked+=mins;
       if(line.rate==null)g.unrated=true;else g.straightNumerator+=BigInt(mins)*BigInt(line.rate);

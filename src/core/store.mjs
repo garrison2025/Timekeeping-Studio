@@ -34,8 +34,8 @@ export function safeCard(data) {
     const clean=Object.fromEntries(rowKeys.map(k=>[k,getString(r[k],limits[k])]));
     dayNumber(clean.date);
     if(r.breakRanges!==undefined){
-      const value=boundText(r.breakRanges,1199);
-      if(!/^\d{2}:\d{2}-\d{2}:\d{2}(,\d{2}:\d{2}-\d{2}:\d{2})*$/.test(value))throw Error('Invalid unpaid break list.');
+      const value=boundText(r.breakRanges,1399);
+      if(!/^\d{2}:\d{2}[ab]?-\d{2}:\d{2}[ab]?(,\d{2}:\d{2}[ab]?-\d{2}:\d{2}[ab]?)*$/.test(value))throw Error('Invalid unpaid break list.');
       clean.breakRanges=value;
     }
     if(r.kind!==undefined&&!['work','leave'].includes(r.kind))throw new Error('Unexpected shift type.');
@@ -258,6 +258,7 @@ export function copyPlan(card,id,withUniformRate=false) {
     let sourceDay;
     try{sourceDay=dayNumber(row.date);clock(row.in);clock(row.out);}catch{incompleteSkipped++;continue;}
     if(sourceDay<sourceStart||sourceDay>=sourceStart+days){incompleteSkipped++;continue;}
+    if(row.breakRanges&&/[ab]/.test(row.breakRanges))throw Error('Breaks on '+row.date+' depend on repeated hours. Enter these shifts manually in the new period.');
     if(needsSameDayFoldToCopy(row,card.timeMode,card.zone))throw new Error('The shift on '+row.date+' relies on a repeated clock hour. Enter it manually in the new period so it cannot become an overnight or zero-length shift. No card was created.');
     let rate=null;
     try{rate=rateCents(row.rate);}catch{}
