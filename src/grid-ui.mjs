@@ -1,3 +1,4 @@
+import {punch,dateLabel} from './display.mjs';
 import {fastTime,mealMinutes,pasteRows,applyMeal,compareWeeks,weekend} from './core/grid.mjs';
 import {calculateStoredTimecard,hhmm,decimalHours} from './core/time.mjs';
 const $=id=>document.getElementById(id);
@@ -82,7 +83,7 @@ function openSheet(card,replace){
     }catch(e){error(e);}
   }
   function show(rows,note){
-    rows.forEach((r,i)=>{if(inputs[i])for(const k of keys)inputs[i][k].value=r[k];});
+    rows.forEach((r,i)=>{if(inputs[i])for(const k of keys)inputs[i][k].value=k==='meal'?r[k]:punch(r[k]);});
     refresh(note);
   }
   function setSelected(i,on){
@@ -98,19 +99,19 @@ function openSheet(card,replace){
   }
   originalRows.forEach((r,i)=>{
     const item=document.createElement('div'),label=document.createElement('label');
-    const name=day.format(new Date(r.date+'T00:00:00Z'))+' · '+(i+1);
+    const name=dateLabel(r.date,day.format(new Date(r.date+'T00:00:00Z')))+' · '+(i+1);
     const box=document.createElement('input');box.type='checkbox';box.disabled=r.kind!=='work';
     box.onchange=()=>setSelected(i,box.checked);label.append(box,name);item.append(label);
     if(r.kind==='work'){
       source.add(new Option(name,String(i)));inputs[i]={};
       for(const k of keys){
         const input=document.createElement('input');
-        input.value=r[k];input.autocomplete='off';input.dataset.col=k;
+        input.value=k==='meal'?r[k]:punch(r[k]);input.autocomplete='off';input.dataset.col=k;
         input.placeholder={in:'In',out:'Out',meal:'Break min'}[k];
         input.setAttribute('aria-label',input.placeholder+' '+name);
         if(k==='meal')input.inputMode='numeric';
         input.oninput=()=>refresh();
-        input.onblur=()=>{try{input.value=k==='meal'?mealMinutes(input.value):fastTime(input.value);}catch{}};
+        input.onblur=()=>{try{input.value=k==='meal'?mealMinutes(input.value):punch(fastTime(input.value));}catch{}};
         input.onkeydown=e=>{
           if(e.key==='Enter'){
             e.preventDefault();
@@ -159,7 +160,7 @@ function openSheet(card,replace){
   const protect=e=>{if(changed()){e.preventDefault();e.returnValue='';}};
   window.addEventListener('beforeunload',protect);
   const close=()=>{window.removeEventListener('beforeunload',protect);d.close();d.remove();$('compact-grid').focus();};
-  const changed=()=>originalRows.some((r,i)=>inputs[i]&&keys.some(k=>inputs[i][k]!==undefined&&inputs[i][k].value!==r[k]));
+  const changed=()=>originalRows.some((r,i)=>inputs[i]&&keys.some(k=>inputs[i][k]!==undefined&&inputs[i][k].value!==(k==='meal'?r[k]:punch(r[k]))));
   function cancel(){
     if(!changed()||confirm('Discard unapplied edits in this table?'))close();
   }
