@@ -12,6 +12,14 @@ export async function checkExtras(t){
     f.files=dt.files;await f.onchange();
   })()`);
   assert.match(await t.text('#shift-preview'),/5:30 PM/);
+  await t.click('#formats');await t.fill('#fmt-clock','24');await t.click('#format-dialog button:last-child');
+  assert.match(await t.text('#shift-preview'),/17:30/);
+  assert.match(await t.text('#plan-status'),/17:30/);
+  await t.fill('#goal-form select','minutes');
+  assert.match(await t.text('#goal-form small'),/0 hr 32 min/);
+  await t.fill('#goal-form select','decimal');
+  await t.fill('#goal-form [name=worked]','32.25');
+  assert.match(await t.text('#goal-form small'),/32 hr 15 min/);
   await t.click('#shift-apply');await t.click('#show-project');
   await t.fill('[data-row="0"][data-key=project]','Alpha');
   await t.click('[data-breaks="0"]');

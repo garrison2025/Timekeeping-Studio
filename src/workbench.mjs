@@ -7,7 +7,7 @@ import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './co
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
-import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
+import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs?v=card2';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,reviewCopyTargets,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
@@ -159,7 +159,7 @@ function cycleCopy(store,say){
     const lines=new Map(totals?.lines.map(line=>[plan.candidate.rows[line.index],line]));
     const grouped=new Map();
     for(const {sourceDate,targetDate,row} of plan.shifts){
-      const key=sourceDate+' → '+targetDate;
+      const key=dateLabel(sourceDate)+' → '+dateLabel(targetDate;
       if(!grouped.has(key)){
         const item=document.createElement('li'),heading=document.createElement('strong');
         heading.textContent=key;item.append(heading);grouped.set(key,item);

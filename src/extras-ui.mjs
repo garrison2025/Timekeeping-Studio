@@ -5,12 +5,14 @@ import {punch,dateLabel} from './display.mjs';
 const id=x=>document.getElementById(x);
 export function units(field,clock=false){
   const select=document.createElement('select');
-  select.setAttribute('aria-label',field.name+' input unit');
   select.innerHTML='<option value="hours">Hours or H:MM</option><option value="minutes">Minutes</option><option value="decimal">Decimal hours</option>';
   if(clock)select.value='minutes';
   const hint=clock?id('clock-paid-hint'):document.createElement('small');
   hint.setAttribute('aria-live','polite');
-  field.after(select,hint);
+  field.after(hint);
+  const label=document.createElement('label');
+  label.textContent='Unit for '+({worked:'worked time',target:'target',available:'time left',completed:'paid time'})[field.name];
+  label.append(select);field.closest('label').after(label);
   const read=()=>clock&&(select.value==='minutes'||/h$/i.test(field.value.trim()))?workedMinutes(field.value):
     durationMinutes(field.value,select.value,clock?1440:10080);
   const show=()=>{
@@ -63,16 +65,16 @@ export function breaks(card,index,apply){
   d.innerHTML='<h2>Unpaid breaks</h2><p>Enter breaks in order. Applying replaces the meal with gaps between saved shifts. Each segment keeps its project and rate.</p><div></div><button type="button" class="secondary">Add break</button><p role="status"></p><footer class="actions"><button type="button" class="secondary">Cancel</button><button type="button">Apply split</button></footer>';
   document.body.append(d);
   const [more,cancel,save]=d.querySelectorAll('button'),box=d.querySelector('div'),status=d.querySelector('[role=status]');
-  const row=card.rows[index],original=JSON.stringify(card);
+  const row=card.rows[index],original=JSON.stringify(card.rows);
   function preview(){
     save.disabled=true;
     try{
-      if(JSON.stringify(card)!==original)throw Error('Card changed. Reopen breaks.');
+      if(JSON.stringify(card.rows)!==original)throw Error('Card changed. Reopen breaks.');
       const pairs=[...box.children].map(el=>[...el.querySelectorAll('input')].map(x=>x.value));
       const {rows,total}=splitBreaks(card,index,pairs);
       const next=card.rows.slice();next.splice(index,1,...rows);
       const check=calculateStoredTimecard({...card,rows:next});
-      if(!check.valid)throw Error(check.errors[0].message);
+      if(!check.valid)throw Error('Shift '+(check.errors[0].index+1)+' after splitting · '+check.errors[0].message);
       status.textContent=total+' min unpaid · '+rows.map(r=>dateLabel(r.date)+' '+punch(r.in)+'–'+punch(r.out)).join(' / ');
       save.disabled=false;return next;
     }catch(e){status.textContent=e.message;}

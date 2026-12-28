@@ -1,3 +1,4 @@
+import {punch,dateLabel} from './display.mjs';
 import {WEEK,clock,dayNumber,isoDay,timecard,previewDayWindow,hhmm,money,NonexistentWeekAnchorError,PolicyAnchorOccurrenceError} from './core/time.mjs';
 
 const rowKeys=['date','kind','in','out','startFold','endFold','overnight','meal','mealStart','mealFold','paidBreak','leaveMinutes','rate'];
@@ -84,18 +85,18 @@ export function mountBiweeklyPreview(panel,getSource){
       const el=(tag,label)=>{
         const child=node.createElement(tag);child.textContent=label;return child;
       };
-      result.append(el('p','Recorded dates: '+model.recordedFrom+' through '+model.recordedThrough+' ('+model.zone+').'));
-      result.append(el('p','Fixed anchor: '+model.anchor.date+' '+model.anchor.time+' ('+model.zone+
+      result.append(el('p','Recorded dates: '+dateLabel(model.recordedFrom)+' through '+dateLabel(model.recordedThrough)+' ('+model.zone+').'));
+      result.append(el('p','Fixed anchor: '+dateLabel(model.anchor.date)+' '+punch(model.anchor.time)+' ('+model.zone+
         (model.anchor.occurrence?', '+(model.anchor.occurrence==='later'?'second':'first')+' occurrence':'')+').'));
-      result.append(el('p','Viewing '+model.from+' through '+model.through+
-        (model.payday?'. Pay date label: '+model.payday:'')+'. Each result uses the whole workweek, not just days in the viewing range.'));
+      result.append(el('p','Viewing '+dateLabel(model.from)+' through '+dateLabel(model.through)+
+        (model.payday?'. Pay date label: '+dateLabel(model.payday):'')+'. Each result uses the whole workweek, not just days in the viewing range.'));
       if(model.outsideRecordedRange)result.append(el('p','This viewing range includes time outside recorded dates. Unrecorded hours are unknown, not zero.'));
       if(!model.federal)result.append(el('p','The existing overtime estimate is off; no overtime estimate is shown here.'));
       if(!model.weeks.length){
         result.append(el('p','No recorded workweek with entered shifts overlaps this viewing range.'));
       }else{
         const list=el('ul','');
-        for(const w of model.weeks)list.append(el('li','Workweek starts '+w.date+' '+w.time+
+        for(const w of model.weeks)list.append(el('li','Workweek starts '+dateLabel(w.date)+' '+punch(w.time)+
           ' · worked '+hhmm(w.worked)+(w.leave?' · paid non-worked '+hhmm(w.leave):'')+
           (Object.hasOwn(w,'overtime')?' · overtime estimate '+hhmm(w.overtime):'')+
           (Object.hasOwn(w,'gross')?' · gross estimate '+money(w.gross):'')+
@@ -117,6 +118,7 @@ export function mountBiweeklyPreview(panel,getSource){
       }else clear(err instanceof RangeError?err.message:'Preview unavailable. The time card has not changed.');
     }
   }
+  node.addEventListener?.('formatschange',()=>{if(result.childNodes.length)draw();});
   find('run').addEventListener('click',draw);
   find('clear').addEventListener('click',()=>{
     for(const key of controls)find(key).value='';
