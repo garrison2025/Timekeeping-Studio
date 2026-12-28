@@ -922,3 +922,20 @@ dialog[aria-label="Multiple unpaid breaks"]{width:min(36rem,94vw);max-height:88d
 dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-items:end;flex-wrap:wrap}
 #goal-form small,#clock-paid-hint{display:block;font-weight:500}
 #goal-form select,#clockform select{margin-top:.35rem}
+
+@media screen {
+ #break-tools:not([hidden]),.task-links{display:flex;align-items:center;gap:.35rem .8rem;flex-wrap:wrap;margin:.7rem 0;font-size:.9rem}
+ #break-tools:not([hidden]){padding:.65rem 0;border-block:1px solid var(--line)}
+ #break-tools strong{font-size:.85rem;color:var(--dim)}
+ #break-tools button,.task-links a,#break-tools a{display:inline-flex;min-height:44px;align-items:center;font-size:.9rem}
+ #break-tools a,.task-links a{font-weight:650;text-underline-offset:.22em}
+ #break-help:not(:empty){flex-basis:100%;font-size:.85rem}
+ #break-help:empty{display:none}
+ :is(#break-tools,#break-examples,#frequency,#project-date,#pto-goal,#custom-overtime,#ot-rows){scroll-margin-top:5rem}
+}
+@media screen and (max-width:520px){
+ #break-tools strong{flex-basis:100%}
+ #break-tools button{flex:1 1 auto;padding-inline:.5rem}
+ #break-tools:not([hidden]){column-gap:.45rem}
+}
+@media print{#break-tools,.task-links{display:none!important}}

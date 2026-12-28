@@ -22,7 +22,10 @@ export async function checkExtras(t){
   assert.match(await t.text('#goal-form small'),/32 hr 15 min/);
   await t.click('#shift-apply');await t.click('#show-project');
   await t.fill('[data-row="0"][data-key=project]','Alpha');
-  await t.click('[data-breaks="0"]');
+  await t.click('#lunch-action');
+  assert.equal(await t.js('document.activeElement.matches("#shift-0 [data-key=meal]")'),true);
+  assert.equal(await t.js('document.activeElement.value'),'30');
+  await t.click('#break-action');
   await t.js(`[...document.querySelectorAll("dialog[open] input")].forEach((x,i)=>{
     x.value=['11:00','11:15','12:00','12:30'][i];x.dispatchEvent(new Event('input',{bubbles:true}));
   })`);
@@ -36,9 +39,14 @@ export async function checkExtras(t){
   await t.fill('#history-search','Alpha');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),1);
   await t.fill('#history-search','Beta');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),0);
   await t.go('/overtime-calculator/','#formats');
+  await t.click('.task-links a[href="#custom-overtime"]');
+  await t.until('document.querySelector("#custom-overtime").open','daily estimate shortcut');
+  assert.equal(await t.js('document.querySelector("#scenario select").value'),'day');
   await t.fill('#scenario select','day');await t.fill('#scenario [name=wage]','20');
   assert.match(await t.text('#scenario output'),/220/);
   await t.go('/pto-accrual-calculator/','#draft-clear');
+  await t.click('.task-links a[href="#project-date"]');
+  await t.until('location.hash==="#project-date"','PTO date shortcut');
   await t.click('#pto-example');
   for(const [k,v] of Object.entries({frequency:'biweekly',accrualBasis:'period',perPeriod:'4.62',nextPayDate:'2027-01-01',balance:'0',used:'0',extraPay:'credit'}))await t.fill('#ptoform [name='+k+']',v);
   await t.click('#ptoform button[type=submit]');

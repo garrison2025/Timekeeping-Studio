@@ -694,6 +694,12 @@ export async function startWorkbench(bi){
     id('mobile-step').hidden=state.rows.length<2;
     id('step-back').disabled=index===0;
     id('step-next').disabled=index>=state.rows.length-1;
+    const tools=id('break-tools');
+    tools.hidden=activeRow.kind!=='work';
+    id('break-day').textContent='Shift '+(index+1)+' · '+dateLabel(activeRow.date,monthDay.format(date));
+    id('break-help').textContent='';
+    id('lunch-action').disabled=!!activeRow.breakRanges;
+    if(activeRow.breakRanges)id('break-help').textContent='Edit the saved intervals in Multiple breaks.';
     id('step-label').textContent='Shift '+(index+1)+' of '+state.rows.length;
   }
   formArea.addEventListener('click',e=>{
@@ -894,6 +900,21 @@ export async function startWorkbench(bi){
     if(i===undefined||ruleSaving||blockUnfinishedRepaint())return;
     breaks(state,Number(i),rows=>{state.rows=rows;update(true);});
   });
+  function editBreaks(multiple){
+    const i=stepIndex,row=state.rows[i];
+    if(row.kind!=='work'||ruleSaving||blockUnfinishedRepaint())return;
+    const key=!row.in?'in':!row.out?'out':multiple?'':'meal';
+    if(key){
+      const field=id('shift-'+i).querySelector('[data-key="'+key+'"]');
+      focusShiftInput(field);
+      field.scrollIntoView({block:'center'});
+      id('break-help').textContent=key==='meal'?'Enter unpaid lunch in minutes.':'Enter In and Out first, then choose '+(multiple?'Multiple breaks.':'Lunch break.');
+      return;
+    }
+    id('extra-rows').querySelector('[data-breaks="'+i+'"]').click();
+  }
+  id('lunch-action').onclick=()=>editBreaks(false);
+  id('break-action').onclick=()=>editBreaks(true);
   const refreshEstimate=mountReview();
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
