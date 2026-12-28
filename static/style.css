@@ -912,3 +912,13 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  html[data-clock="12"] .fold-day em>span:before{content:none}
 }
 @media print{#formats,#format-dialog,.format-hint{display:none!important}}
+
+#project-summary:not([hidden]),#submission{margin-block:1rem;padding:1rem;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:14px;overflow-wrap:anywhere}
+#project-summary>div{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:.65rem 0;border-top:1px solid color-mix(in srgb,currentColor 14%,transparent);font-variant-numeric:tabular-nums}
+#project-summary h3{margin:0 0 .65rem}
+#scenario output{font-weight:700;font-variant-numeric:tabular-nums}
+#submission li{margin-block:.4rem}
+dialog[aria-label="Multiple unpaid breaks"]{width:min(36rem,94vw);max-height:88dvh;overflow:auto}
+dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-items:end;flex-wrap:wrap}
+#goal-form small,#clock-paid-hint{display:block;font-weight:500}
+#goal-form select,#clockform select{margin-top:.35rem}

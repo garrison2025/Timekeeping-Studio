@@ -1,3 +1,4 @@
+import {checkExtras} from './browser-extras.mjs';
 import {unpackXlsx,numeric} from './xlsx-witness.mjs';
 import assert from 'node:assert/strict';
 import {assertPrintedShiftTable,inspectPrintedShifts} from './print-witness.mjs';
@@ -72,6 +73,8 @@ async function tab(browserContextId){
 try{
  chrome=await openChromeHarness(chromeBin,temp,{onEvent:observe});
  const {version}=chrome;
+ const {browserContextId:extrasCtx}=await cdp("Target.createBrowserContext",{disposeOnDetach:true});
+ try{await checkExtras(await tab(extrasCtx));}finally{await cdp("Target.disposeBrowserContext",{browserContextId:extrasCtx});}
  const {browserContextId:previewCtx}=await cdp('Target.createBrowserContext',{disposeOnDetach:true});
  try{
   await assertBiweeklyDetachedKeyboard(await tab(previewCtx));

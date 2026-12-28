@@ -1,4 +1,6 @@
-import {weeklyPlan,convertBatch,readShifts} from './core/planning.mjs';
+import {units} from './extras-ui.mjs';
+import {punch,dateLabel} from './display.mjs';
+import {weeklyPlan,convertBatch,readShifts} from './core/planning.mjs?v=card2';
 import {calculateStoredTimecard,hhmm,addDays} from './core/time.mjs';
 import {saveDownload,csvFromRows} from './core/export.mjs';
 const $=key=>document.getElementById(key);
@@ -19,8 +21,14 @@ function mountGoals(read){
   const form=$('goal-form'),output=$('plan-status');
   if(!form)return ()=>{};
   let copied=false;
+  const names=['worked','target','available'];
+  const controls=names.map(name=>units(form.elements[name]));
+  document.addEventListener('formatschange',()=>{if(output.textContent.startsWith('Weekly target'))calculate();});
   const calculate=()=>{
-    try{output.textContent=weeklyPlan(Object.fromEntries(new FormData(form))).join('\n');}
+    try{
+      const data=Object.fromEntries(new FormData(form));
+      names.forEach((name,i)=>{if(data[name])data[name]=hhmm(controls[i].read());});
+      output.textContent=weeklyPlan(data,punch).join('\n');}
     catch(e){output.textContent=e.message;}
   };
   form.oninput=e=>{if(e.target.name==='worked')copied=false;output.textContent='';};
@@ -31,7 +39,7 @@ function mountGoals(read){
       output.textContent='Use a valid weekly card with worked time in one workweek, or enter the hours yourself.';return;
     }
     copied=true;
-    form.elements.worked.value=hhmm(result.totalMinutes);
+    form.elements.worked.value=hhmm(result.totalMinutes);controls[0].show();
     calculate();
     output.textContent+='\nCopied the current card hours once. Add any missing shifts and copy again after edits.';
   };
@@ -56,7 +64,7 @@ function mountGoals(read){
     const section=$('goal-pay');
     if(copied){
       copied=false;
-      form.elements.worked.value='';
+      form.elements.worked.value='';controls[0].show();
       output.textContent='Card changed. Refresh with Use weekly card hours or enter worked time.';
     }
     if(hide!==section.disabled){
@@ -87,6 +95,12 @@ export function mountPlanning(read,blank,canUse,apply){
     }
     return result;
   }
+  function draw(rows,card){
+    const headers=['Date','In','Out','Meal','Meal start'];
+    if(!card.hideRate)headers.push('Rate');
+    table(preview,[headers,...rows.map(r=>[dateLabel(r.date),punch(r.in),punch(r.out),r.meal||'0',punch(r.mealStart)||'—',...(card.hideRate?[]:[r.rate||'—'])])]);
+  }
+  document.addEventListener('formatschange',()=>{if(pending)draw(pending,read().card);});
   file.onchange=async()=>{
     clear();
     const selected=file.files[0];file.value='';
@@ -98,9 +112,7 @@ export function mountPlanning(read,blank,canUse,apply){
       if(active!==generation)return;
       const {card}=read(),rows=readShifts(text).map(r=>({...blank(r.date),...r}));
       const result=check(card,rows);
-      const headers=['Date','In','Out','Meal','Meal start'];
-      if(!card.hideRate)headers.push('Rate');
-      table(preview,[headers,...rows.map(r=>[r.date,r.in,r.out,r.meal||'0',r.mealStart||'—',...(card.hideRate?[]:[r.rate||'—'])])]);
+      draw(rows,card);
       message.textContent=rows.length+(rows.length===1?' shift · ':' shifts · ')+hhmm(result.totalMinutes)+' worked. Review before importing. The card will autosave locally.';
       pending=rows;button.disabled=false;
     }catch(e){clear(e.message);}
