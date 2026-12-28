@@ -243,6 +243,7 @@ def run(engine, base, mode):
         expect(page.locator("#totals")).to_contain_text(re.compile(r"45:00[\s\S]*OT 5:00[\s\S]*35:00[\s\S]*OT 0:00"))
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
+        expect(page.locator("#week-change")).to_contain_text("−10:00")
         go("/overtime-calculator/", "#ot-example")
         page.locator("#ot-example").click()
         page.locator("#ot-hide-pay").check()
@@ -317,6 +318,9 @@ def run(engine, base, mode):
         # After clearing, an example must load without an overwrite prompt.
         page.locator("#pto-example").click()
         expect(page.locator("#pto-result")).to_contain_text("14.00 h")
+        page.locator("#pto-goal").fill("31")
+        page.locator("#ptoform button[type=submit]").click()
+        expect(page.locator("#pto-result")).to_contain_text("not reached by 2027-01-31")
         page.locator(".draft-tools summary").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.once("dialog", lambda dialog: dialog.accept())
@@ -343,6 +347,27 @@ def run(engine, base, mode):
         go("/my-timesheets/", "#backup")
         assert page.locator('meta[name=robots]').get_attribute("content") == "noindex, follow"
         check_card_controls(page, base, mobile)
+        page = context.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        go("/?template=weekly", "#compact-grid")
+        page.locator("#compact-grid").click()
+        grid = page.locator("#shift-grid")
+        expect(grid).to_be_visible()
+        assert grid.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        grid.locator("#grid-weekdays").click()
+        grid.locator("#grid-hide").check()
+        grid.locator("[data-col=in]").first.fill("830")
+        grid.locator("[data-col=out]").first.fill("5pm")
+        grid.locator("#grid-fill").click()
+        grid.locator("summary").click()
+        grid.locator("#grid-rule").click()
+        expect(grid.locator("#grid-message")).to_contain_text("40:00 worked")
+        grid.locator("#grid-apply").click()
+        expect(page.locator("#shift-live")).to_contain_text("40:00")
+        page.locator("#shift-undo").click()
+        expect(page.locator("#shift-live")).to_contain_text("0.00 h")
+        page.locator("#shift-redo").click()
+        expect(page.locator("#shift-live")).to_contain_text("40:00")
         assert not errors, errors
         assert not external, external
         # Resource cancellation during normal navigation is legitimate.

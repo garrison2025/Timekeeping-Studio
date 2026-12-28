@@ -1,3 +1,4 @@
+import {mountGrid} from './grid-ui.mjs';
 import {mountPlanning} from './planning-ui.mjs';
 import {workedMinutes} from './core/clock-input.mjs?v=hours1';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
@@ -830,6 +831,9 @@ export async function startWorkbench(bi){
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
+  const syncGrid=mountGrid(()=>state,rows=>{
+    state.rows=rows;update(true);
+  },()=>blockUnfinishedRepaint()||ruleSaving);
   const resetPlanning=mountPlanning(()=>({card:state,result}),rowBlank,
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
@@ -1013,6 +1017,7 @@ export async function startWorkbench(bi){
         id('leave-reviewed').onchange=syncExportAvailability;
       }
     }
+    syncGrid(result);
     syncExportAvailability();
   }
   function syncExportAvailability(){

@@ -199,6 +199,9 @@ export function ptoProjection(input) {
   const calendarYears=[];
   let yearLedger={year:openingYear-Number(asOf<yearStart(openingYear)),scheduled:0,credited:0,carryLost:0};
   const round=x=>Math.round(x/count[frequency]);
+  const goal=input.goalHours?asHundred(input.goalHours,'Target hours'):null;
+  if(goal===0)throw Error('Enter a positive PTO target.');
+  let reached=goal!==null&&!planOpening&&bal>=goal*scale?isoDay(asOf):null;
   let datedUse=null;
   for(let day=firstIncluded;day<=project;day++){
     const iso=isoDay(day),y=+iso.slice(0,4),m=+iso.slice(5,7),d=+iso.slice(8);
@@ -249,6 +252,7 @@ export function ptoProjection(input) {
       if(leaveByDay.has(day))datedUses.push(entry);
       else if(useDay!==null)datedUse=entry;
     }
+    if(goal!==null&&!reached&&bal>=goal*scale)reached=iso;
     if(event||debit){
       // Show the deltas between rounded stages, so the visible ledger adds up.
       // Accrual and cap calculations above keep full precision.
@@ -260,7 +264,7 @@ export function ptoProjection(input) {
   }
   calendarYears.push(yearLedger);
   const result=bal;
-  return {ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,scheduledCredits,shortfall:result<0,
+  return {...(goal===null?{}:{goalDate:reached}),ledger,days:result/scale/dayHours,hundredths:round(result),accrued:round(earned),carryLost:round(lostCarry),capLost:round(discarded),credits,scheduledCredits,shortfall:result<0,
     datedUse,undatedUsed:useDay===null?used:0,
     ...(leaveByDay.size?{datedUses}:{}),
     calendarYears:calendarYears.map(y=>({...y,credited:round(y.credited),scheduled:round(y.scheduled),carryLost:round(y.carryLost)}))};

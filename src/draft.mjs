@@ -29,6 +29,8 @@ export function attachDraft({key,anchor,read,apply,incomplete,resetExample=()=>{
     else window.removeEventListener('beforeunload',warn);
   }
   function validate(data){
+    // Older V1 PTO drafts predate the optional goal.
+    if(!ot&&data&&typeof data==='object'&&!Object.hasOwn(data,'goalHours'))data.goalHours='';
     check(exact(data,Object.keys(initial)));
     const field=(el,v)=>{
       if(el.type==='checkbox')return check(typeof v==='boolean');
@@ -43,7 +45,7 @@ export function attachDraft({key,anchor,read,apply,incomplete,resetExample=()=>{
         check(exact(row,keys));
         for(const k of keys)field(document.querySelector('#ot-rows [data-k="'+k+'"]'),row[k]);
       }
-    }else for(const name of Object.keys(initial))field(anchor.elements[name],data[name]);
+    }else for(const name of Object.keys(initial))field(name==='goalHours'?document.getElementById('pto-goal'):anchor.elements[name],data[name]);
     return data;
   }
   let persistent=false, previous=null, blocked=false;
