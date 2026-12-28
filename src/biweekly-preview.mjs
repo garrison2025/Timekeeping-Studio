@@ -1,7 +1,7 @@
 import {punch,dateLabel} from './display.mjs';
 import {WEEK,clock,dayNumber,isoDay,timecard,previewDayWindow,hhmm,money,NonexistentWeekAnchorError,PolicyAnchorOccurrenceError} from './core/time.mjs';
 
-const rowKeys=['date','kind','in','out','startFold','endFold','overnight','meal','mealStart','mealFold','paidBreak','leaveMinutes','rate'];
+const rowKeys=['breakRanges','date','kind','in','out','startFold','endFold','overnight','meal','mealStart','mealFold','paidBreak','leaveMinutes','rate'];
 const malformed=(message)=>{throw new RangeError(message);};
 class PreviewFieldError extends RangeError {
   constructor(field,message){super(message);this.field=field;}

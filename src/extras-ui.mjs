@@ -62,7 +62,7 @@ export function review(card,result,ok){
 export function breaks(card,index,apply){
   const d=document.createElement('dialog');
   d.setAttribute('aria-label','Multiple unpaid breaks');
-  d.innerHTML='<h2>Unpaid breaks</h2><p>Enter breaks in order. Applying replaces the meal with gaps between saved shifts. Each segment keeps its project and rate.</p><div></div><button type="button" class="secondary">Add break</button><p role="status"></p><footer class="actions"><button type="button" class="secondary">Cancel</button><button type="button">Apply split</button></footer>';
+  d.innerHTML='<h2>Unpaid breaks</h2><p>Enter breaks in order. This replaces the meal with gaps between shifts. If a segment falls beyond the last date, breaks stay on the original shift.</p><div></div><button type="button" class="secondary">Add break</button><p role="status"></p><footer class="actions"><button type="button" class="secondary">Cancel</button><button type="button">Apply split</button></footer>';
   document.body.append(d);
   const [more,cancel,save]=d.querySelectorAll('button'),box=d.querySelector('div'),status=d.querySelector('[role=status]');
   const row=card.rows[index],original=JSON.stringify(card.rows);
@@ -75,20 +75,25 @@ export function breaks(card,index,apply){
       const next=card.rows.slice();next.splice(index,1,...rows);
       const check=calculateStoredTimecard({...card,rows:next});
       if(!check.valid)throw Error('Shift '+(check.errors[0].index+1)+' after splitting · '+check.errors[0].message);
+      save.textContent=rows.length===1?'Save breaks':'Apply split';
       status.textContent=total+' min unpaid · '+rows.map(r=>dateLabel(r.date)+' '+punch(r.in)+'–'+punch(r.out)).join(' / ');
       save.disabled=false;return next;
     }catch(e){status.textContent=e.message;}
   }
-  function add(){
+  function add(values){
     const group=document.createElement('div');group.className='actions';
     group.innerHTML='<label>Start<input type="time"></label><label>End<input type="time"></label><button type="button" class="secondary">Remove</button>';
     group.querySelector('button').onclick=()=>{group.remove();preview();};
+    if(values)group.querySelectorAll('input').forEach((field,i)=>field.value=values[i]);
     box.append(group);preview();
   }
   d.querySelector('h2').textContent+=' · '+punch(row.in)+'–'+punch(row.out);
-  d.oninput=preview;more.onclick=add;cancel.onclick=()=>d.close();
+  d.oninput=preview;more.onclick=()=>add();cancel.onclick=()=>d.close();
   save.onclick=()=>{const next=preview();if(next){d.close();apply(next);}};
-  d.onclose=()=>d.remove();add();add();d.showModal();
+  d.onclose=()=>d.remove();
+  if(row.breakRanges)row.breakRanges.split(',').forEach(pair=>add(pair.split('-')));
+  else{add();add();}
+  d.showModal();
 }
 export function mountScenario(){
   const form=id('scenario');

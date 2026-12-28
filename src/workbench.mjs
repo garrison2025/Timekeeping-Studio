@@ -41,7 +41,7 @@ function blankCard(mode,start=anchorDate(mode)){
   return {id:makeId(),rev:0,updated:'',mode,start,weekAt:'00:00',timeMode:'wall',zone:zoneDefault,hideRate:false,showProject:false,federalOvertime:false,interval:1,company:'',employee:'',department:'',signature:'',notes:'',rows:Array.from({length:count[mode]},(_,i)=>rowBlank(addDays(start,i)))};
 }
 const presetFields=SHIFT_PRESET_FIELDS;
-const shiftDetailFields=[...presetFields,'paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
+const shiftDetailFields=['breakRanges',...presetFields,'paidBreak','rate','project','startFold','endFold','mealFold','leaveMinutes'];
 const untouchedWorkShift=row=>row?.kind==='work'&&row.overnight!==true&&shiftDetailFields.every(key=>row[key]==null||row[key]==='');
 const SHIFT_PRESETS=Object.freeze({
   day:{in:'07:00',out:'15:00',meal:'30',mealStart:''},
@@ -94,7 +94,7 @@ function shortRow(row,i){
   const intro='<span><strong>'+date+' '+esc(row.date.slice(5))+'</strong><br><small>Shift '+(i+1)+'</small></span>';
   const controls=row.kind==='leave'
     ?input('Paid leave minutes','leaveMinutes','number',row,i,'min="1" max="1440"')
-    :input('In','in','time',row,i)+input('Out','out','time',row,i)+input('Unpaid meal','meal','number',row,i,'min="0" max="1440" placeholder="min"');
+    :input('In','in','time',row,i)+input('Out','out','time',row,i)+input('Unpaid meal','meal','number',row,i,'min="0" max="1440" placeholder="min"'+(row.breakRanges?' readonly':''));
   return '<div class="shift quick" id="shift-'+i+'">'+intro+controls+'<div class="output-wrap"><small>'+ (row.kind==='leave'?'Paid leave':'Worked')+'</small><output id="worked-'+i+'">—</output></div><span id="problem-'+i+'" class="error-line shift-error"></span></div>';
 }
 function optionRow(row,i,state){
@@ -102,7 +102,7 @@ function optionRow(row,i,state){
   const clocks=[['','Select if repeated'],['earlier','First occurrence'],['later','Second occurrence']];
   return '<div class="shift extended"><span><strong>'+esc(row.date)+'</strong><br><small>Shift '+(i+1)+'</small></span>'+
   input('Shift date','date','date',row,i,'min="1900-01-01" max="2099-12-31"')+selector('Entry type','kind',[['work','Worked shift'],['leave','Paid non-worked time']])+
-  (row.kind==='work'?'<label><span>Overnight 24h option</span><span><input type="checkbox" data-row="'+i+'" data-key="overnight" '+(row.overnight?'checked':'')+'> Same time, next day</span></label>'+input('Meal starts at','mealStart','time',row,i)+input('Paid rest minutes','paidBreak','number',row,i,'min="0" max="1440"'):'')+
+  (row.kind==='work'?'<label><span>Overnight 24h option</span><span><input type="checkbox" data-row="'+i+'" data-key="overnight" '+(row.overnight?'checked':'')+'> Same time, next day</span></label>'+(row.breakRanges?'<button type="button" class="secondary" data-clear-breaks="'+i+'">Clear breaks</button>':input('Meal starts at','mealStart','time',row,i))+input('Paid rest minutes','paidBreak','number',row,i,'min="0" max="1440"'):'')+
   (!state.hideRate?input('Hourly rate','rate','text',row,i,'maxlength="10" inputmode="decimal" placeholder="USD"'):'')+
   (state.showProject?input('Project / job / client','project','text',row,i,'maxlength="160"'):'')+
   (state.timeMode==='elapsed'&&row.kind==='work'?selector('Start hour','startFold',clocks)+selector('End hour','endFold',clocks)+selector('Meal hour','mealFold',clocks):'')+
@@ -167,7 +167,7 @@ function cycleCopy(store,say){
       const line=lines.get(row),detail=document.createElement('div');
       const nextDay=line?.isOvernight??(row.out<row.in||row.overnight);
       const parts=[punch(row.in)+'–'+punch(row.out)+(nextDay?' (next day)':'')];
-      if(Number(row.meal)>0)parts.push(row.meal+' min unpaid meal'+(row.mealStart?' at '+punch(row.mealStart):''));
+      if(row.breakRanges)parts.push(row.breakRanges.replace(/\d\d:\d\d/g,t=>punch(t)));else if(Number(row.meal)>0)parts.push(row.meal+' min unpaid meal'+(row.mealStart?' at '+punch(row.mealStart):''));
       if(Number(row.paidBreak)>0)parts.push(row.paidBreak+' min paid rest');
       if(totals?.valid&&line)parts.push(hhmm(line.worked)+' worked');
       detail.textContent=parts.join(' · ');
@@ -883,8 +883,15 @@ export async function startWorkbench(bi){
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
   id('extra-rows').addEventListener('click',event=>{
+    const clear=event.target.dataset.clearBreaks;
+    if(clear!==undefined){
+      if(!ruleSaving&&!blockUnfinishedRepaint()&&confirm('Clear all unpaid breaks on this shift?')){
+        const r=state.rows[clear];delete r.breakRanges;r.meal='';update(true);
+      }
+      return;
+    }
     const i=event.target.dataset.breaks;
-    if(i===undefined||busy||ruleSaving||blockUnfinishedRepaint())return;
+    if(i===undefined||ruleSaving||blockUnfinishedRepaint())return;
     breaks(state,Number(i),rows=>{state.rows=rows;update(true);});
   });
   const refreshEstimate=mountReview();
@@ -1318,6 +1325,7 @@ export async function startWorkbench(bi){
   editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
     if(blockUnfinishedRepaint()){el.value=state.rows[ix][k];return;}
+    if(k==='kind'&&state.rows[ix].breakRanges){el.value=state.rows[ix].kind;exportMsg('Clear multiple breaks before changing entry type.');return;}
     if(k==='date'&&!el.validity.valid){el.value=state.rows[ix].date;return;}
     if(k==='date'&&!el.value){el.value=state.rows[ix].date;return;}
     state.rows[ix][k]=el.value;update(true);

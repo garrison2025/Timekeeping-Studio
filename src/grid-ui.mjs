@@ -4,7 +4,7 @@ import {calculateStoredTimecard,hhmm,decimalHours} from './core/time.mjs';
 const $=id=>document.getElementById(id);
 const json=JSON.stringify;
 const keys=['in','out','meal'];
-const plain=r=>r.kind==='work'&&!r.mealStart&&!r.mealFold&&!r.overnight&&!r.startFold&&!r.endFold&&!r.paidBreak;
+const plain=r=>!r.breakRanges&&r.kind==='work'&&!r.mealStart&&!r.mealFold&&!r.overnight&&!r.startFold&&!r.endFold&&!r.paidBreak;
 const empty=r=>plain(r)&&!r.in&&!r.out&&r.meal===''&&!r.rate&&!r.project;
 export function mountGrid(read,replace,blocked){
   const bar=document.createElement('div');

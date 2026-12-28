@@ -63,6 +63,7 @@ export function elapsedClockOccurrence(epoch,zone){
 // Report the exact placed unpaid interval used to allocate worked minutes.
 // Unplaced meals have no invented start or end; elapsed times use the resolved instants.
 export function placedMealLabel(line,mode,zone){
+  if(line.breakRanges)return 'Unpaid breaks: '+line.breakRanges.map(([a,b])=>clockLabel(a)+'–'+clockLabel(b)).join(', ');
   if(line.leave||!Number.isSafeInteger(line.mealStart)||!Number.isSafeInteger(line.mealEnd))return '';
   const format=minute=>{
     const civil=mode==='elapsed'?zonedCivil(minute,zone):minute;
@@ -196,7 +197,12 @@ function atInput(key,read){
   try{return read();}
   catch(error){if(error instanceof RangeError)error.focusKey??=key;throw error;}
 }
+function breakOverlap(line,a,b){
+  return line.breakRanges.reduce((n,[from,to])=>n+overlap(a,b,from,to),0);
+}
 function normalization(row, config) {
+  if(row.breakRanges&&(config.mode!=='wall'||row.kind==='leave'||row.mealStart))
+    failAt('meal','Use a wall-clock worked shift with no separate meal start, or clear multiple breaks first.');
   const workDate = dayNumber(row.date);
   const leave = row.kind === 'leave';
   if (leave) {
@@ -234,7 +240,18 @@ function normalization(row, config) {
     mealStart=conv(civil,'mealFold',()=>new NonexistentMealStartError(nonexistentClockMessage)); mealEnd=mealStart+meal;
     if (mealStart<start || mealEnd>end) failAt('mealStart','The unpaid meal must lie within this shift.');
   }
-  return {index:row.index,start,end,meal,mealStart,mealEnd,paidBreak,rate:atInput('rate',()=>rateCents(row.rate)),isOvernight,worked:end-start-meal};
+  let breakRanges;
+  if(row.breakRanges){
+    const asMinute=t=>workDate*DAY+clock(t)+(clock(t)<begin?DAY:0);
+    let cursor=start,total=0;
+    breakRanges=row.breakRanges.split(',').map(pair=>{
+      const [a,b,...rest]=pair.split('-'),from=asMinute(a),to=asMinute(b);
+      if(rest.length||from<=cursor||to<=from||to>=end)failAt('meal','Review multiple breaks after changing this shift.');
+      cursor=to;total+=to-from;return [from,to];
+    });
+    if(total!==meal)failAt('meal','Update the deduction using Multiple breaks.');
+  }
+  return {index:row.index,...(breakRanges?{breakRanges}:{}),start,end,meal,mealStart,mealEnd,paidBreak,rate:atInput('rate',()=>rateCents(row.rate)),isOvernight,worked:end-start-meal};
 }
 function calcWage(week, enabled) {
   const {worked,unrated,leaveUnrated,straightNumerator,leaveNumerator} = week;
@@ -247,7 +264,7 @@ function calcWage(week, enabled) {
   return {overtime,regular,straightCents,leaveCents,premiumCents,gross};
 }
 function isBlank(row) {
-  return row.kind !== 'leave' && ![row.in,row.out,row.mealStart,row.rate,row.project].some(Boolean) && ![row.meal,row.paidBreak].some(x=>Number(x)!==0 && x != null && x!=='');
+  return !row.breakRanges && row.kind !== 'leave' && ![row.in,row.out,row.mealStart,row.rate,row.project].some(Boolean) && ![row.meal,row.paidBreak].some(x=>Number(x)!==0 && x != null && x!=='');
 }
 // Qualification only: compare the existing anchored, fixed 168-hour groups with
 // the selected card's first through last calendar dates. Never adjust amounts.
@@ -342,8 +359,8 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     for(const x of list){
       const span=overlap(from,to,x.start,x.end);
       if(!span)continue;
-      if(x.meal&&x.mealStart==null&&span<x.end-x.start)uncertain=true;
-      worked+=span-(x.mealStart==null?Math.min(span,x.meal):overlap(from,to,x.mealStart,x.mealEnd));
+      if(x.meal&&!x.breakRanges&&x.mealStart==null&&span<x.end-x.start)uncertain=true;
+      worked+=span-(x.breakRanges?breakOverlap(x,from,to):x.mealStart==null?Math.min(span,x.meal):overlap(from,to,x.mealStart,x.mealEnd));
     }
     if(worked+paid>DAY)leaveReviews.push(date+': work and paid leave together reach at least '+hhmm(worked+paid)+'. Check the dates and amounts.');
     else if(uncertain&&list.reduce((n,x)=>n+overlap(from,to,x.start,x.end),0)+paid>DAY)
@@ -366,7 +383,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
       continue;
     }
     const w2=Math.floor((line.end-1-anchor)/WEEK);
-    if(w1!==w2 && line.meal && line.mealStart==null){
+    if(w1!==w2 && line.meal && !line.breakRanges && line.mealStart==null){
       const issue={index:line.index,message:'This shift crosses a workweek. Enter the unpaid meal start to split it accurately.'};
       unplacedCrossWeekMealIssues.add(issue);
       errors.push(issue);
@@ -375,7 +392,7 @@ export function timecard(rows, {weekStart,weekAt='00:00', mode='wall', zone='Ame
     for(let w=w1;w<=w2;w++){
       const base=anchor+w*WEEK;
       const span=overlap(line.start,line.end,base,base+WEEK);
-      const meal=line.mealStart==null?line.meal:overlap(line.mealStart,line.mealEnd,base,base+WEEK);
+      const meal=line.breakRanges?breakOverlap(line,base,base+WEEK):line.mealStart==null?line.meal:overlap(line.mealStart,line.mealEnd,base,base+WEEK);
       const mins=span-meal;
       if(!mins)continue;
       const g=group(w);g.worked+=mins;

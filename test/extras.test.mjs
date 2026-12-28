@@ -37,3 +37,22 @@ test('isolated custom premium only applies to excess work',()=>{
   assert.throws(()=>simulate('25','8','1.75','20',1440));
   assert.equal(simulate('36','35','2','',10080).gross,null);
 });
+
+import {safeCard,copyPlan} from '../src/core/store.mjs';
+import {placedMealLabel,addDays} from '../src/core/time.mjs';
+test('final night stays on the card with exact workweek deductions through save and copy',()=>{
+  const start='2026-12-21';
+  for(const [mode,n] of [['daily',0],['weekly',6],['biweekly',13]]){
+    const date=addDays(start,n);
+    const card={id:'test-night',rev:1,updated:'2026-12-21T12:00:00.000Z',mode,start,weekAt:'00:00',interval:1,zone:'America/New_York',timeMode:'wall',rows:[{kind:'work',date,in:'22:00',out:'06:30',rate:'20',project:'Alpha'}]};
+    card.rows=splitBreaks(card,0,[['23:45','00:15'],['03:00','03:15']]).rows;
+    const saved=safeCard(card);
+    assert.equal(saved.rows.length,1);
+    const result=calculateStoredTimecard(saved);
+    assert.equal(result.totalMinutes,465);
+    if(n)assert.deepEqual(result.weeks.map(w=>w.worked),[105,360]);
+    assert.match(placedMealLabel(result.lines[0]),/23:45–00:15, 03:00–03:15/);
+    assert.equal(calculateStoredTimecard(copyPlan(saved,'next-night').candidate).totalMinutes,465);
+    saved.rows[0].meal='15';assert.equal(calculateStoredTimecard(saved).valid,false);
+  }
+});
