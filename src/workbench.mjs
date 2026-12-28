@@ -1,5 +1,6 @@
+import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
-import {mountGrid} from './grid-ui.mjs';
+import {mountGrid} from './grid-ui.mjs?v=formats1';
 import {mountPlanning} from './planning-ui.mjs';
 import {workedMinutes} from './core/clock-input.mjs?v=hours1';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
@@ -487,13 +488,13 @@ function renderSplitDays(area,card,result){
     }
     const details=document.createElement('details'),title=document.createElement('summary');
     details.className='sub';details.dataset.date=date;details.open=opened.has(date);
-    title.textContent=date+' · '+summary;
+    title.textContent=dateLabel(date)+' · '+summary;
     details.append(title);
     for(const i of entries.sort((a,b)=>(lines.get(a)?.start??Infinity)-(lines.get(b)?.start??Infinity))){
       const r=card.rows[i],line=lines.get(i),button=document.createElement('button');
       button.type='button';button.className='secondary';
       button.textContent='Shift '+(i+1)+' · '+(invalid.has(i)?'Review entry':line.leave?'PTO '+hhmm(line.leaveMinutes):
-        r.in+'–'+r.out+(line.isOvernight?' +1':'')+' · '+hhmm(line.worked));
+        punch(r.in)+'–'+punch(r.out)+(line.isOvernight?' +1':'')+' · '+hhmm(line.worked));
       button.onclick=()=>focusShiftInput(id('shift-'+i).querySelector('input'));
       details.append(button);
     }
@@ -689,7 +690,7 @@ export async function startWorkbench(bi){
       syncPresetTargets();
     }
     const date=new Date(dayNumber(state.rows[index].date)*86400000);
-    id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+monthDay.format(date);
+    id('add-shift').textContent='Add a shift · '+weekday.format(date)+' '+dateLabel(state.rows[index].date,monthDay.format(date));
     id('mobile-step').hidden=state.rows.length<2;
     id('step-back').disabled=index===0;
     id('step-next').disabled=index>=state.rows.length-1;
@@ -716,6 +717,50 @@ export async function startWorkbench(bi){
       if(field){focusShiftInput(field);field.scrollIntoView({block:'center'});}
     };
   }
+  // Retain the original text so switching back cannot compound formatting.
+  // Only a clock immediately following a calendar date is a punch here.
+  const originalText=new WeakMap();
+  function formatTotals(){
+    const nodes=document.createTreeWalker(id('totals'),NodeFilter.SHOW_TEXT);
+    for(let node=nodes.nextNode();node;node=nodes.nextNode()){
+      const raw=originalText.get(node)??node.data;
+      if(!/\d{4}-\d\d-\d\d/.test(raw))continue;
+      originalText.set(node,raw);
+      const label=raw.replace(/\b(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?\b/g,
+        (_,day,time)=>dateLabel(day)+(time?' '+punch(time):''));
+      if(node.data!==label)node.data=label;
+    }
+  }
+  function displayPeriod(){
+    if(bi)for(const part of [0,1]){
+      id('fill-week').options[part+1].textContent='Week '+(part+1)+' · '+dateLabel(mondayInBlock(state.start,part));
+    }
+    const range=id('period-label');
+    const format=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+    const start=dayNumber(state.start), days=count[state.mode];
+    range.textContent=dateLabel(state.start,null)?dateLabel(state.start)+' – '+dateLabel(isoDay(start+days-1)):format.formatRange(new Date(start*86400000),new Date((start+days-1)*86400000));
+    id('prev-period').disabled=start-days<dayNumber('1900-01-01');
+    id('next-period').disabled=start+days>dayNumber(MAX_CARD_START);
+    const advancedDates=id('extra-rows').querySelectorAll('.extended > span:first-child strong');
+    state.rows.forEach((row,i)=>{
+      const group=id('shift-'+i),times=group?.querySelector('.fold-day em');
+      const end=times?.querySelector('span');
+      if(end){
+        const suffix=end.textContent.endsWith(' +1')?' +1':'';
+        times.firstChild.textContent=punch(row.in);
+        end.textContent=punch(row.out)+suffix;
+        times.title=punch(row.in)+' – '+punch(row.out)+(suffix?' next day':'');
+      }
+      const short=group?.querySelector(':scope > span:first-child strong');
+      if(short)short.textContent=weekday.format(new Date(dayNumber(row.date)*86400000))+' '+dateLabel(row.date,row.date.slice(5));
+      const full=advancedDates[i];
+      if(full)full.textContent=dateLabel(row.date);
+    });
+  }
+  document.addEventListener('formatschange',()=>{
+    displayPeriod();setStep(stepIndex);syncPresetTargets();formatTotals();
+    renderSplitDays(formArea,state,result);
+  });
   function reflect(){
     const active=document.activeElement, row=active?.dataset.row, key=active?.dataset.key, advanced=id('advanced-shifts')?.open;
     id('period-start').min='1900-01-01';id('period-start').max=MAX_CARD_START;
@@ -723,9 +768,6 @@ export async function startWorkbench(bi){
     reflectSavedZone(id('zone'),state.zone);id('zone-field').hidden=state.timeMode!=='elapsed';id('rounding').value=state.interval;
     id('hide-rate').checked=state.hideRate;id('show-project').checked=state.showProject;id('federal').checked=state.federalOvertime;
     id('federal').disabled=state.mode==='daily';id('federal-label').hidden=state.mode==='daily';if(id('mode')) id('mode').value=state.mode;
-    if(bi)for(const part of [0,1]){
-      id('fill-week').options[part+1].textContent='Week '+(part+1)+' · '+mondayInBlock(state.start,part);
-    }
     id('apply-monday').hidden=state.mode==='daily';id('example-biweekly').hidden=!bi;
     busyFields.forEach(k=>{id(k).value=state[k];});
     formArea.innerHTML=state.rows.map(shortRow).join('');
@@ -741,12 +783,8 @@ export async function startWorkbench(bi){
     privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
     id('copy-prior').innerHTML=symbol('M8 8h13v13H8zM5 16H3V3h13v2')+(state.mode==='weekly'?'Copy last week':'Copy last period');
     document.querySelector('.hero h1').textContent=typeNames[state.mode]+' time card';
-    const range=id('period-label');
-    const format=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
-    const start=dayNumber(state.start), days=count[state.mode];
-    range.textContent=format.formatRange(new Date(start*86400000),new Date((start+days-1)*86400000));
-    id('prev-period').disabled=start-days<dayNumber('1900-01-01');
-    id('next-period').disabled=start+days>dayNumber(MAX_CARD_START);
+    displayPeriod();
+    hints();
     if(advanced)id('advanced-shifts').open=true;
     // A previously focused field must not override a newer date selection.
     if(row!=null&&Number(row)===stepIndex&&key)editor.querySelector('[data-row="'+row+'"][data-key="'+key+'"]')?.focus();
@@ -767,7 +805,7 @@ export async function startWorkbench(bi){
     if(!options.length){const opt=new Option('No untouched shifts available','');opt.disabled=true;presetTarget.add(opt);presetTarget.disabled=presetApply.disabled=true;return;}
     const selected=options.find(({row})=>row===presetRow);
     if(!selected)presetTarget.add(new Option('Choose an empty shift…',''));
-    options.forEach(({row,index})=>presetTarget.add(new Option(row.date+' · Shift '+(index+1),String(index))));
+    options.forEach(({row,index})=>presetTarget.add(new Option(dateLabel(row.date)+' · Shift '+(index+1),String(index))));
     presetTarget.disabled=false;
     presetTarget.value=selected?String(selected.index):'';
     presetApply.disabled=!selected;
@@ -917,11 +955,11 @@ export async function startWorkbench(bi){
         const times=badge.previousElementSibling;
         if(entry&&!entry.leave&&!err){
           const end=document.createElement('span');
-          end.textContent=r.out+(entry.isOvernight?' +1':'');
+          end.textContent=punch(r.out)+(entry.isOvernight?' +1':'');
           const meal=document.createElement('small');
           meal.textContent='Break '+(r.meal||0)+' min';
-          times.replaceChildren(r.in,end,meal);
-          times.setAttribute('title',r.in+' – '+r.out+(entry.isOvernight?' next day':''));
+          times.replaceChildren(punch(r.in),end,meal);
+          times.setAttribute('title',punch(r.in)+' – '+punch(r.out)+(entry.isOvernight?' next day':''));
         }else{
           times.removeAttribute('title');
           times.textContent=err?'Review':entry?.leave?'Paid leave':'';
@@ -1031,6 +1069,7 @@ export async function startWorkbench(bi){
         id('leave-reviewed').onchange=syncExportAvailability;
       }
     }
+    formatTotals();
     refreshEstimate(state,result);
     syncGrid(result);
     syncExportAvailability();
@@ -1430,6 +1469,8 @@ export async function startWorkbench(bi){
   const clockForm=id('clockform');
   if(clockForm){
     const answer=id('clock-result');
+    let redraw;
+    document.addEventListener('formatschange',()=>redraw?.());
     const completed=clockForm.elements.namedItem('completed');
     const hint=id('clock-paid-hint');
     function showPaidDuration(){
@@ -1448,9 +1489,10 @@ export async function startWorkbench(bi){
       const start=clockForm.elements.namedItem('start');
       start.value=clockLabel(now.getHours()*60+now.getMinutes());
       start.dispatchEvent(new Event('input',{bubbles:true}));
-      answer.textContent='Reference time set to '+start.value+' (device time).';
+      redraw=()=>{answer.textContent='Reference time set to '+punch(start.value)+' (device time).';};redraw();
     });
     clockForm.addEventListener('input',()=>{
+      redraw=null;
       answer.textContent='';
     });
     clockForm.addEventListener('submit',event=>{
@@ -1463,10 +1505,10 @@ export async function startWorkbench(bi){
           completedMinutes:paid,mealMinutes:fields.get('meal')});
         const hour=Number(out.time.slice(0,2));
         const ampm=(hour%12||12)+out.time.slice(2)+(hour<12?' AM':' PM');
-        answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
-          'Clock out at '+out.time+(out.nextDay?' the next day':'')+' ('+ampm+').'+
-          ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';
-      }catch(e){answer.textContent=e.message;}
+        redraw=()=>{answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
+          'Clock out at '+punch(out.time)+(out.nextDay?' the next day':'')+(clockMode()?'.':' ('+ampm+').')+
+          ' Paid work remaining: '+hhmm(out.remainingPaid)+'. Unpaid break time still ahead: '+hhmm(out.remainingMeal)+'.';};redraw();
+      }catch(e){redraw=null;answer.textContent=e.message;}
     });
 
   }
@@ -1549,7 +1591,7 @@ export async function startSaved(){
       const peak=Math.max(...series.map(s=>s.minutes));
       for(const {card,minutes} of series.reverse()){
         const link=document.createElement('a'),bar=document.createElement('meter');
-        link.href=url(card);link.textContent=card.start+' · '+hhmm(minutes)+' · '+owner(card);
+        link.href=url(card);link.textContent=dateLabel(card.start)+' · '+hhmm(minutes)+' · '+owner(card);
         bar.max=peak;bar.value=minutes;bar.setAttribute('aria-hidden','true');
         link.append(bar);bars.append(link);
       }
@@ -1566,9 +1608,10 @@ export async function startSaved(){
       const migrated=store.isMigrated();
       migrateButton.hidden=migrated;
       storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
-      list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+c.start+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+c.updated.slice(0,10))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
+      list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+dateLabel(c.start)+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+dateLabel(c.updated.slice(0,10)))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
     }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
+  document.addEventListener('formatschange',render);
   list.addEventListener('click',event=>{
     const remove=event.target.closest('[data-delete]')?.dataset.delete, copy=event.target.closest('[data-copy]')?.dataset.copy;
     if(!remove&&!copy)return;

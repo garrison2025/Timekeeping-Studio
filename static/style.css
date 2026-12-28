@@ -898,3 +898,17 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
  html[data-theme=dark] body main :is(.threshold,.alert){background:#462f21;color:#ffe0ba}
  html[data-theme=dark] body main :is(.grid-lines,.saved-list,.saved-card,.week-card,.preferences,.guide,.hint){color:var(--ink)}
 }
+@media screen{
+ #formats{float:right;order:1;border-radius:2rem;font-size:.86rem;min-height:44px;padding:.4rem .85rem;margin-left:.4rem}
+ #format-dialog{width:min(26rem,92vw);box-sizing:border-box;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:1rem;padding:1.25rem}
+ #format-dialog h2{margin-top:0}
+ #format-dialog label{margin:.8rem 0}
+ #format-dialog select{width:100%}
+ #format-dialog p{font-size:1.15rem;font-weight:600}
+ #format-dialog .actions{justify-content:flex-end;margin-top:1rem}
+ .format-hint{display:block;font:600 .83rem/1.3 system-ui;color:inherit;grid-column:1/-1;font-variant-numeric:tabular-nums}
+ html[data-clock="12"] .fold-week>.quick:not(.chosen) .fold-day em:has(span){white-space:normal;font-size:.8rem}
+ html[data-clock="12"] .fold-day em>span{display:block}
+ html[data-clock="12"] .fold-day em>span:before{content:none}
+}
+@media print{#formats,#format-dialog,.format-hint{display:none!important}}

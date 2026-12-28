@@ -1,6 +1,7 @@
+import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=quick1';
-import {startWorkbench,startSaved} from './workbench.mjs?v=review1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=formats1';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=quick1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -20,7 +21,7 @@ function resultMetrics(out,parts){
     const item=document.createElement('span');item.className='summary-'+kind;
     if(lead){const label=document.createElement('span');label.className='summary-label';label.textContent=lead;item.append(label);}
     if(value){const amount=document.createElement('strong');amount.className='summary-value';amount.textContent=value;item.append(amount);}
-    if(tail){const note=document.createElement('span');note.className='summary-tail';note.textContent=tail;item.append(note);}
+    if(tail){const note=document.createElement('span');note.className='summary-tail';note.textContent=tail.replace(/\b\d{4}-\d\d-\d\d\b/g,d=>dateLabel(d));item.append(note);}
     fragment.append(item);
   });
   out.replaceChildren(fragment);
@@ -95,7 +96,7 @@ function startOvertime(){
       return '<div class="overtime-row">'+field('date','Date','date')+field('description','Description','text','maxlength="150"')+field('hours','Hours','number','min="0" max="24"')+field('minutes','Minutes','number','min="0" max="59"')+field('rate','Hourly rate','text','inputmode="decimal" maxlength="10"')+
       '<label>Pay type <select autocomplete="off"'+mark(i,'multiplier')+'>'+[[10,'Regular · 1×'],[15,'Overtime · 1.5×'],[20,'Double time · 2×']].map(([v,l])=>'<option value="'+v+'"'+(String(v)===String(r.multiplier)?' selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="pay-estimate"><span>Line estimate</span><output id="pay-line-'+i+'">—</output></div><button class="secondary" type="button" data-remove="'+i+'" aria-label="Remove pay line '+(i+1)+'">Remove</button><span class="error-line shift-error" id="ot-err-'+i+'"></span></div>';
     }).join('');
-    calc();
+    hints(container);calc();
   }
   const unfinishedFields=()=>Array.from(container.querySelectorAll('input:is([type=number],[type=date])'))
     .filter(field=>field.validity.badInput);
@@ -251,6 +252,7 @@ function startPto(){
   const download=id('pto-download'),downloadStatus=id('pto-download-status');
   const columns=['opening','expired','added','skipped','used','closing'];
   let activity=null;
+  document.addEventListener('formatschange',()=>{if(out.querySelector('.summary-value'))calc();});
   const narrow=window.matchMedia('(max-width: 720px)');
   const view=id('pto-view'),list=id('pto-list');
   let preferTable=false;
@@ -263,8 +265,8 @@ function startPto(){
     ledger.hidden=showList;
     if(showList&&!list.childElementCount){
       list.innerHTML='<p class="hint">Select a date for details. Skipped credits do not increase your balance.</p>'+
-        activity.rows.map((row,index)=>'<details data-index="'+index+'"><summary><span>'+e(row.date)+'</span><strong'+(row.closing<0?' class="shortfall"':'')+'>Balance '+(row.closing/100).toFixed(2)+' h</strong><small>'+
-          e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</small></summary></details>').join('');
+        activity.rows.map((row,index)=>'<details data-index="'+index+'"><summary><span>'+e(dateLabel(row.date))+'</span><strong'+(row.closing<0?' class="shortfall"':'')+'>Balance '+(row.closing/100).toFixed(2)+' h</strong><small>'+
+          e(row.event+(row.scheduledPayDate?' · originally scheduled '+dateLabel(row.scheduledPayDate):''))+'</small></summary></details>').join('');
     }
     syncLedgerHint();
   }
@@ -367,12 +369,12 @@ function startPto(){
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
       input.goalHours=goal.value;
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
-      chart.innerHTML=ptoTrend(data,input);chart.hidden=false;
+      chart.innerHTML=ptoTrend(data,input).replace(/\b\d{4}-\d\d-\d\d\b/g,d=>dateLabel(d));chart.hidden=false;
       if(data.ledger.length){
         activity={inputs:inputState(),rows:data.ledger};
         download.hidden=false;
         ledger.innerHTML='<table><caption>PTO activity in hours · skipped credits are never added</caption><thead><tr><th>'+(adjusted?'Actual date':'Date')+'</th><th>Event</th><th>Opening</th><th>Expired</th><th>Added</th><th>Skipped</th><th>Used</th><th>Closing</th></tr></thead><tbody>'+
-          data.ledger.map(row=>'<tr><th scope="row">'+e(row.date)+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+row.scheduledPayDate:''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+          data.ledger.map(row=>'<tr><th scope="row">'+e(dateLabel(row.date))+'</th><td>'+e(row.event+(row.scheduledPayDate?' · originally scheduled '+dateLabel(row.scheduledPayDate):''))+'</td>'+columns.map(k=>'<td>'+(row[k]/100).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
       }
       syncView();
       const use=data.datedUse;
@@ -417,10 +419,11 @@ function startPto(){
           if(el.value!==value)throw Error('Invalid draft value');
         }
       }
-      clearProjection();syncOpeningBasis();checkOpening();
+      clearProjection();syncOpeningBasis();checkOpening();hints(form);
       payrollBox.open=payrollToggle.checked&&!payrollToggle.disabled;
     }
   });
+  hints(form);
   form.addEventListener('input',saveDraft);
   form.addEventListener('change',saveDraft);
   id('pto-example').addEventListener('click',()=>{
@@ -428,7 +431,7 @@ function startPto(){
     const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
     goal.value='';payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
-    syncOpeningBasis();untouched=inputState();calc();saveDraft();
+    syncOpeningBasis();untouched=inputState();hints(form);calc();saveDraft();
   });
 }
 function startDurationConverter(){
@@ -455,6 +458,7 @@ function startDurationConverter(){
   convert();
   id('duration-inputs').hidden=false;
 }
+mountFormats();
 const page=document.body.dataset.app;
 if(page==='card'){
   const ready=startWorkbench(false);
