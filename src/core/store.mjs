@@ -33,6 +33,11 @@ export function safeCard(data) {
     if(!validObj(r))throw new Error('The backup contains an invalid shift.');
     const clean=Object.fromEntries(rowKeys.map(k=>[k,getString(r[k],limits[k])]));
     dayNumber(clean.date);
+    if(r.breakRanges!==undefined){
+      const value=boundText(r.breakRanges,1199);
+      if(!/^\d{2}:\d{2}-\d{2}:\d{2}(,\d{2}:\d{2}-\d{2}:\d{2})*$/.test(value))throw Error('Invalid unpaid break list.');
+      clean.breakRanges=value;
+    }
     if(r.kind!==undefined&&!['work','leave'].includes(r.kind))throw new Error('Unexpected shift type.');
     return {...clean,kind:r.kind??'work',overnight:r.overnight===true};
   });
@@ -257,7 +262,7 @@ export function copyPlan(card,id,withUniformRate=false) {
     let rate=null;
     try{rate=rateCents(row.rate);}catch{}
     const targetDate=addDays(row.date,days);
-    shifts.push({sourceDate:row.date,targetDate,row:{date:targetDate,kind:'work',in:row.in,out:row.out,meal:row.meal,mealStart:row.mealStart,paidBreak:row.paidBreak,overnight:row.overnight===true}});
+    shifts.push({sourceDate:row.date,targetDate,row:{date:targetDate,kind:'work',in:row.in,out:row.out,meal:row.meal,...(row.breakRanges?{breakRanges:row.breakRanges}:{}),mealStart:row.mealStart,paidBreak:row.paidBreak,overnight:row.overnight===true}});
     rates.push(rate);
   }
   // Current records don't distinguish a recurring rate from a one-time override.

@@ -44,6 +44,12 @@ export function splitBreaks(card,index,pairs){
     segment(a);total+=to-from;cursor=to;inTime=b;
   }
   segment(r.out);
+  // Keep a single dated shift when a continuation would fall outside this card.
+  const days={daily:1,weekly:7,biweekly:14}[card.mode];
+  if(r.breakRanges||rows.at(-1).date>addDays(card.start,days-1)){
+    if(pairs.length>100)throw Error('Use at most 100 breaks.');
+    return {total,rows:[{...r,meal:String(total),mealStart:'',mealFold:'',breakRanges:pairs.map(p=>p.join('-')).join(',')}]};
+  }
   if(card.rows.length+pairs.length>100)throw Error('This would exceed 100 shifts.');
   return {rows,total};
 }
