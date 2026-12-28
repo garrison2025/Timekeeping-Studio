@@ -751,3 +751,83 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 .export-review .review-body table{width:100%;white-space:nowrap}
 .export-review .actions{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}
 @media print{.draft-tools,.export-review{display:none!important}}
+
+/* One shift editor and one set of totals for both card layouts. */
+@media screen{
+ .shift-bar{clear:both;display:flex;align-items:center;gap:.45rem;margin:0;padding:.45rem 0;background:var(--paper);z-index:5;position:sticky;top:0;font-variant-numeric:tabular-nums}
+ .shift-bar button{font-size:.93rem;min-height:42px;padding:.4rem .9rem}
+ .shift-bar :is(#shift-undo,#shift-redo){background:transparent;color:var(--ink);border:1px solid var(--line)}
+ #shift-live{margin-left:auto;background:#e2eedf;color:#15472e;font-weight:700}
+ #week-change{clear:both;background:#eff4e9;padding:1rem;border-radius:16px;overflow:auto;margin:1rem 0}
+ #week-change h3{margin:.2rem 0}
+ #week-change table{width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+ #week-change td,#week-change th{padding:.5rem;text-align:right}
+ #week-change th:first-child{text-align:left}
+ #shift-grid{width:min(94vw,51rem);max-height:92dvh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:0 1.1rem;font:1rem/1.4 system-ui,sans-serif}
+ #shift-grid::backdrop{background:#102b26a6}
+ #shift-grid :is(header,footer,.grid-actions){display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:0;padding:.5rem 0}
+ #shift-grid :is(header,footer){position:sticky;justify-content:space-between;background:var(--paper);z-index:2}
+ #shift-grid header{top:0;border-bottom:1px solid var(--line)}
+ #shift-grid footer{bottom:0;border-top:1px solid var(--line)}
+ #grid-message{flex:1 1 10rem;overflow-wrap:anywhere}
+ #shift-grid h2,#shift-grid p{margin:.4rem 0}
+ #shift-grid p{font-size:.92rem;color:var(--dim)}
+ #shift-grid details{padding:.65rem 0}
+ #shift-grid summary{color:var(--accent);font-weight:600;cursor:pointer}
+ #shift-grid :is(button,input,select){min-height:44px;font-size:1rem;padding:.4rem .6rem;max-width:100%}
+ #shift-grid label{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0}
+ #shift-grid input[type=checkbox]{min-height:0;width:19px;height:19px;flex:none}
+ #shift-grid .grid-actions input[type=number]{width:5.6rem}
+ #shift-grid .grid-actions button{background:#e2eedf;color:#15472e}
+ .grid-lines>div:not([hidden]){display:grid;grid-template-columns:1.6fr repeat(3,1fr) .8fr;align-items:center;gap:.4rem;padding:.28rem 0;border-top:1px solid var(--line)}
+ .grid-lines>div:has(input:checked){background:#edf4e8}
+ .grid-lines input{min-width:0;width:100%}
+ .grid-lines output{text-align:right;font-variant-numeric:tabular-nums}
+ .grid-lines>div:not(.grid-labels)>span{grid-column:span 3}
+}
+@media screen and (min-width:1001px){
+ body:has(.workbench) .hero{padding-top:.7rem;padding-bottom:.3rem}
+ body:has(.workbench) .hero h1{font-size:clamp(2rem,3.6vw,3.5rem)}
+ body:has(.workbench) .hero p{margin:.25rem 0}
+ .workbench .period-nav{position:static;float:right;margin:0 0 .4rem}
+ .workbench .group-head{float:left;margin:.4rem 0}
+ .workbench .setup-primary{clear:both}
+ .workbench .fold-week{margin-top:1.8rem}
+ #shifts .fold-week>.quick{min-height:310px}
+ #shifts .fold-week>.chosen .fold-day{height:98px}
+ #shifts .fold-day>span>small{font-size:3rem}
+}
+@media screen and (max-width:650px){
+ body:has(.shift-bar){padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+ html:has(.shift-bar){scroll-padding-bottom:80px}
+ .shift-bar{position:fixed;inset:auto 0 0;gap:.28rem;justify-content:center;padding:.45rem .35rem calc(.45rem + env(safe-area-inset-bottom));border-top:1px solid var(--line);box-shadow:0 -6px 20px #17332812;z-index:9}
+ .shift-bar button{padding:.35rem .45rem;font-size:.84rem;min-width:0;min-height:46px;line-height:1.18}
+ #shift-live{margin:0;max-width:36%}
+ #shift-grid{padding:0 .65rem;width:97vw}
+ .grid-lines>div:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr));padding:.55rem 0}
+ .grid-lines label{grid-column:span 2}
+ .grid-lines output{grid-column:3;grid-row:1}
+ #shift-grid .grid-lines input[data-col]{padding:.32rem}
+ #shift-grid footer{font-size:.85rem}
+}
+@media print{.shift-bar,#shift-grid,#week-change{display:none!important}}
+@media screen{
+ #shift-live::after{content:"";width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-left:.6em}
+ .shift-bar button:disabled{opacity:.5}
+ .grid-lines .grid-labels{font-size:.84rem;color:var(--dim);font-weight:650}
+ #shift-grid .grid-lines input{scroll-margin-block:90px}
+}
+@media screen and (min-width:1001px){
+ body:has(.workbench) .hero p{max-width:none}
+ .workbench .intake{min-height:44px}
+ .workbench #shift-presets{clear:both;margin:.3rem 0}
+ .workbench #shift-presets:not([open]){border:0;background:none;padding:0}
+ .workbench #shift-presets:not([open]) summary{min-height:32px;padding:.35rem 0}
+ .workbench .setup-primary{margin:0 .6rem .2rem 0}
+ .workbench .period-nav{float:none;justify-content:flex-end}
+ .workbench #period-label{font-size:1.4rem}
+}
+@media screen and (max-width:650px){
+ .grid-lines .grid-labels{display:none!important}
+ .shift-bar button{padding:.35rem .36rem}
+}

@@ -1,7 +1,7 @@
-import {attachDraft} from './draft.mjs?v=retain1';
-import {startWorkbench,startSaved} from './workbench.mjs?v=planning2';
+import {attachDraft} from './draft.mjs?v=quick1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=quick1';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
-import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=drafts1';
+import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=quick1';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs?v=drafts1';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -202,6 +202,7 @@ function startPto(){
     payrollFields=id('pto-pay-adjustment-fields'),confirmedThrough=form.elements.confirmedPayThrough;
   // Firefox can restore form history before module startup. Capture only clean defaults.
   form.reset();
+  const goal=id('pto-goal');
   form.elements.balanceDate.value=localToday();
   form.elements.projectDate.value=addDays(localToday(),90);
   function freq(){
@@ -356,6 +357,7 @@ function startPto(){
       const {useConfirmedPayroll,confirmedPayThrough,changedPaydays,...input}=Object.fromEntries(new FormData(form));
       const adjusted=useConfirmedPayroll==='yes';
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
+      input.goalHours=goal.value;
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
       if(data.ledger.length){
         activity={inputs:inputState(),rows:data.ledger};
@@ -369,6 +371,7 @@ function startPto(){
         (data.undatedUsed?' · No use date entered: '+hours(data.undatedUsed)+' deducted at the end of the projection.':'');
       resultMetrics(out,[
         {kind:'main',lead:'Projected balance: ',value:hours(data.hundredths)},
+        ...(goal.value?[{kind:'note',tail:'Target '+goal.value+' h · '+(data.goalDate?'first reached on '+data.goalDate:'not reached by '+input.projectDate)+'. Based on end-of-day balances after scheduled use.'}]:[]),
         {kind:'stat',lead:'Estimated credits ',value:hours(data.accrued),tail:' in '+data.credits+' credit event(s) · '+data.scheduledCredits+' scheduled · '+(data.scheduledCredits-data.credits)+' fully blocked by cap'},
         {kind:'stat',lead:'Carryover removed ',value:hours(data.carryLost)},
         {kind:'stat',lead:'Not accrued at max cap ',value:hours(data.capLost)},
@@ -383,16 +386,17 @@ function startPto(){
     catch(error){clearLedger();out.textContent=error.message;}
   }
   form.addEventListener('submit',event=>{event.preventDefault();calc();});
-  const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name)
+  const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name||field===goal)
     .map(field=>[field.name,field.value,field.validity?.badInput===true,field.type==='checkbox'&&field.checked]));
   const blankState=inputState();
   let untouched=blankState;
   const fields=[...form.elements].filter(el=>el.name);
   const saveDraft=attachDraft({
     key:'pto',anchor:form,resetExample:()=>{untouched=blankState;},
-    incomplete:()=>fields.some(el=>el.validity.badInput),
-    read:()=>Object.fromEntries(fields.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value])),
+    incomplete:()=>goal.validity.badInput||fields.some(el=>el.validity.badInput),
+    read:()=>({...Object.fromEntries(fields.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value])),goalHours:goal.value}),
     apply:data=>{
+      goal.value=data.goalHours;
       for(const el of fields){
         const value=data[el.name];
         if(el.type==='checkbox'){
@@ -413,7 +417,7 @@ function startPto(){
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
     const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
-    payrollToggle.checked=false;payrollBox.open=false;
+    goal.value='';payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     syncOpeningBasis();untouched=inputState();calc();saveDraft();
   });
