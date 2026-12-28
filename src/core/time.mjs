@@ -224,7 +224,16 @@ function resolveBreaks(row,mode,zone,workDate,begin,isOvernight,start,end){
         if(match[2])fail('Remove repeated-hour choices before using wall time.');
         return civil;
       }
-      const candidates=instantCandidates(civil,zone);
+      // During fall-back a smaller clock can still be later on the same day.
+      // Keep both occurrences for the chosen day so ambiguity stays explicit.
+      const firstDay=workDate*DAY+clock(match[1]);
+      const days=isOvernight?[firstDay,firstDay+DAY]:[firstDay];
+      const inferred=instantCandidates(civil,zone);
+      const choices=days.map(day=>day===civil?inferred:instantCandidates(day,zone))
+        .filter(times=>times.some(t=>t>start&&t<end));
+      const candidates=(match[2]&&choices.find(times=>times.length>1))||
+        choices.find(times=>times===inferred)||
+        choices[0]||inferred;
       const label='Break '+(i+1)+' '+side+' ('+match[1]+')';
       if(!candidates.length)fail(label+' does not exist in '+zone+'.');
       if(candidates.length>1&&!match[2])fail(label+' occurs twice. Choose First or Second.');

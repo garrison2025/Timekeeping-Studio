@@ -86,3 +86,20 @@ test('project premiums share only their own fixed week, with mixed rates and unp
   c.rows[0].rate='';
   assert.equal(projects(c,calculateStoredTimecard(c))[1].premiumCents,null);
 });
+test('an overnight shift can start during the first fold and break during the second',()=>{
+  const card=ny('2026-11-01',{in:'01:30',startFold:'earlier',out:'00:30'});
+  const {rows,total}=splitBreaks(card,0,[['01:45a','01:15b'],['23:50','00:10']]);
+  assert.equal(total,50);
+  assert.equal(calculateStoredTimecard({...card,rows}).totalMinutes,1390);
+});
+test('fractional project cents reconcile across a week boundary and a placed meal',()=>{
+  const c={...ny('2026-12-07'),mode:'biweekly',showProject:true,federalOvertime:true,rows:[]};
+  for(let d=0;d<5;d++)c.rows.push({kind:'work',date:addDays(c.start,d),in:'08:00',out:'16:00',rate:'21.53',project:'Day'});
+  c.rows.push({kind:'work',date:'2026-12-13',in:'22:00',out:'06:00',meal:'30',mealStart:'23:45',rate:'25.21',project:'Night'});
+  const result=calculateStoredTimecard(c),rows=projects(c,result);
+  assert.equal(result.weeks[0].overtime,105);
+  assert.equal(rows[1].minutes,450);
+  assert.equal(rows[1].premiumCents,Math.round(result.weeks[0].premiumCents*105/2505));
+  assert.equal(rows.reduce((s,r)=>s+r.premiumCents,0),result.weeks[0].premiumCents);
+  assert.equal(rows.reduce((s,r)=>s+r.baseCents,0),result.weeks.reduce((s,w)=>s+w.straightCents,0));
+});
