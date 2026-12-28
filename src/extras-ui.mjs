@@ -52,11 +52,23 @@ export function review(card,result,ok){
     const line=document.createElement('div'),label=document.createElement('strong'),value=document.createElement('span');
     label.textContent=r.name;
     value.textContent=hhmm(r.minutes)+' / '+decimalHours(r.minutes)+' h · '+(100*r.minutes/result.totalMinutes).toFixed(1)+'%'+
-      (card.hideRate?'':r.base===null?' · Rate missing':' · '+money(Math.round(r.base/60)));
+      (card.hideRate?'':r.baseCents===null?' · Check missing weekly rates':' · '+money(r.baseCents)+' base + '+money(r.premiumCents)+' overtime = '+money(r.baseCents+r.premiumCents));
     line.append(label,value);region.append(line);
   }
   const note=document.createElement('small');
-  note.textContent='Worked time only.'+(card.hideRate?'':' Base pay excludes overtime premiums. Each project is rounded separately.');
+  note.textContent='Worked time only.';
+  if(!card.hideRate){
+    note.textContent+=card.federalOvertime&&card.mode!=='daily'?
+      ' Each fixed week’s overtime premium is shared in proportion to project minutes worked that week. This is a cost allocation estimate.':
+      ' No automatic overtime included.';
+    if(result.partialWorkweeks?.length)note.textContent+=' Partial week. Only recorded shifts are included.';
+    if(result.grossCents!=null){
+      const leave=result.weeks.reduce((sum,w)=>sum+w.leaveCents,0);
+      const delta=result.grossCents-leave-rows.reduce((sum,r)=>sum+r.baseCents+r.premiumCents,0);
+      if(leave)note.textContent+=' Paid leave outside projects: '+money(leave)+'.';
+      if(delta)note.textContent+=' Weekly rounding adjustment: '+money(delta)+'.';
+    }
+  }
   region.append(note);
 }
 export function breaks(card,index,apply){
@@ -66,11 +78,13 @@ export function breaks(card,index,apply){
   document.body.append(d);
   const [more,cancel,save]=d.querySelectorAll('button'),box=d.querySelector('div'),status=d.querySelector('[role=status]');
   const row=card.rows[index],original=JSON.stringify(card.rows);
+  const elapsed=card.timeMode==='elapsed';
+  if(elapsed)d.querySelector('p').textContent='Elapsed time in '+card.zone+'. Choose First or Second for each repeated clock time. Leave other times on Auto. Breaks stay on this shift and replace the meal.';
   function preview(){
     save.disabled=true;
     try{
       if(JSON.stringify(card.rows)!==original)throw Error('Card changed. Reopen breaks.');
-      const pairs=[...box.children].map(el=>[...el.querySelectorAll('input')].map(x=>x.value));
+      const pairs=[...box.children].map(el=>[...el.querySelectorAll('input')].map(x=>x.value+(x.closest('label').nextElementSibling?.querySelector('select')?.value||'')));
       const {rows,total}=splitBreaks(card,index,pairs);
       const next=card.rows.slice();next.splice(index,1,...rows);
       const check=calculateStoredTimecard({...card,rows:next});
@@ -83,8 +97,17 @@ export function breaks(card,index,apply){
   function add(values){
     const group=document.createElement('div');group.className='actions';
     group.innerHTML='<label>Start<input type="time"></label><label>End<input type="time"></label><button type="button" class="secondary">Remove</button>';
+    if(elapsed)for(const field of group.querySelectorAll('input')){
+      const label=document.createElement('label');
+      label.textContent=field.parentElement.textContent+' occurrence';
+      label.insertAdjacentHTML('beforeend','<select><option value="">Auto</option><option value="a">First</option><option value="b">Second</option></select>');
+      field.parentElement.after(label);
+    }
     group.querySelector('button').onclick=()=>{group.remove();preview();};
-    if(values)group.querySelectorAll('input').forEach((field,i)=>field.value=values[i]);
+    if(values)group.querySelectorAll('input').forEach((field,i)=>{
+      field.value=values[i].slice(0,5);
+      if(elapsed)group.querySelectorAll('select')[i].value=values[i].slice(5);
+    });
     box.append(group);preview();
   }
   d.querySelector('h2').textContent+=' · '+punch(row.in)+'–'+punch(row.out);

@@ -63,6 +63,39 @@ def check_card_controls(page, base, mobile):
     expect(page.locator("#csv")).to_be_enabled()
 
 
+    page = page.context.new_page()
+    page.goto(base + "/?template=weekly")
+    expect(page.locator("#shift-6")).to_be_attached()
+    edit("#period-start", "2026-11-01")
+    edit("#time-mode", "elapsed")
+    edit("#zone", "America/New_York")
+    page.locator("#show-project").evaluate("el=>{if(!el.checked)el.click()}")
+    page.locator("#federal").evaluate("el=>{if(!el.checked)el.click()}")
+    for i in range(5):
+        edit(field(i,"in"), "00:00")
+        edit(field(i,"out"), "09:00")
+        edit(field(i,"rate"), "20")
+        edit(field(i,"project"), "Alpha" if i==0 else "Beta")
+    page.locator("#advanced-shifts > summary").click()
+    page.locator('[data-breaks="0"]').click()
+    dialog = page.locator("dialog[open]")
+    expect(dialog).to_be_visible()
+    for i, value in enumerate(["01:45","01:15","03:00","03:15"]):
+        dialog.locator("input").nth(i).fill(value)
+    expect(dialog).to_contain_text("occurs twice")
+    dialog.locator("select").nth(0).select_option("a")
+    dialog.locator("select").nth(1).select_option("b")
+    expect(dialog).to_contain_text("45 min unpaid")
+    assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+    dialog.get_by_role("button", name="Save breaks").click()
+    expect(page.locator("#project-summary")).to_contain_text("$185.00 base")
+    expect(page.locator("#project-summary")).to_contain_text("$10.73 overtime")
+    page.locator("#hide-rate").evaluate("el=>el.click()")
+    expect(page.locator("#project-summary")).not_to_contain_text("$")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+    print("Repeated-hour breaks and project premium checks passed", flush=True)
+
+
 def run(engine, base, mode):
     mobile = mode == "narrow"
     settings = {"viewport": {"width": 390 if mobile else 1280, "height": 844},

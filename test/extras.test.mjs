@@ -29,8 +29,8 @@ test('split across midnight, preserve client, prevent duplicate meals and hide p
   assert.throws(()=>splitBreaks(c,0,[['23:45','00:15'],['00:10','01:00']]));
   const result=calculateStoredTimecard({...c,rows});
   assert.equal(result.totalMinutes,465);
-  assert.deepEqual(projects({...c,rows},result),[{name:'Alpha',minutes:465,base:930000}]);
-  assert.equal(projects({...c,rows,hideRate:true},result)[0].base,null);
+  assert.deepEqual(projects({...c,rows},result),[{name:'Alpha',minutes:465,baseCents:15500,premiumCents:0}]);
+  assert.equal(projects({...c,rows,hideRate:true},result)[0].baseCents,null);
 });
 test('isolated custom premium only applies to excess work',()=>{
   assert.deepEqual(simulate('10','8','1.75','20',1440),{regular:480,ot:120,gross:23000});
@@ -55,4 +55,51 @@ test('final night stays on the card with exact workweek deductions through save 
     assert.equal(calculateStoredTimecard(copyPlan(saved,'next-night').candidate).totalMinutes,465);
     saved.rows[0].meal='15';assert.equal(calculateStoredTimecard(saved).valid,false);
   }
+});
+
+const ny=(date,shift={})=>({id:'test-ny-time',rev:1,updated:'2026-12-21T12:00:00.000Z',mode:'daily',start:date,weekAt:'00:00',interval:1,zone:'America/New_York',timeMode:'elapsed',rows:[{date,in:'00:00',out:'05:00',kind:'work',rate:'20',...shift}]});
+test('elapsed breaks across spring gap and nonexistent minute rejection',()=>{
+  const c=ny('2026-03-08');
+  const split=splitBreaks(c,0,[['01:45','03:15'],['04:00','04:15']]);
+  assert.equal(split.total,45);
+  assert.equal(calculateStoredTimecard(safeCard({...c,rows:split.rows})).totalMinutes,195);
+  assert.throws(()=>splitBreaks(c,0,[['02:05','03:15']]),/does not exist/);
+});
+test('fall repeats preserve both occurrences, disallow silent copies',()=>{
+  const c=ny('2026-11-01');
+  assert.throws(()=>splitBreaks(c,0,[['01:45','02:15']]),/occurs twice/);
+  const split=splitBreaks(c,0,[['01:45a','01:15b'],['03:00','03:15']]);
+  assert.equal(split.total,45);
+  const saved=safeCard({...c,rows:split.rows}),result=calculateStoredTimecard(saved);
+  assert.equal(result.totalMinutes,315);
+  assert.match(placedMealLabel(result.lines[0],'elapsed',c.zone),/01:45 \(first\).*01:15 \(second\)/);
+  assert.throws(()=>copyPlan(saved,'next-test'),/repeated hours/);
+  assert.throws(()=>splitBreaks(c,0,[['01:30b','01:45a']]),/order/);
+});
+test('project premiums share only their own fixed week, with mixed rates and unpaid time',()=>{
+  const c={...ny('2026-12-07'),mode:'biweekly',showProject:true,federalOvertime:true,rows:[]};
+  for(const day of [0,1,2,3,4,7,8])c.rows.push({kind:'work',date:addDays(c.start,day),in:'08:00',out:'17:30',meal:'30',rate:day<3?'20':'30',project:day<3?'A':day<7?'B':'C'});
+  const result=calculateStoredTimecard(c),rows=projects(c,result);
+  assert.deepEqual(rows.map(r=>[r.name,r.premiumCents]),[['A',3600],['B',2400],['C',0]]);
+  assert.equal(rows.reduce((s,r)=>s+r.baseCents+r.premiumCents,0),result.grossCents);
+  assert.ok(projects({...c,hideRate:true},result).every(r=>r.baseCents===null&&r.premiumCents===null));
+  c.rows[0].rate='';
+  assert.equal(projects(c,calculateStoredTimecard(c))[1].premiumCents,null);
+});
+test('an overnight shift can start during the first fold and break during the second',()=>{
+  const card=ny('2026-11-01',{in:'01:30',startFold:'earlier',out:'00:30'});
+  const {rows,total}=splitBreaks(card,0,[['01:45a','01:15b'],['23:50','00:10']]);
+  assert.equal(total,50);
+  assert.equal(calculateStoredTimecard({...card,rows}).totalMinutes,1390);
+});
+test('fractional project cents reconcile across a week boundary and a placed meal',()=>{
+  const c={...ny('2026-12-07'),mode:'biweekly',showProject:true,federalOvertime:true,rows:[]};
+  for(let d=0;d<5;d++)c.rows.push({kind:'work',date:addDays(c.start,d),in:'08:00',out:'16:00',rate:'21.53',project:'Day'});
+  c.rows.push({kind:'work',date:'2026-12-13',in:'22:00',out:'06:00',meal:'30',mealStart:'23:45',rate:'25.21',project:'Night'});
+  const result=calculateStoredTimecard(c),rows=projects(c,result);
+  assert.equal(result.weeks[0].overtime,105);
+  assert.equal(rows[1].minutes,450);
+  assert.equal(rows[1].premiumCents,Math.round(result.weeks[0].premiumCents*105/2505));
+  assert.equal(rows.reduce((s,r)=>s+r.premiumCents,0),result.weeks[0].premiumCents);
+  assert.equal(rows.reduce((s,r)=>s+r.baseCents,0),result.weeks.reduce((s,w)=>s+w.straightCents,0));
 });

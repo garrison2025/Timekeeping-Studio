@@ -1,4 +1,4 @@
-import {clock,addDays,rateCents} from './time.mjs';
+import {workedInWeek,elapsedBreakMinutes,clock,addDays,rateCents} from './time.mjs';
 
 export function durationMinutes(value,unit,max=10080){
   const s=value.trim(),pair=/^(\d{1,3}):([0-5]\d)$/.exec(s);
@@ -11,24 +11,59 @@ export function durationMinutes(value,unit,max=10080){
   return n;
 }
 
+// Distribute whole cents by largest remainder. Equal fractions retain input order.
+function distribute(rows,target,numerator,denominator,key){
+  let left=target;
+  const ordered=rows.map(row=>{
+    const n=numerator(row);
+    row[key]=Math.floor(n/denominator);
+    left-=row[key];
+    return {row,remainder:n%denominator};
+  }).sort((a,b)=>b.remainder-a.remainder);
+  for(let i=0;i<left;i++)ordered[i].row[key]++;
+}
 export function projects(card,result){
-  const groups=new Map();
   if(!card.showProject||!result.valid)return [];
-  for(const line of result.lines){
-    if(line.leave||!line.worked)continue;
-    const name=card.rows[line.index].project.trim()||'Unassigned';
-    const row=groups.get(name)||{name,minutes:0,base:0};
-    row.minutes+=line.worked;
-    row.base=card.hideRate||line.rate==null||row.base===null?null:row.base+line.rate*line.worked;
-    groups.set(name,row);
+  const all=new Map();
+  for(const week of result.weeks){
+    if(!week.worked)continue;
+    const groups=new Map();
+    for(const line of result.lines){
+      if(line.leave)continue;
+      const minutes=workedInWeek(line,week.starts);
+      if(!minutes)continue;
+      const name=(card.rows[line.index].project||'').trim()||'Unassigned';
+      const row=groups.get(name)||{name,minutes:0,units:0};
+      row.minutes+=minutes;
+      if(!card.hideRate)row.units+=minutes*(line.rate??0);
+      groups.set(name,row);
+    }
+    const rows=[...groups.values()];
+    const priced=!card.hideRate&&week.straightCents!=null;
+    if(priced){
+      distribute(rows,week.straightCents,r=>r.units,60,'baseCents');
+      distribute(rows,week.premiumCents,r=>week.premiumCents*r.minutes,week.worked,'premiumCents');
+    }
+    for(const part of rows){
+      const row=all.get(part.name)||{name:part.name,minutes:0,baseCents:0,premiumCents:0};
+      row.minutes+=part.minutes;
+      if(!priced||row.baseCents===null)row.baseCents=row.premiumCents=null;
+      else{row.baseCents+=part.baseCents;row.premiumCents+=part.premiumCents;}
+      all.set(row.name,row);
+    }
   }
-  return [...groups.values()].sort((a,b)=>b.minutes-a.minutes);
+  return [...all.values()].sort((a,b)=>b.minutes-a.minutes);
 }
 
 export function splitBreaks(card,index,pairs){
   const r=card.rows[index];
   if(!r||r.kind!=='work'||!pairs.length)throw Error('Choose a worked shift and enter a break.');
-  if(card.timeMode==='elapsed')throw Error('For elapsed time, enter separate shifts with DST choices.');
+  if(card.timeMode==='elapsed'){
+    if(pairs.length>100)throw Error('Use at most 100 breaks.');
+    const row={...r,mealStart:'',mealFold:'',breakRanges:pairs.map(pair=>pair.join('-')).join(',')};
+    const total=elapsedBreakMinutes(row,card.zone);
+    return {rows:[{...row,meal:String(total)}],total};
+  }
   if(+r.paidBreak)throw Error('Allocate paid rest minutes to individual shifts after splitting. Clear them here first.');
   const start=clock(r.in),offset=t=>clock(t)+(clock(t)<start?1440:0);
   const end=r.in===r.out&&r.overnight?start+1440:offset(r.out);
