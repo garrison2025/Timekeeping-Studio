@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+export async function checkExtras(t){
+  await t.go('/','#formats');
+  await t.until('!!document.querySelector("#goal-form select")','planner controls');
+  await t.click('#formats');await t.fill('#fmt-clock','12');await t.click('#format-dialog button:last-child');
+  await t.fill('#goal-form [name=worked]','32');await t.fill('#goal-form [name=start]','09:30');
+  await t.click('#goal-form button');
+  assert.match(await t.text('#plan-status'),/5:30 PM/);
+  await t.js(`(async()=>{
+    const f=document.querySelector('#shift-file'), dt=new DataTransfer();
+    dt.items.add(new File(['date,in,out,meal,mealStart,rate\\n'+document.querySelector('#period-start').value+',09:00,17:30,30,12:00,20'],'sample.csv'));
+    f.files=dt.files;await f.onchange();
+  })()`);
+  assert.match(await t.text('#shift-preview'),/5:30 PM/);
+  await t.click('#formats');await t.fill('#fmt-clock','24');await t.click('#format-dialog button:last-child');
+  assert.match(await t.text('#shift-preview'),/17:30/);
+  assert.match(await t.text('#plan-status'),/17:30/);
+  await t.fill('#goal-form select','minutes');
+  assert.match(await t.text('#goal-form small'),/0 hr 32 min/);
+  await t.fill('#goal-form select','decimal');
+  await t.fill('#goal-form [name=worked]','32.25');
+  assert.match(await t.text('#goal-form small'),/32 hr 15 min/);
+  await t.click('#shift-apply');await t.click('#show-project');
+  await t.fill('[data-row="0"][data-key=project]','Alpha');
+  await t.click('[data-breaks="0"]');
+  await t.js(`[...document.querySelectorAll("dialog[open] input")].forEach((x,i)=>{
+    x.value=['11:00','11:15','12:00','12:30'][i];x.dispatchEvent(new Event('input',{bubbles:true}));
+  })`);
+  await t.click('dialog[open] footer button:last-child');
+  assert.match(await t.text('#project-summary'),/155\.00/);
+  await t.click('#hide-rate');
+  assert.doesNotMatch(await t.text('#project-summary'),/155/);
+  assert.match(await t.text('#submission'),/Pay hidden/);
+  await t.until('document.querySelector("#save-state").textContent.includes("revision")','card saved');
+  await t.go('/my-timesheets/','#history-search');
+  await t.fill('#history-search','Alpha');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),1);
+  await t.fill('#history-search','Beta');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),0);
+  await t.go('/overtime-calculator/','#formats');
+  await t.fill('#scenario select','day');await t.fill('#scenario [name=wage]','20');
+  assert.match(await t.text('#scenario output'),/220/);
+  await t.go('/pto-accrual-calculator/','#draft-clear');
+  await t.click('#pto-example');
+  for(const [k,v] of Object.entries({frequency:'biweekly',accrualBasis:'period',perPeriod:'4.62',nextPayDate:'2027-01-01',balance:'0',used:'0',extraPay:'credit'}))await t.fill('#ptoform [name='+k+']',v);
+  await t.click('#ptoform button[type=submit]');
+  assert.match(await t.text('#pto-result'),/13\.86/);
+}

@@ -6,7 +6,7 @@ function duration(text){
   if(!Number.isInteger(minutes)||minutes>10080)throw Error('Use H:MM or whole minutes, up to 168:00.');
   return minutes;
 }
-export function weeklyPlan({worked,target,start,meal,rate,goal,premium,available}){
+export function weeklyPlan({worked,target,start,meal,rate,goal,premium,available},format=x=>x){
   const done=duration(worked),wanted=duration(target),reference=clock(start);
   if(!/^\d{1,4}$/.test(meal)||+meal>1440)throw Error('Enter 0–1440 minutes of upcoming breaks.');
   const left=available?duration(available):10080-done;
@@ -15,7 +15,7 @@ export function weeklyPlan({worked,target,start,meal,rate,goal,premium,available
     if(remaining<=0)return 'already reached';
     if(remaining+Number(meal)>left)return hhmm(remaining)+" needed · not enough time left in this workweek including breaks";
     const end=reference+remaining+Number(meal);
-    return hhmm(remaining)+' left'+(remaining+Number(meal)>1440?' across shifts':' · '+clockLabel(end)+(end>=1440?' next day':''));
+    return hhmm(remaining)+' left'+(remaining+Number(meal)>1440?' across shifts':' · '+format(clockLabel(end))+(end>=1440?' next day':''));
   };
   const out=['Weekly target · '+when(wanted-done),'40-hour mark · '+(done>2400?hhmm(done-2400)+' over':when(2400-done))];
   if(goal||rate){

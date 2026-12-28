@@ -1,13 +1,13 @@
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
-import {mountPlanning} from './planning-ui.mjs';
-import {workedMinutes} from './core/clock-input.mjs?v=hours1';
+import {mountPlanning} from './planning-ui.mjs?v=card2';
+import {review as refreshReview,units,breaks} from './extras-ui.mjs';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
-import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs';
+import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs?v=card2';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
 import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,reviewCopyTargets,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
 import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
@@ -106,7 +106,7 @@ function optionRow(row,i,state){
   (!state.hideRate?input('Hourly rate','rate','text',row,i,'maxlength="10" inputmode="decimal" placeholder="USD"'):'')+
   (state.showProject?input('Project / job / client','project','text',row,i,'maxlength="160"'):'')+
   (state.timeMode==='elapsed'&&row.kind==='work'?selector('Start hour','startFold',clocks)+selector('End hour','endFold',clocks)+selector('Meal hour','mealFold',clocks):'')+
-  '<div class="row-actions"><button type="button" data-remove="'+i+'" class="secondary" aria-label="Remove shift '+(i+1)+'">Remove</button></div></div>';
+  '<div class="row-actions">'+(row.kind==='work'?'<button type="button" class="secondary" data-breaks="'+i+'">Multiple breaks</button>':'')+'<button type="button" data-remove="'+i+'" class="secondary" aria-label="Remove shift '+(i+1)+'">Remove</button></div></div>';
 }
 function cycleCopy(store,say){
   const box=id('cycle-copy-dialog'), rate=id('cycle-copy-rate'), rateOption=id('cycle-copy-rate-option');
@@ -159,15 +159,15 @@ function cycleCopy(store,say){
     const lines=new Map(totals?.lines.map(line=>[plan.candidate.rows[line.index],line]));
     const grouped=new Map();
     for(const {sourceDate,targetDate,row} of plan.shifts){
-      const key=sourceDate+' → '+targetDate;
+      const key=dateLabel(sourceDate)+' → '+dateLabel(targetDate);
       if(!grouped.has(key)){
         const item=document.createElement('li'),heading=document.createElement('strong');
         heading.textContent=key;item.append(heading);grouped.set(key,item);
       }
       const line=lines.get(row),detail=document.createElement('div');
       const nextDay=line?.isOvernight??(row.out<row.in||row.overnight);
-      const parts=[row.in+'–'+row.out+(nextDay?' (next day)':'')];
-      if(Number(row.meal)>0)parts.push(row.meal+' min unpaid meal'+(row.mealStart?' at '+row.mealStart:''));
+      const parts=[punch(row.in)+'–'+punch(row.out)+(nextDay?' (next day)':'')];
+      if(Number(row.meal)>0)parts.push(row.meal+' min unpaid meal'+(row.mealStart?' at '+punch(row.mealStart):''));
       if(Number(row.paidBreak)>0)parts.push(row.paidBreak+' min paid rest');
       if(totals?.valid&&line)parts.push(hhmm(line.worked)+' worked');
       detail.textContent=parts.join(' · ');
@@ -882,6 +882,11 @@ export async function startWorkbench(bi){
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
+  id('extra-rows').addEventListener('click',event=>{
+    const i=event.target.dataset.breaks;
+    if(i===undefined||busy||ruleSaving||blockUnfinishedRepaint())return;
+    breaks(state,Number(i),rows=>{state.rows=rows;update(true);});
+  });
   const refreshEstimate=mountReview();
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
@@ -1078,6 +1083,12 @@ export async function startWorkbench(bi){
     const ok=!ruleSaving&&result?.valid&&result.lines.length>0&&
       (!result.leaveReviews?.length||id('leave-reviewed')?.checked);
     menu.classList.toggle('ready',!!ok);
+    refreshReview(state,result,ok);
+    const wage=id('scenario')?.elements.wage;
+    if(wage&&wage.disabled!==state.hideRate){
+      wage.closest('label').hidden=wage.disabled=state.hideRate;
+      wage.value='';wage.dispatchEvent(new Event('input',{bubbles:true}));
+    }
     ['print','csv','xlsx','copy-summary','mail'].forEach(k=>{id(k).disabled=!ok;});
   }
   function assignWorkweek(card,rule){if(rule)card.workweek=rule;else delete card.workweek;}
@@ -1472,18 +1483,7 @@ export async function startWorkbench(bi){
     let redraw;
     document.addEventListener('formatschange',()=>redraw?.());
     const completed=clockForm.elements.namedItem('completed');
-    const hint=id('clock-paid-hint');
-    function showPaidDuration(){
-      completed.removeAttribute('aria-invalid');
-      try{
-        const paid=workedMinutes(completed.value);
-        hint.textContent=Math.floor(paid/60)+' hr '+paid%60+' min already worked';
-      }catch{
-        hint.textContent='Try 4:15, 4.25h or 255 minutes.';
-      }
-    }
-    completed.addEventListener('input',showPaidDuration);
-    showPaidDuration();
+    const paidInput=units(completed,true);
     id('clock-now').addEventListener('click',()=>{
       const now=new Date();
       const start=clockForm.elements.namedItem('start');
@@ -1499,7 +1499,7 @@ export async function startWorkbench(bi){
       event.preventDefault();const fields=new FormData(clockForm);
       try{
         let paid;
-        try{paid=workedMinutes(fields.get('completed'));}
+        try{paid=paidInput.read();}
         catch(error){completed.setAttribute('aria-invalid','true');completed.focus();throw error;}
         const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
           completedMinutes:paid,mealMinutes:fields.get('meal')});
@@ -1599,6 +1599,12 @@ export async function startSaved(){
     if(!bars.childElementCount)bars.textContent='Save a complete card with worked hours to compare periods.';
   }
   trends.ontoggle=()=>{try{compare();}catch{bars.textContent='Saved hours unavailable.';}};
+  const filters=document.createElement('div');
+  filters.className='fields';
+  filters.innerHTML='<label>Employee, company, project or date<input type="search" id="history-search" placeholder="Name or YYYY-MM-DD"></label><label>Period includes<input type="date" id="history-date"></label><button class="secondary" type="button">Reset filters</button><small role="status"></small>';
+  list.before(filters);
+  filters.oninput=render;
+  filters.querySelector('button').onclick=()=>{for(const x of filters.querySelectorAll('input'))x.value='';hints(filters);render();};
   function render(){
     try{
       bars.replaceChildren();
@@ -1608,7 +1614,11 @@ export async function startSaved(){
       const migrated=store.isMigrated();
       migrateButton.hidden=migrated;
       storageLabel.textContent=migrated?'Local database (IndexedDB)':'Browser-local storage';
-      list.innerHTML=data.length?data.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+dateLabel(c.start)+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+dateLabel(c.updated.slice(0,10)))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
+      const q=id('history-search').value.trim().toLowerCase(),date=id('history-date').value;
+      const matches=data.filter(c=>(!date||c.start<=date&&addDays(c.start,count[c.mode]-1)>=date)&&
+        [c.employee,c.company,c.start,dateLabel(c.start),...c.rows.flatMap(r=>[r.date,r.project])].some(x=>String(x||'').toLowerCase().includes(q)));
+      filters.querySelector('small').textContent=matches.length+' of '+data.length+' cards · Filters only affect this list. Backup and Clear all use the full archive.';
+      list.innerHTML=data.length&&!matches.length?'<p>No matching cards.</p>':data.length?matches.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+dateLabel(c.start)+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+dateLabel(c.updated.slice(0,10)))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
     }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
   document.addEventListener('formatschange',render);

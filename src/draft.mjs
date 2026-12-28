@@ -2,7 +2,7 @@ import {saveDownload} from './core/export.mjs';
 
 const exact=(item,keys)=>item && typeof item==='object' && !Array.isArray(item) &&
   Object.keys(item).length===keys.length && keys.every(k=>Object.hasOwn(item,k));
-const rules=['frequency','annual','hourlyRate','waitDays','resetMonth','dayHours','negative','extraPay','max','carry'];
+const rules=['accrualBasis','perPeriod','frequency','annual','hourlyRate','waitDays','resetMonth','dayHours','negative','extraPay','max','carry'];
 const check=ok=>{if(!ok)throw Error('Invalid worksheet');};
 
 export function attachDraft({key,anchor,read,apply,incomplete,resetExample=()=>{}}){
@@ -28,7 +28,13 @@ export function attachDraft({key,anchor,read,apply,incomplete,resetExample=()=>{
     if(dirty)window.addEventListener('beforeunload',warn);
     else window.removeEventListener('beforeunload',warn);
   }
+  function upgrade(data){
+    if(!ot&&data&&typeof data==='object'&&!Object.hasOwn(data,'accrualBasis')&&!Object.hasOwn(data,'perPeriod')){
+      data.accrualBasis='annual';data.perPeriod='';
+    }
+  }
   function validate(data){
+    upgrade(data);
     // Older V1 PTO drafts predate the optional goal.
     if(!ot&&data&&typeof data==='object'&&!Object.hasOwn(data,'goalHours'))data.goalHours='';
     check(exact(data,Object.keys(initial)));
@@ -149,6 +155,7 @@ export function attachDraft({key,anchor,read,apply,incomplete,resetExample=()=>{
       const raw=localStorage.getItem(prefKey);
       if(!raw)return note('No saved settings for this tool.');
       const saved=JSON.parse(raw),data=read();
+      upgrade(saved);
       check(exact(saved,Object.keys(prefs(initial))));
       if(ot){
         check(Array.isArray(saved.rows)&&saved.rows.length>0&&saved.rows.length<=100);

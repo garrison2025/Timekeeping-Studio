@@ -1,9 +1,10 @@
+import {mountScenario} from './extras-ui.mjs';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
-import {attachDraft} from './draft.mjs?v=quick1';
-import {startWorkbench,startSaved} from './workbench.mjs?v=formats1';
+import {attachDraft} from './draft.mjs?v=card2';
+import {startWorkbench,startSaved} from './workbench.mjs?v=card2';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
-import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=quick1';
+import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {canExportOvertime, overtimeCsv, overtimePrint, overtimeScreenStatus} from './core/overtime-export.mjs?v=drafts1';
 import {manualReport,overtimeXlsx,xlsxMime} from './core/xlsx.mjs';
@@ -213,8 +214,11 @@ function startPto(){
   function freq(){
     const mode=id('frequency').value;
     id('work-log').hidden=form.elements.workLog.disabled=mode!=='hourly';
-    for(const field of [form.elements.annual,form.elements.hourlyRate]){
-      const active=(mode==='hourly')===(field.name==='hourlyRate');
+    const basis=form.elements.accrualBasis;
+    basis.closest('label').hidden=basis.disabled=['hourly','annual'].includes(mode);
+    const direct=!basis.disabled&&basis.value==='period';
+    for(const field of [form.elements.annual,form.elements.hourlyRate,form.elements.perPeriod]){
+      const active=field.name===(mode==='hourly'?'hourlyRate':direct?'perPeriod':'annual');
       field.closest('label').hidden=field.disabled=!active;
       field.required=active;
     }
@@ -233,7 +237,7 @@ function startPto(){
     id('pto-next-pay-label').textContent=adjusted?'First normal scheduled payday (before adjustments)':
       form.elements.openingBasis.value==='plan-year-opening'?'First pay date on or after plan-year opening':'Next pay date after balance date';
   }
-  freq();id('frequency').addEventListener('change',freq);
+  form.elements.accrualBasis.addEventListener('change',freq);freq();id('frequency').addEventListener('change',freq);
   for(const date of [form.elements.balanceDate,form.elements.projectDate]){
     date.addEventListener('input',freq);date.addEventListener('change',freq);
   }
@@ -428,7 +432,7 @@ function startPto(){
   form.addEventListener('change',saveDraft);
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
-    const example={openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
+    const example={accrualBasis:'annual',perPeriod:'',openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
     goal.value='';payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     syncOpeningBasis();untouched=inputState();hints(form);calc();saveDraft();
@@ -458,7 +462,7 @@ function startDurationConverter(){
   convert();
   id('duration-inputs').hidden=false;
 }
-mountFormats();
+mountFormats();mountScenario();
 const page=document.body.dataset.app;
 if(page==='card'){
   const ready=startWorkbench(false);

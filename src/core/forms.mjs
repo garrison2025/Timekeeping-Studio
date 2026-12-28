@@ -128,7 +128,7 @@ export function ptoProjection(input) {
   const planOpening=basis==='plan-year-opening', firstIncluded=asOf+(planOpening?0:1);
   const frequency=input.frequency;
   if(!Object.hasOwn(count,frequency))throw new RangeError('Choose a supported pay frequency.');
-  const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):asHundred(input.annual,'Annual allowance'), start=ptoOpeningBalance(input.balance,input.negative), used=asHundred(input.used||'0','Additional PTO used');
+  const annual=frequency==='hourly'?asHundred(input.hourlyRate,'PTO per 100 hours'):input.accrualBasis==='period'&&frequency!=='annual'?asHundred(input.perPeriod,'PTO per pay period')*count[frequency]:asHundred(input.annual,'Annual allowance'), start=ptoOpeningBalance(input.balance,input.negative), used=asHundred(input.used||'0','Additional PTO used');
   const useDay=input.usedDate===''||input.usedDate==null?null:dayNumber(input.usedDate);
   if(useDay!=null){
     if(useDay<asOf)throw new RangeError('This use date is before the opening balance. Earlier use should already be included in that balance.');

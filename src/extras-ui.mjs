@@ -1,0 +1,113 @@
+import {durationMinutes,projects,splitBreaks,simulate} from './core/extras.mjs';
+import {hhmm,money,decimalHours,calculateStoredTimecard} from './core/time.mjs';
+import {workedMinutes} from './core/clock-input.mjs?v=hours1';
+import {punch,dateLabel} from './display.mjs';
+const id=x=>document.getElementById(x);
+export function units(field,clock=false){
+  const select=document.createElement('select');
+  select.innerHTML='<option value="hours">Hours or H:MM</option><option value="minutes">Minutes</option><option value="decimal">Decimal hours</option>';
+  if(clock)select.value='minutes';
+  const hint=clock?id('clock-paid-hint'):document.createElement('small');
+  hint.setAttribute('aria-live','polite');
+  field.after(hint);
+  const label=document.createElement('label');
+  label.textContent='Unit for '+({worked:'worked time',target:'target',available:'time left',completed:'paid time'})[field.name];
+  label.append(select);field.closest('label').after(label);
+  const read=()=>clock&&(select.value==='minutes'||/h$/i.test(field.value.trim()))?workedMinutes(field.value):
+    durationMinutes(field.value,select.value,clock?1440:10080);
+  const show=()=>{
+    field.removeAttribute('aria-invalid');
+    if(!field.required&&!field.value){hint.textContent='';return;}
+    try{
+      const n=read();
+      hint.textContent=Math.floor(n/60)+' hr '+n%60+' min'+(clock?' already worked':'');
+    }catch(e){hint.textContent=clock&&select.value==='minutes'?'Try 4:15, 4.25h or 255 minutes.':e.message;}
+  };
+  field.addEventListener('input',show);select.addEventListener('input',show);show();
+  return {read,show};
+}
+export function review(card,result,ok){
+  const box=id('submission'),summary=box.querySelector('summary');
+  summary.textContent='Before you submit · '+(ok?'Export enabled':'Export unavailable');
+  const list=box.querySelector('ul');
+  list.replaceChildren();
+  const add=s=>{const li=document.createElement('li');li.textContent=s;list.append(li);};
+  if(!result?.valid){
+    add(result?.message||'Check incomplete or conflicting entries.');
+    for(const e of result?.errors||[])add('Shift '+(e.index+1)+' · '+e.message);
+  }else{
+    add(result.lines.length?result.lines.length+' complete entries. '+(id('long-shift-review')?'Review spans over 16 hours.':'No long shifts flagged.'):'Enter a shift to enable export.');
+    if(id('workweek-coverage'))add('Partial workweek. Review coverage before sharing.');
+    if(id('leave-reviewed')&&!id('leave-reviewed').checked)add('Check the paid leave warning above.');
+    if(!card.hideRate&&result.grossCents===null)add('Missing rate. Gross pay unavailable.');
+  }
+  add(card.hideRate?'Pay hidden. Review free text for private details.':'Pay visible in reports.');
+  add((card.employee.trim()?'Employee entered':'Employee blank')+' · '+(card.signature.trim()?'Supervisor signature entered':'Signature blank, sign after printing if needed'));
+  const region=id('project-summary'),rows=projects(card,result);
+  region.hidden=!rows.length;region.replaceChildren();
+  if(!rows.length)return;
+  const title=document.createElement('h3');title.textContent='Projects & clients';
+  region.append(title);
+  for(const r of rows){
+    const line=document.createElement('div'),label=document.createElement('strong'),value=document.createElement('span');
+    label.textContent=r.name;
+    value.textContent=hhmm(r.minutes)+' / '+decimalHours(r.minutes)+' h · '+(100*r.minutes/result.totalMinutes).toFixed(1)+'%'+
+      (card.hideRate?'':r.base===null?' · Rate missing':' · '+money(Math.round(r.base/60)));
+    line.append(label,value);region.append(line);
+  }
+  const note=document.createElement('small');
+  note.textContent='Worked time only.'+(card.hideRate?'':' Base pay excludes overtime premiums. Each project is rounded separately.');
+  region.append(note);
+}
+export function breaks(card,index,apply){
+  const d=document.createElement('dialog');
+  d.setAttribute('aria-label','Multiple unpaid breaks');
+  d.innerHTML='<h2>Unpaid breaks</h2><p>Enter breaks in order. Applying replaces the meal with gaps between saved shifts. Each segment keeps its project and rate.</p><div></div><button type="button" class="secondary">Add break</button><p role="status"></p><footer class="actions"><button type="button" class="secondary">Cancel</button><button type="button">Apply split</button></footer>';
+  document.body.append(d);
+  const [more,cancel,save]=d.querySelectorAll('button'),box=d.querySelector('div'),status=d.querySelector('[role=status]');
+  const row=card.rows[index],original=JSON.stringify(card.rows);
+  function preview(){
+    save.disabled=true;
+    try{
+      if(JSON.stringify(card.rows)!==original)throw Error('Card changed. Reopen breaks.');
+      const pairs=[...box.children].map(el=>[...el.querySelectorAll('input')].map(x=>x.value));
+      const {rows,total}=splitBreaks(card,index,pairs);
+      const next=card.rows.slice();next.splice(index,1,...rows);
+      const check=calculateStoredTimecard({...card,rows:next});
+      if(!check.valid)throw Error('Shift '+(check.errors[0].index+1)+' after splitting · '+check.errors[0].message);
+      status.textContent=total+' min unpaid · '+rows.map(r=>dateLabel(r.date)+' '+punch(r.in)+'–'+punch(r.out)).join(' / ');
+      save.disabled=false;return next;
+    }catch(e){status.textContent=e.message;}
+  }
+  function add(){
+    const group=document.createElement('div');group.className='actions';
+    group.innerHTML='<label>Start<input type="time"></label><label>End<input type="time"></label><button type="button" class="secondary">Remove</button>';
+    group.querySelector('button').onclick=()=>{group.remove();preview();};
+    box.append(group);preview();
+  }
+  d.querySelector('h2').textContent+=' · '+punch(row.in)+'–'+punch(row.out);
+  d.oninput=preview;more.onclick=add;cancel.onclick=()=>d.close();
+  save.onclick=()=>{const next=preview();if(next){d.close();apply(next);}};
+  d.onclose=()=>d.remove();add();add();d.showModal();
+}
+export function mountScenario(){
+  const form=id('scenario');
+  if(!form)return;
+  const f=form.elements;
+  function run(){
+    try{
+      const daily=f.scope.value==='day';
+      const r=simulate(f.work.value,f.limit.value,f.factor.value,f.wage.disabled?'':f.wage.value,daily?1440:10080);
+      form.querySelector('output').textContent=hhmm(r.regular)+' regular · '+hhmm(r.ot)+' overtime'+(r.gross===null?'':' · '+money(r.gross)+' simulated gross');
+    }catch(e){form.querySelector('output').textContent=e.message;}
+  }
+  form.onsubmit=e=>e.preventDefault();
+  form.oninput=e=>{
+    if(e.target===f.scope){
+      f.limit.value=f.scope.value==='day'?'8':'40';
+      f.work.value=f.scope.value==='day'?'10':'45';
+    }
+    run();
+  };
+  run();
+}
