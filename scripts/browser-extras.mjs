@@ -27,6 +27,9 @@ export async function checkExtras(t){
   assert.match(await t.text('#goal-form small'),/32 hr 15 min/);
   await t.click('#shift-apply');await t.click('#show-project');
   await t.fill('[data-row="0"][data-key=project]','Alpha');
+  // The imported shift is on the period start, which may differ from today.
+  await t.js('document.querySelector("#shift-0 .fold-day")?.click()');
+  assert.match(await t.text('#break-day'),/^Shift 1 /);
   await t.click('#lunch-action');
   assert.equal(await t.js('document.activeElement.matches("#shift-0 [data-key=meal]")'),true);
   assert.equal(await t.js('document.activeElement.value'),'30');
