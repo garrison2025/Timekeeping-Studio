@@ -5,8 +5,22 @@ export async function checkExtras(t){
   assert.equal(await t.js('document.querySelector("#break-tools a").getAttribute("href")'),'#break-examples');
   assert.equal(await t.js(`(()=>{
     const panel=document.querySelector('#break-examples');
-    return getComputedStyle(panel).display!=='grid'||[...panel.querySelectorAll('h3')].every(h=>h.offsetLeft<h.nextElementSibling.offsetLeft&&Math.abs(h.offsetTop-h.nextElementSibling.offsetTop)<8);
-  })()`),true,'each desktop break question is paired with its answer');
+    const table=panel.querySelector('table');
+    return table.rows.length===4&&table.offsetWidth<=panel.clientWidth+1&&
+      table.rows[2].cells[2].textContent.includes('7:15')&&panel.querySelectorAll('a[href="#break-tools"]').length===2;
+  })()`),true,'break examples fit and link back to shift controls');
+  for(const width of [320,390,1440]){
+    await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+    assert.equal(await t.js(`(()=>{
+      const guide=document.querySelector('.guidebook'),pair=guide.querySelector('.shift-pair');
+      const [a,b]=[...pair.children].map(el=>el.getBoundingClientRect());
+      return guide.scrollWidth<=guide.clientWidth+1&&
+        (innerWidth<761?b.top>=a.bottom:b.left>=a.right);
+    })()`),true,'examples layout at '+width);
+  }
+  await t.cmd('Emulation.clearDeviceMetricsOverride');
+  await t.click('.shift-review summary');
+  assert.equal(await t.js("document.querySelector('.shift-review details').open"),true);
   await t.click('#formats');await t.fill('#fmt-clock','12');await t.click('#format-dialog button:last-child');
   await t.fill('#goal-form [name=worked]','32');await t.fill('#goal-form [name=start]','09:30');
   await t.click('#goal-form button');
