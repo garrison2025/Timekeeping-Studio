@@ -17,7 +17,7 @@ test('migration verifies exact archive, old tabs fail closed, new tabs save and 
  const a=f.open(),b=f.open();
  const preview=a.previewMigration();assert.equal(preview.count,1);assert.equal(f.ledger,undefined);
  assert.equal(await a.migrate(preview),1);assert.equal(f.raw,LEDGER_MARKER);assert.equal(f.ledger,before);assert.equal(a.backup(),before);
- await assert.rejects(f.old.save({...saved,notes:'old tab'},1),/not a Timekeeping Studio backup/);
+ await assert.rejects(f.old.save({...saved,notes:'old tab'},1),/Choose a valid Timesheet Studio backup/);
  await b.refresh();assert.deepEqual(b.read(),[saved]);
  const result=await a.saveEditor({...saved,notes:'Updated synthetic note'},saved);
  await assert.rejects(b.saveEditor({...saved,notes:'stale note'},saved),/another tab/);

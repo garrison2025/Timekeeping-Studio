@@ -192,9 +192,7 @@ if(origin){
 await writeFile(join(dist,'robots.txt'),'User-agent: *\nAllow: /\n'+(origin?'Sitemap: '+origin+'/sitemap.xml\n':''));
 const excludePreview=legacy+'/*\n  X-Robots-Tag: noindex, follow\n';
 await writeFile(join(dist,'_headers'),excludePreview+"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'\n");
-const redirects=join(dist,'_redirects');
 if(origin===live){
- await writeFile(redirects,'https://www.timesheetstudio.com/* '+live+'/:splat 301\n');
  await writeFile(join(dist,'migration.js'),`if(location.hostname==='timekeeping-studio.pages.dev'){
  const banner=document.createElement('aside');
  banner.className='wrap task-guide';
@@ -202,7 +200,6 @@ if(origin===live){
  document.querySelector('main').prepend(banner);
 }`);
 }else{
- await rm(redirects,{force:true});
  await rm(join(dist,'migration.js'),{force:true});
 }
 console.log('Built '+routes.length+' modules, '+support.length+' support pages and '+downloads.length+' static PDFs and 2 blank Excel templates ('+(origin?'public '+origin:'preview noindex')+'; no telemetry).');
