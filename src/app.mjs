@@ -2,7 +2,7 @@ import {mountScenario} from './extras-ui.mjs';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=card4';
+import {startWorkbench,startSaved} from './workbench.mjs?v=breaks5';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -464,6 +464,20 @@ function startDurationConverter(){
 }
 mountFormats();mountScenario();
 const page=document.body.dataset.app;
+if(page==='overtime'){
+  const reveal=()=>{
+    if(location.hash!=='#custom-overtime')return;
+    const panel=id('custom-overtime');
+    panel.open=true;
+    panel.querySelector('select').focus({preventScroll:true});
+    panel.scrollIntoView({block:'start'});
+  };
+  window.addEventListener('hashchange',reveal);
+  document.querySelectorAll('a[href="#custom-overtime"]').forEach(link=>link.addEventListener('click',()=>{
+    if(location.hash===link.hash)reveal();
+  }));
+  reveal();
+}
 if(page==='card'){
   const ready=startWorkbench(false);
   startDurationConverter();
