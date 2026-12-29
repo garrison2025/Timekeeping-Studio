@@ -939,3 +939,11 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  #break-tools:not([hidden]){column-gap:.45rem}
 }
 @media print{#break-tools,.task-links{display:none!important}}
+@media screen {
+ body:has(.workbench) main>.guide:has(>h3)>h2{grid-column:1/-1;margin:0}
+ body:has(.workbench) main>.guide:has(>h3)>h3{font-size:1.02rem;line-height:1.45;margin:0}
+}
+@media screen and (max-width:1000px) {
+ body:has(.workbench) main>.guide:has(>h3){display:block}
+ body:has(.workbench) main>.guide:has(>h3)>h3{margin:1.15rem 0 .4rem}
+}

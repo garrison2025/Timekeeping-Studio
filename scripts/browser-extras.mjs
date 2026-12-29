@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 export async function checkExtras(t){
   await t.go('/','#formats');
   await t.until('!!document.querySelector("#goal-form select")','planner controls');
+  assert.equal(await t.js('document.querySelector("#break-tools a").getAttribute("href")'),'#break-examples');
+  assert.equal(await t.js(`(()=>{
+    const panel=document.querySelector('#break-examples');
+    return getComputedStyle(panel).display!=='grid'||[...panel.querySelectorAll('h3')].every(h=>h.offsetLeft<h.nextElementSibling.offsetLeft&&Math.abs(h.offsetTop-h.nextElementSibling.offsetTop)<8);
+  })()`),true,'each desktop break question is paired with its answer');
   await t.click('#formats');await t.fill('#fmt-clock','12');await t.click('#format-dialog button:last-child');
   await t.fill('#goal-form [name=worked]','32');await t.fill('#goal-form [name=start]','09:30');
   await t.click('#goal-form button');
