@@ -58,7 +58,7 @@ function parseEnvelope(text) {
   let x;
   if(typeof text!=='string'||new TextEncoder().encode(text).length>BACKUP_LIMIT)throw new Error('The JSON backup is too large (2 MiB limit).');
   try{x=JSON.parse(text);}catch{throw new Error('The file is not valid JSON. Your timesheets were not changed.');}
-  if(!validObj(x)||x.format!==SIGNATURE)throw new Error('This is not a Timekeeping Studio backup.');
+  if(!validObj(x)||x.format!==SIGNATURE)throw new Error('Choose a valid Timesheet Studio backup.');
   if(x.version!==1&&x.version!==2)throw new Error('This backup version is unsupported. Keep the original file; your timesheets were not changed.');
   if(!Array.isArray(x.records)||x.records.length>300)throw new Error('The backup contains too many records or an invalid record list.');
   if(x.version===1&&x.records.some(card=>validObj(card)&&Object.hasOwn(card,'workweek')))throw new Error('Version 1 cannot contain saved workweek settings. Existing cards were not changed.');
