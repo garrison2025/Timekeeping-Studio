@@ -26,18 +26,18 @@ for(const [i,name] of sheetFiles.entries()) await writeFile(join(dist,'downloads
 const downloads=['printable-weekly-timesheet-blank.pdf','printable-biweekly-timesheet-blank.pdf','printable-monthly-timesheet-blank.pdf','payroll-minutes-to-decimal-conversion-chart.pdf'];
 for(const filename of downloads){const bytes=await readFile(join(dist,'downloads',filename));if(!bytes.subarray(0,8).toString().startsWith('%PDF-1.'))throw new Error(filename+' is not a PDF.');}
 const routes=[
- ['/','Time Card','Time Card Calculator with Breaks & Overtime','Time card calculator','Use this daily or weekly time sheet calculator to deduct lunch or multiple breaks, check overtime and download a timesheet as PDF, Excel or CSV.','card'],
+ ['/','Time Card','Time Card Calculator: Breaks & Overtime','Time card calculator','Use this daily or weekly time sheet calculator to deduct lunch or multiple breaks, check overtime and download a timesheet as PDF, Excel or CSV.','card'],
  ['/biweekly-time-card-calculator/','Biweekly','Biweekly Time Card Calculator','Biweekly time card calculator','Enter 14 days of shifts and unpaid breaks. Check each workweek separately, then export both weeks on one timesheet.','biweek'],
- ['/overtime-calculator/','Overtime','Time and a Half Calculator for Overtime Pay','Overtime pay calculator','Check time and a half, combine different pay rates in a printable worksheet or try a daily overtime threshold in a separate estimate.','overtime'],
+ ['/overtime-calculator/','Overtime','Time and a Half Calculator for Overtime','Overtime pay calculator','Check time and a half, combine different pay rates in a printable worksheet or try a daily overtime threshold in a separate estimate.','overtime'],
  ['/pto-accrual-calculator/','PTO','PTO Calculator – Accrual per Paycheck','PTO calculator','Calculate PTO per paycheck or from an annual allowance. See your balance on a future date after planned leave, accrual caps and carryover.','pto'],
  ['/timesheet-templates/','Templates','Timesheet Templates in PDF and Excel','Printable timesheet templates','Download weekly and biweekly timesheets in PDF or Excel, edit a time card online or print a blank monthly PDF.','templates'],
  ['/my-timesheets/','My Timesheets','My Timesheets','Your saved time cards','Reopen, duplicate or back up timesheets stored in this browser.','saved'],
 ];
 const support=[
- ['/calculation-methods/','Methods','How to Calculate Hours Worked and Gross Pay','Check the numbers on your time card','Convert minutes to decimal hours, check overtime at two hourly rates and reconcile a PTO balance with worked examples.','methods'],
+ ['/calculation-methods/','Methods','Calculate Hours Worked and Gross Pay','Check the numbers on your time card','Convert minutes to decimal hours, check overtime at two hourly rates and reconcile a PTO balance with worked examples.','methods'],
  ['/terms/','Terms','Terms of use','Using your timesheet responsibly','Review the limits of these estimates before sharing a report.','terms'],
  ['/updates/','Updates','Release notes','What changed in the workbench','Changes to time cards, templates and local records.','updates'],
- ['/about/','About','About Timesheet Studio','A workbench for repeat weekly use','This browser-local project helps prepare time cards, not run payroll.','about'],
+ ['/about/','About','About','A workbench for repeat weekly use','This browser-local project helps prepare time cards, not run payroll.','about'],
  ['/privacy/','Privacy','Privacy','Your work stays on this browser','We do not collect timesheet or application activity data.','privacy'],
  ['/contact/','Contact','Contact and issue reporting','Report an issue without sharing a payslip','Include only the page, browser, steps and fabricated example needed to reproduce the issue.','contact']
 ];
@@ -166,20 +166,33 @@ const extras={
 <p>Check the closing balances in the activity list. January 8 brings you to 34.62 hours. After the leave and the January 22 credit, you have 37.24 hours, still 2.76 short. The February 5 paycheck takes you to <strong>41.86 hours</strong>. If the trip begins that morning, check when your employer makes that credit available.</p></section>`
 };
 // Describe only public, static content. Never serialize browser records or URL parameters.
+const icons='<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">'+
+ '<link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png">'+
+ '<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">'+
+ '<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">';
+for(const [name,w,h] of [['icon-48',48,48],['icon-180',180,180],['icon-512',512,512],['timesheet-studio',1200,630]]){
+ const png=await readFile(join(dist,name+'.png'));
+ if(png.toString('ascii',1,4)!=='PNG'||png.readUInt32BE(16)!==w||png.readUInt32BE(20)!==h)throw Error('Invalid brand asset '+name);
+}
 function searchHead(path,title,desc,type){
  const url=origin+path, site=origin+'/#website';
  const page={'@type':({about:'AboutPage',contact:'ContactPage',templates:'CollectionPage'})[type]||'WebPage',
    '@id':url+'#page',url,name:title,description:desc,inLanguage:'en',isPartOf:{'@id':site}};
  const graph=[page];
- if(type==='card')graph.push({'@type':'WebSite','@id':site,url:origin+'/',name:'Timesheet Studio',inLanguage:'en'});
+ if(type==='card')graph.push({'@type':'WebSite','@id':site,url:origin+'/',name:'Timesheet Studio',publisher:{'@id':origin+'/#publisher'},inLanguage:'en'});
  if(['card','biweek','overtime','pto'].includes(type)){
    page.mainEntity={'@id':url+'#calculator'};
    graph.push({'@type':'WebApplication','@id':url+'#calculator',url,name:title,description:desc,
      applicationCategory:'BusinessApplication',operatingSystem:'Any',isAccessibleForFree:true});
  }
+ page.image=origin+'/timesheet-studio.png';
+ if(type==='card')graph.push({'@type':'Organization','@id':origin+'/#publisher',name:'Timesheet Studio',
+   url:origin+'/',logo:origin+'/icon-512.png'});
  const data=JSON.stringify({'@context':'https://schema.org','@graph':graph}).replaceAll('<','\\u003c');
- const properties={site_name:'Timesheet Studio',type:'website',url,title,description:desc};
- return Object.entries(properties).map(([k,v])=>'<meta property="og:'+k+'" content="'+verifyText(v)+'">').join('')+
+ const properties={site_name:'Timesheet Studio',type:'website',url,title,description:desc,
+   image:origin+'/timesheet-studio.png','image:width':'1200','image:height':'630',
+   'image:type':'image/png','image:alt':'Timesheet Studio clock and checkmark – Time cards, Overtime, PTO'};
+ return '<meta name="twitter:card" content="summary_large_image">'+Object.entries(properties).map(([k,v])=>'<meta property="og:'+k+'" content="'+verifyText(v)+'">').join('')+
    '<script type="application/ld+json">'+data+'</script>';
 }
 for(const [path,short,title,headline,desc,type] of [...routes,...support]){
@@ -191,7 +204,7 @@ for(const [path,short,title,headline,desc,type] of [...routes,...support]){
  const canonical=indexable?'<link rel="canonical" href="'+origin+path+'">':'';
  const transfer=origin===live&&type==='saved'?
    '<details class="sub"><summary>Looking for cards from the preview site?</summary><p>On the original device and browser, open <a href="'+legacy+'/my-timesheets/" target="_blank" rel="noreferrer">the old archive</a> and choose Download JSON backup. Here, choose that file and select Review restore. Compare dates and hours before clearing anything. Keep backups private, including hidden pay.</p><p>For overtime and PTO, use Back up JSON and Restore JSON in each worksheet separately. Preferences stay on the original site.</p></details>':'';
- const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="'+(indexable?'index':'noindex')+', follow">'+canonical+(indexable?searchHead(path,title,desc,type):'')+(origin===live?'<script src="/migration.js" defer></script>':'')+'<meta name="description" content="'+verifyText(desc)+'"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><script src="/appearance.js?v=studio1"></script><title>'+verifyText(title)+' | Timesheet Studio</title><link rel="stylesheet" href="/style.css?v=guide2"><script type="module" src="/assets/app.mjs?v=studio1"></script></head><body data-app="'+type+'"><a href="#main" class="skip">Skip to main content</a><header class="mast"><div class="wrap"><a class="brand" href="/"><span aria-hidden="true" class="logo">◷</span> Timesheet Studio</a><button class="theme-toggle" id="appearance" type="button" aria-label="Change color theme">Theme</button><nav aria-label="Timesheet tools">'+routes.map(([p,n])=>href(p,n)).join('')+'</nav></div></header><main class="wrap" id="main"><section class="hero"><span class="eyebrow">Timesheet Studio &nbsp; / &nbsp; '+verifyText(short)+'</span><h1>'+verifyText(headline)+'</h1><p>'+verifyText(desc)+'</p><span class="privacy-dot">Browser-local · no account or analytics</span>'+shortcuts+'</section>'+transfer+bodyFor[type]()+(extras[type]||'')+(guides[type]||'')+'</main><footer class="wrap foot"><p>Timesheet Studio · Estimates, not formal payroll</p><nav aria-label="Support">'+support.map(([p,n])=>href(p,n)).join('')+'</nav></footer></body></html>';
+ const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="'+(indexable?'index':'noindex')+', follow">'+icons+canonical+(indexable?searchHead(path,title,desc,type):'')+(origin===live?'<script src="/migration.js" defer></script>':'')+'<meta name="description" content="'+verifyText(desc)+'"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><script src="/appearance.js?v=studio1"></script><title>'+verifyText(title)+' | Timesheet Studio</title><link rel="stylesheet" href="/style.css?v=clock1"><script type="module" src="/assets/app.mjs?v=studio1"></script></head><body data-app="'+type+'"><a href="#main" class="skip">Skip to main content</a><header class="mast"><div class="wrap"><a class="brand" href="/"><img class="studio-mark" src="/icon-180.png" width="32" height="32" alt=""> Timesheet Studio</a><button class="theme-toggle" id="appearance" type="button" aria-label="Change color theme">Theme</button><nav aria-label="Timesheet tools">'+routes.map(([p,n])=>href(p,n)).join('')+'</nav></div></header><main class="wrap" id="main"><section class="hero"><span class="eyebrow">Timesheet Studio &nbsp; / &nbsp; '+verifyText(short)+'</span><h1>'+verifyText(headline)+'</h1><p>'+verifyText(desc)+'</p><span class="privacy-dot">Browser-local · no account or analytics</span>'+shortcuts+'</section>'+transfer+bodyFor[type]()+(extras[type]||'')+(guides[type]||'')+'</main><footer class="wrap foot"><p>Timesheet Studio · Estimates, not formal payroll</p><nav aria-label="Support">'+support.map(([p,n])=>href(p,n)).join('')+'</nav></footer></body></html>';
  const dir=join(dist,path);
  await mkdir(dir,{recursive:true});
  await writeFile(join(dir,'index.html'),html);
@@ -202,6 +215,8 @@ for(const [path] of [...routes,...support]){
  const html=await readFile(join(dist,path,'index.html'),'utf8');
  const title=html.match(/<title>(.*?)<\/title>/)?.[1];
  if(!title||titles.has(title))throw Error('Missing or duplicate title: '+path);
+ if(Array.from(title.replaceAll('&amp;','&')).length>60)throw Error('Title exceeds 60 characters: '+path);
+ if(!html.includes(icons)||!html.includes('class="studio-mark" src="/icon-180.png"'))throw Error('Missing brand assets: '+path);
  titles.add(title);
  if((html.match(/<a\s/g)||[]).length!==(html.match(/<\/a>/g)||[]).length)throw Error('Unbalanced anchors: '+path);
  const json=html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1];
