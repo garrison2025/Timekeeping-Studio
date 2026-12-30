@@ -2,7 +2,7 @@ import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
 import {mountPlanning} from './planning-ui.mjs?v=card2';
-import {review as refreshReview,units,breaks} from './extras-ui.mjs';
+import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope2';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
@@ -383,6 +383,9 @@ function foldWeek(area,card,openDays){
       const title=document.createElement('h3');
       title.className='fold-heading';
       title.textContent='Week '+(slot+1);
+      const dates=document.createElement('span');
+      dates.textContent=dateLabel(week[0].date)+' – '+dateLabel(week[6].date);
+      title.append(dates);
       deck.before(title);
     }
     // On narrow screens a different card collapsing can move the newly
@@ -613,11 +616,16 @@ export async function startWorkbench(bi){
   const menu=id('deliver');
   const symbol=path=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
   menu.querySelector('summary').insertAdjacentHTML('afterbegin',symbol('M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5'));
-  const icons=['M3 5h18v15H3zM7 3v4M17 3v4M3 10h18M7 15h4',
-    'M12 6v6l4 2M12 2a10 10 0 1 0 .01 0',
-    'M2 6h20v13H2zM12 9a3 3 0 1 0 .01 0M5 12h1M18 12h1',
-    'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'];
-  editor.querySelectorAll('.preferences>.sub>summary').forEach((el,i)=>el.insertAdjacentHTML('afterbegin',symbol(icons[i])));
+  const icons={
+    '#shift-import':'M4 16v5h16v-5M12 3v12m-5-5 5 5 5-5',
+    '#advanced-shifts':'M3 5h18v15H3zM7 3v4M17 3v4M3 10h18M7 15h4',
+    '.settings':'M12 6v6l4 2M12 2a10 10 0 1 0 .01 0',
+    '.options':'M2 6h20v13H2zM12 9a3 3 0 1 0 .01 0M5 12h1M18 12h1',
+    '.signature-settings':'M3 21h18M5 16l1-4 11-10 4 4-11 10-5 1zM14 5l4 4'
+  };
+  for(const [key,path] of Object.entries(icons)){
+    editor.querySelector('.preferences>'+key+'>summary')?.insertAdjacentHTML('afterbegin',symbol(path));
+  }
 
   const previewSource=()=>{
     // The model deliberately retains the last valid numeric or clock value while native
@@ -741,6 +749,9 @@ export async function startWorkbench(bi){
     if(bi)for(const part of [0,1]){
       id('fill-week').options[part+1].textContent='Week '+(part+1)+' · '+dateLabel(mondayInBlock(state.start,part));
     }
+    if(bi)formArea.querySelectorAll(".fold-heading span").forEach((node,i)=>{
+      node.textContent=dateLabel(isoDay(dayNumber(state.start)+i*7))+" – "+dateLabel(isoDay(dayNumber(state.start)+i*7+6));
+    });
     const range=id('period-label');
     const format=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
     const start=dayNumber(state.start), days=count[state.mode];
@@ -788,7 +799,6 @@ export async function startWorkbench(bi){
     privacy.setAttribute('aria-pressed',String(state.hideRate));
     privacy.innerHTML=symbol('M2 12Q12-3 22 12Q12 27 2 12ZM12 9a3 3 0 1 0 .01 0'+(state.hideRate?'':'M3 3l18 18'))+(state.hideRate?'Show pay':'Hide pay');
     id('copy-prior').innerHTML=symbol('M8 8h13v13H8zM5 16H3V3h13v2')+(state.mode==='weekly'?'Copy last week':'Copy last period');
-    document.querySelector('.hero h1').textContent=typeNames[state.mode]+' time card';
     displayPeriod();
     hints();
     if(advanced)id('advanced-shifts').open=true;
@@ -1647,7 +1657,7 @@ export async function startSaved(){
       const matches=data.filter(c=>(!date||c.start<=date&&addDays(c.start,count[c.mode]-1)>=date)&&
         [c.employee,c.company,c.start,dateLabel(c.start),...c.rows.flatMap(r=>[r.date,r.project])].some(x=>String(x||'').toLowerCase().includes(q)));
       filters.querySelector('small').textContent=matches.length+' of '+data.length+' cards · Filters only affect this list. Backup and Clear all use the full archive.';
-      list.innerHTML=data.length&&!matches.length?'<p>No matching cards.</p>':data.length?matches.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+dateLabel(c.start)+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+dateLabel(c.updated.slice(0,10)))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<p>No local cards yet. <a href="/">Create a time card.</a></p>';
+      list.innerHTML=data.length&&!matches.length?'<p class="archive-empty">No matching cards. Try a shorter search or clear your filters.</p>':data.length?matches.map(c=>'<article class="saved-row"><a href="'+esc(url(c))+'">'+esc(typeNames[c.mode]+' · '+dateLabel(c.start)+' · '+owner(c))+'</a><p>'+esc('Revision '+c.rev+' · saved '+dateLabel(c.updated.slice(0,10)))+'</p><div class="actions"><button class="secondary" data-copy="'+esc(c.id)+'" type="button">Copy to next period</button><button class="secondary" data-delete="'+esc(c.id)+'" type="button">Delete…</button></div></article>').join(''):'<div class="archive-empty"><h3>No local cards yet.</h3><p>Save a card in this browser or choose a JSON backup above to restore one.</p><a href="/" class="btn">Create a time card.</a></div>';
     }catch(e){clearButton.disabled=true;migrateButton.hidden=true;storageLabel.textContent='Storage unavailable';list.textContent='Could not read your browser’s data. '+e.message+' If this archive was saved in a newer build, try Download JSON backup; do not clear site data.';}
   }
   document.addEventListener('formatschange',render);
