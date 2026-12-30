@@ -1955,12 +1955,14 @@ try{
  assert.deepEqual(await pto.js('[...new FormData(document.querySelector("#ptoform")).keys()].filter(k=>/Confirmed|confirmed|changedPaydays/.test(k))'),[]);
  console.log('PTO actual-payday override: fixed schedule unchanged, one moved date audited, confirmed coverage and no false pre-payday leave.');
  const templates=await tab(ctx);await templates.go('/timesheet-templates/','.template-grid');
- assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),6);
- for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx']){
+ assert.equal(await templates.js('document.querySelectorAll("a[download]").length'),8);
+ for(const name of ['weekly-timesheet.xlsx','biweekly-timesheet.xlsx','weekly-timesheet-example.xlsx','biweekly-timesheet-example.xlsx']){
+  if(name.endsWith('-example.xlsx'))await templates.js("document.querySelectorAll('.sheet-preview').forEach(d=>d.open=true)");
   await templates.click('a[href="/downloads/'+name+'"]');
   const bytes=await readFile(await capturedDownload(new RegExp('^'+name+'$')));
   assert.deepEqual(bytes,await readFile('dist/downloads/'+name));
   assert.match(unpackXlsx(bytes).sheet,/COUNTA/);
+  assert.equal(unpackXlsx(bytes).sheet.includes('EXAMPLE'),name.endsWith('-example.xlsx'));
  }
  assert.match(await templates.text('.template-grid'),/Monthly.*cannot be loaded/s);
  const templateEditor=await tab(ctx);await templateEditor.go('/timesheet-templates/','.template-grid');

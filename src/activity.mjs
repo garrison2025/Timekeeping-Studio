@@ -4,7 +4,7 @@ const labels={
   calculation:'Calculated results',preset:'Shift presets applied',copy:'Previous periods copied',
   saved:'Time cards saved',opened:'Saved cards reopened',csv:'CSV downloads started',
   excel:'Excel downloads started',print:'Print dialogs requested',failed:'Report export errors',
-  blankPdf:'Blank PDF and chart clicks',blankExcel:'Blank Excel clicks'
+  blankPdf:'Blank PDF and chart clicks',blankExcel:'Blank Excel clicks',exampleExcel:'Example Excel clicks'
 };
 function read(){
   const raw=localStorage.getItem(key);
@@ -23,7 +23,7 @@ export function count(action){
 }
 export function setupCounts(){
   document.querySelectorAll('.template-grid a[download]').forEach(a=>{
-    const type=a.pathname.endsWith('.xlsx')?'blankExcel':'blankPdf';
+    const type=a.closest('.sheet-preview')?'exampleExcel':a.pathname.endsWith('.xlsx')?'blankExcel':'blankPdf';
     a.addEventListener('click',()=>count(type));
   });
   const toggle=document.getElementById('count-enabled');
