@@ -24,6 +24,9 @@ export async function checkExtras(t){
       const issues=tools.filter(p=>p.clientWidth<1||p.scrollWidth>p.clientWidth+1).map(p=>p.id);
       if(tools.length!==5)issues.push('missing tool');
       if(innerWidth>540&&Math.abs(rect('#clock-now').top-rect('#clockform input').top)>2)issues.push('clock action');
+      if(innerWidth>540)for(const [field,unit] of [["#goal-form input","#goal-form select"],["#clockform [name=completed]","#clockform select"]]){
+        if(Math.abs(rect(field).top-rect(unit).top)>2)issues.push(field+" unit position");
+      }
       if(innerWidth>900&&Math.abs(rect('#duration-inputs').top-rect('.conversion-grid h3').top)>2)issues.push('conversion columns');
       if(rect('#minute-chart').width>rect('#duration-converter').width)issues.push('chart');
       tools.forEach(p=>p.open=false);
