@@ -468,8 +468,8 @@ mountFormats();mountScenario();
 setupCounts();
 if(document.body.dataset.app==='templates'){
   function revealExample(){
-    const target=document.querySelector('.sheet-preview:target');
-    if(target)target.open=true;
+    const target=document.getElementById(location.hash.slice(1));
+    if(target?.matches('.sheet-preview'))target.open=true;
   }
   revealExample();
   window.addEventListener('hashchange',revealExample);
