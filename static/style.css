@@ -1093,3 +1093,12 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
 @media (prefers-reduced-motion:no-preference){
  .mini-tool>summary:after{transition:transform .18s ease}
 }
+
+@media screen{
+ html[data-theme=dark] body .mini-tool :is(#clockform button[type=submit],#goal-form .actions button:first-child,#batch-run){
+  background:var(--accent);color:var(--paper);border-color:var(--accent)
+ }
+ html[data-theme=dark] body .mini-tool :is(#clock-now,#use-week,#batch-download){
+  background:var(--paper);color:var(--accent);border-color:#679277
+ }
+}
