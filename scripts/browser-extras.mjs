@@ -9,6 +9,8 @@ export async function checkExtras(t){
     return table.rows.length===4&&table.offsetWidth<=panel.clientWidth+1&&
       table.rows[2].cells[2].textContent.includes('7:15')&&panel.querySelectorAll('a[href="#break-tools"]').length===2;
   })()`),true,'break examples fit and link back to shift controls');
+  assert.equal(await t.text('.hero h1'),'Time card calculator');
+  assert.equal(await t.js("new Set([...document.querySelectorAll('.preferences>.sub>summary path')].map(p=>p.getAttribute('d')).filter(d=>d.startsWith('M'))).size"),5);
   for(const width of [320,390,540,768,901,1024,1200,1440,1920]){
     await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await t.js(`(()=>{
@@ -88,12 +90,36 @@ export async function checkExtras(t){
   await t.go('/my-timesheets/','#history-search');
   await t.fill('#history-search','Alpha');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),1);
   await t.fill('#history-search','Beta');assert.equal(await t.js('document.querySelectorAll(".saved-row").length'),0);
+  for(const [path,ready] of [['/my-timesheets/','#history-search'],['/timesheet-templates/','.template-grid']]){
+    if(path.includes('templates')){
+      await t.go(path,ready);
+      assert.equal(await t.js("document.querySelectorAll('.template-art img').length===4&&[...document.querySelectorAll('.template-art img')].every(img=>img.naturalWidth>0)"),true);
+      assert.equal(await t.js("document.querySelectorAll('.sheet-preview').length"),2);
+      await t.js("document.querySelectorAll('.sheet-preview').forEach(d=>d.open=true)");
+    }
+    for(const width of [320,390,768,1024,1440]){
+      await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+      assert.equal(await t.js("document.documentElement.scrollWidth<=innerWidth+1&&Math.abs(document.querySelector('main>.guide').offsetWidth-document.querySelector('main>.hero').offsetWidth)<=1"),true,path+' full width at '+width);
+    }
+    await t.cmd('Emulation.clearDeviceMetricsOverride');
+  }
   await t.go('/overtime-calculator/','#formats');
   await t.click('.task-links a[href="#custom-overtime"]');
   await t.until('document.querySelector("#custom-overtime").open','daily estimate shortcut');
   assert.equal(await t.js('document.querySelector("#scenario select").value'),'day');
   await t.fill('#scenario select','day');await t.fill('#scenario [name=wage]','20');
   assert.match(await t.text('#scenario output'),/220/);
+  await t.fill('#scenario [name=wage]','24');
+  await t.fill('#scenario [name=work]','11');
+  await t.fill('#scenario [name=limit]','9');
+  assert.match(await t.text('#scenario output'),/288\.00/);
+  await t.fill('#scenario select','week');
+  await t.fill('#scenario [name=work]','42');
+  await t.fill('#scenario [name=limit]','38');
+  await t.fill('#scenario select','day');
+  assert.match(await t.text('#scenario output'),/9:00 regular · 2:00 overtime · .*288\.00/);
+  await t.fill('#scenario select','week');
+  assert.match(await t.text('#scenario output'),/38:00 regular · 4:00 overtime · .*1056\.00/);
   await t.go('/pto-accrual-calculator/','#draft-clear');
   await t.click('.task-links a[href="#project-date"]');
   await t.until('location.hash==="#project-date"','PTO date shortcut');
@@ -101,4 +127,10 @@ export async function checkExtras(t){
   for(const [k,v] of Object.entries({frequency:'biweekly',accrualBasis:'period',perPeriod:'4.62',nextPayDate:'2027-01-01',balance:'0',used:'0',extraPay:'credit'}))await t.fill('#ptoform [name='+k+']',v);
   await t.click('#ptoform button[type=submit]');
   assert.match(await t.text('#pto-result'),/13\.86/);
+  await t.go('/biweekly-time-card-calculator/','.fold-heading span');
+  const secondRange=await t.js("document.querySelectorAll('.fold-heading span')[1].textContent");
+  await t.click('#advanced-shifts > summary');
+  await t.fill('#advanced-shifts [data-row="1"][data-key=date]',await t.js("document.querySelector('#period-start').value"));
+  await t.js("document.dispatchEvent(new Event('formatschange'))");
+  assert.equal(await t.js("Array.from(document.querySelectorAll('.fold-heading span')).at(-1).textContent"),secondRange,'Week 2 dates survive non-consecutive Week 1');
 }

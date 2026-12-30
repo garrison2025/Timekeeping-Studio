@@ -129,13 +129,21 @@ export function mountScenario(){
       form.querySelector('output').textContent=hhmm(r.regular)+' regular · '+hhmm(r.ot)+' overtime'+(r.gross===null?'':' · '+money(r.gross)+' simulated gross');
     }catch(e){form.querySelector('output').textContent=e.message;}
   }
+  // Scope-specific hours live only while this page is open. The rate and
+  // multiplier are shared, so hiding pay never leaves a second rate in memory.
+  const periods={day:{work:'10',limit:'8'},week:{work:'45',limit:'40'}};
+  let active=f.scope.value;
   form.onsubmit=e=>e.preventDefault();
-  form.oninput=e=>{
-    if(e.target===f.scope){
-      f.limit.value=f.scope.value==='day'?'8':'40';
-      f.work.value=f.scope.value==='day'?'10':'45';
+  function update(){
+    if(active!==f.scope.value){
+      periods[active]={work:f.work.value,limit:f.limit.value};
+      active=f.scope.value;
+      f.limit.value=periods[active].limit;
+      f.work.value=periods[active].work;
     }
     run();
-  };
+  }
+  form.oninput=update;
+  f.scope.onchange=update;
   run();
 }
