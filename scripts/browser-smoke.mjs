@@ -1968,7 +1968,9 @@ try{
  await templateEditor.go('/timesheet-templates/','.template-grid');await templateEditor.click('a[href="/biweekly-time-card-calculator/?template=biweekly"]');
  await templateEditor.until('location.search==="?template=biweekly"&&document.querySelectorAll(".shift.quick").length===14','biweekly editable template');
  for(const filename of ['printable-weekly-timesheet-blank.pdf','printable-biweekly-timesheet-blank.pdf','printable-monthly-timesheet-blank.pdf','payroll-minutes-to-decimal-conversion-chart.pdf']){
-  await templates.click('a[href="/downloads/'+filename+'"]');
+  const target='[href="/downloads/'+filename+'"]';
+  assert.equal(await templates.js('document.querySelectorAll('+JSON.stringify('a[target="_blank"]'+target+' img')+').length'),1);
+  await templates.click('a[download]'+target);
   const file=await capturedDownload(new RegExp('^'+filename.replace('.','\\.')+'$'));
   assert.deepEqual(await readFile(file),await readFile('static/downloads/'+filename));
  }
