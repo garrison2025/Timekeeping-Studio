@@ -384,6 +384,8 @@ function foldWeek(area,card,openDays){
       title.className='fold-heading';
       title.textContent='Week '+(slot+1);
       const dates=document.createElement('span');
+      dates.dataset.first=week[0].date;
+      dates.dataset.last=week[6].date;
       dates.textContent=dateLabel(week[0].date)+' – '+dateLabel(week[6].date);
       title.append(dates);
       deck.before(title);
@@ -749,8 +751,8 @@ export async function startWorkbench(bi){
     if(bi)for(const part of [0,1]){
       id('fill-week').options[part+1].textContent='Week '+(part+1)+' · '+dateLabel(mondayInBlock(state.start,part));
     }
-    if(bi)formArea.querySelectorAll(".fold-heading span").forEach((node,i)=>{
-      node.textContent=dateLabel(isoDay(dayNumber(state.start)+i*7))+" – "+dateLabel(isoDay(dayNumber(state.start)+i*7+6));
+    if(bi)formArea.querySelectorAll(".fold-heading span").forEach(node=>{
+      node.textContent=dateLabel(node.dataset.first)+" – "+dateLabel(node.dataset.last);
     });
     const range=id('period-label');
     const format=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});

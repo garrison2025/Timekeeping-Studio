@@ -127,4 +127,10 @@ export async function checkExtras(t){
   for(const [k,v] of Object.entries({frequency:'biweekly',accrualBasis:'period',perPeriod:'4.62',nextPayDate:'2027-01-01',balance:'0',used:'0',extraPay:'credit'}))await t.fill('#ptoform [name='+k+']',v);
   await t.click('#ptoform button[type=submit]');
   assert.match(await t.text('#pto-result'),/13\.86/);
+  await t.go('/biweekly-time-card-calculator/','.fold-heading span');
+  const secondRange=await t.js("document.querySelectorAll('.fold-heading span')[1].textContent");
+  await t.click('#advanced-shifts > summary');
+  await t.fill('#advanced-shifts [data-row="1"][data-key=date]',await t.js("document.querySelector('#period-start').value"));
+  await t.js("document.dispatchEvent(new Event('formatschange'))");
+  assert.equal(await t.js("Array.from(document.querySelectorAll('.fold-heading span')).at(-1).textContent"),secondRange,'Week 2 dates survive non-consecutive Week 1');
 }
