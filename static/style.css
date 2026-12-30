@@ -947,3 +947,50 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  body:has(.workbench) main>.guide:has(>h3){display:block}
  body:has(.workbench) main>.guide:has(>h3)>h3{margin:1.15rem 0 .4rem}
 }
+
+/* Home examples */
+@media screen {
+ .guidebook{max-width:66rem;margin:clamp(2rem,5vw,4rem) auto 2rem;font:400 1rem/1.62 system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+ .guidebook h2{font:400 clamp(1.65rem,2.5vw,2.15rem)/1.17 Georgia,serif;letter-spacing:-.025em;margin:0 0 .75rem;color:var(--ink)}
+ .guidebook p{color:var(--dim);max-width:70ch;margin:.6rem 0 0}
+ .guidebook b,.guidebook strong{color:var(--ink);font-weight:600}
+ .guidebook a{text-underline-offset:3px;text-decoration-thickness:1px}
+ .shift-pair{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,6vw,6rem)}
+ .shift-pair section{display:grid;grid-template-rows:auto 1fr auto auto;min-width:0}
+ .shift-pair h2{margin:0}
+ .shift-plot{margin-top:1.45rem;font-size:.9rem}
+ .shift-plot>div{display:flex;justify-content:space-between;align-items:center}
+ .shift-plot>div:first-child{font-weight:600}
+ .shift-plot>div:last-child{color:var(--dim)}
+ .shift-track{gap:3px;height:12px;margin:.6rem 0;border-radius:4px;overflow:hidden}
+ .shift-track i{flex:3;height:100%;background:var(--accent)}
+ .shift-track i:nth-child(2){flex:2;background:repeating-linear-gradient(120deg,var(--line) 0 3px,transparent 3px 6px)}
+ .shift-track i:nth-child(3){flex:4.5}
+ .projects i:nth-child(2){flex:9;background:#88ad8c}
+ .guidebook .shift-total{margin-top:1.1rem;font-size:.95rem}
+ .shift-total strong{font:400 1.5rem Georgia,serif;margin-right:.3rem}
+ .guidebook>section{scroll-margin-top:2rem;margin-top:2.25rem;padding-top:2rem;border-top:1px solid var(--line)}
+ .shift-compare{margin:1.25rem 0;background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+ .guidebook table{width:100%;border-collapse:collapse;min-width:0;margin:0;text-align:left;font-size:1rem;color:var(--ink)}
+ .guidebook :is(th,td){text-align:left;padding:.82rem 1.3rem;background:none;border:none;line-height:1.45;white-space:normal}
+ .guidebook th{background:var(--pale);font-size:.85rem;font-weight:600}
+ .guidebook td{border-top:1px solid var(--line)}
+ .guidebook :is(th,td):last-child{text-align:right;font-weight:600}
+ .guidebook td span{display:inline-block;width:6rem;font-weight:400;color:var(--dim);font-size:.9rem}
+ .guidebook details{border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:0;background:transparent}
+ .guidebook summary{display:flex;gap:1rem;justify-content:space-between;align-items:center;font:550 1rem/1.45 system-ui,sans-serif;cursor:pointer;list-style:none;color:var(--ink);padding:1rem 0}
+ .guidebook summary::-webkit-details-marker{display:none}
+ .guidebook summary:after{content:'+';font:400 1.4rem/1 system-ui;color:var(--accent)}
+ .guidebook details[open] summary:after{content:'−'}
+ .guidebook details p{margin:0 0 1rem}
+ .guidebook .shift-source{font-size:.88rem;margin-top:1rem;max-width:none}
+}
+@media screen and (max-width:760px){
+ .guidebook{padding-inline:.45rem}
+ .shift-pair{grid-template-columns:1fr}
+ .guidebook :is(td,th){padding:.7rem .45rem;font-size:.88rem}
+ .guidebook td span{display:block;width:auto;font-size:.8rem}
+ .guidebook table{table-layout:fixed;overflow-wrap:anywhere}
+ .guidebook :is(th,td):last-child{width:29%}
+}
+@media print{.guidebook{display:none!important}}
