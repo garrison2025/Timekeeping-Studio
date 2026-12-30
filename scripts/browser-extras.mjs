@@ -9,7 +9,7 @@ export async function checkExtras(t){
     return table.rows.length===4&&table.offsetWidth<=panel.clientWidth+1&&
       table.rows[2].cells[2].textContent.includes('7:15')&&panel.querySelectorAll('a[href="#break-tools"]').length===2;
   })()`),true,'break examples fit and link back to shift controls');
-  for(const width of [320,390,1440]){
+  for(const width of [320,390,540,768,901,1024,1440]){
     await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await t.js(`(()=>{
       const guide=document.querySelector('.guidebook'),pair=guide.querySelector('.shift-pair');
@@ -17,6 +17,19 @@ export async function checkExtras(t){
       return guide.scrollWidth<=guide.clientWidth+1&&
         (innerWidth<761?b.top>=a.bottom:b.left>=a.right);
     })()`),true,'examples layout at '+width);
+    const layout=await t.js(`(()=>{
+      const tools=[...document.querySelectorAll('details.mini-tool')];
+      tools.forEach(p=>p.open=true);
+      const rect=sel=>document.querySelector(sel).getBoundingClientRect();
+      const issues=tools.filter(p=>p.clientWidth<1||p.scrollWidth>p.clientWidth+1).map(p=>p.id);
+      if(tools.length!==5)issues.push('missing tool');
+      if(innerWidth>540&&Math.abs(rect('#clock-now').top-rect('#clockform input').top)>2)issues.push('clock action');
+      if(innerWidth>900&&Math.abs(rect('#duration-inputs').top-rect('.conversion-grid h3').top)>2)issues.push('conversion columns');
+      if(rect('#minute-chart').width>rect('#duration-converter').width)issues.push('chart');
+      tools.forEach(p=>p.open=false);
+      return issues;
+    })()`);
+    assert.deepEqual(layout,[],'calculator layout at '+width+': '+layout.join(', '));
   }
   await t.cmd('Emulation.clearDeviceMetricsOverride');
   await t.click('.shift-review summary');
