@@ -612,7 +612,7 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 
 @media screen {
  #clockform{align-items:start}
- #clockform :is(input,button){min-width:0;width:100%;min-height:44px;font-size:1rem}
+ #clockform :is(input,button){min-width:0;width:100%;min-height:46px}
  #clock-paid-hint{font-size:.86rem;font-weight:500;color:var(--dim)}
  #clockform [aria-invalid=true]+#clock-paid-hint{color:var(--bad)}
  #clock-result:not(:empty){padding:.8rem 1rem;line-height:1.6;border-left:3px solid var(--accent);background:var(--pale);font-variant-numeric:tabular-nums}
@@ -620,7 +620,7 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 
 @media screen {
  #duration-inputs{max-width:38rem;margin:1rem 0}
- #duration-value{display:block;width:100%;max-width:18rem;min-height:44px;margin-top:.4rem;font-size:1rem}
+ #duration-value{display:block;width:100%;max-width:none}
  #duration-help{margin:.35rem 0 .8rem}
  #duration-answer{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
  #duration-answer>div{display:grid;grid-template-columns:5rem 1fr auto;align-items:baseline;gap:.25rem .6rem;border-bottom:1px solid var(--line);padding:.7rem}
@@ -921,7 +921,6 @@ button.secondary.danger:not(:disabled){background:var(--paper);color:#963b30}
 dialog[aria-label="Multiple unpaid breaks"]{width:min(36rem,94vw);max-height:88dvh;overflow:auto}
 dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-items:end;flex-wrap:wrap}
 #goal-form small,#clock-paid-hint{display:block;font-weight:500}
-#goal-form select,#clockform select{margin-top:.35rem}
 
 @media screen {
  #break-tools:not([hidden]),.task-links{display:flex;align-items:center;gap:.35rem .8rem;flex-wrap:wrap;margin:.7rem 0;font-size:.9rem}
@@ -997,3 +996,100 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
 
 .mast .studio-mark{display:block;width:2rem;height:2rem;flex:none;border-radius:23%}
 @media(max-width:760px){.mast .studio-mark{width:1.6rem;height:1.6rem}}
+
+/* Quick calculators share the reading width of the examples below. */
+@media screen{
+ body main>details.panel.mini-tool[id]{
+  --pad:clamp(1rem,2.6vw,1.8rem);max-width:66rem;margin:0 auto .85rem;
+  padding:0 var(--pad);font:400 1rem/1.55 system-ui,sans-serif;color:var(--ink);
+  background:var(--paper);border:1px solid var(--line);border-radius:1.1rem;
+  scroll-margin-top:1rem;min-width:0
+ }
+ body main>details.panel.mini-tool[id][open]{padding-bottom:var(--pad);border-color:color-mix(in srgb,var(--accent) 30%,var(--paper))}
+ .mini-tool>summary{
+  display:flex;align-items:center;gap:1rem;padding:1.08rem var(--pad);margin:0 calc(-1 * var(--pad));
+  list-style:none;min-height:4.5rem;border-radius:1rem;color:var(--ink);
+  font:500 clamp(1.24rem,2vw,1.62rem)/1.22 var(--display);letter-spacing:-.025em
+ }
+ .mini-tool>summary::-webkit-details-marker{display:none}
+ .mini-tool>summary svg{box-sizing:content-box;padding:.6rem;background:var(--pale);color:var(--accent);border-radius:.8rem;flex:none}
+ .mini-tool>summary:after{content:"";width:.55rem;height:.55rem;margin-left:auto;margin-right:.3rem;flex:none;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+ .mini-tool[open]>summary:after{transform:rotate(225deg)}
+ .mini-tool>summary:hover{background:color-mix(in srgb,var(--pale) 55%,transparent)}
+ .mini-tool[open]>summary{border-radius:1rem 1rem 0 0;border-bottom:1px solid var(--line)}
+ .mini-tool p{font-size:.97rem;color:var(--dim);margin:1rem 0 1.3rem;max-width:100%}
+ .mini-tool p:last-child{margin-bottom:0}
+ .mini-tool .hint,.mini-tool small,.mini-tool .conversion-grid p{font-size:.875rem;line-height:1.55;color:var(--dim);margin-top:.65rem}
+ .mini-tool .fields,.batch-grid,.conversion-grid{display:grid;gap:1.1rem 1rem;align-items:start;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .mini-tool label,.mini-tool .fields label{display:grid;min-width:0;gap:.4rem;font:600 .88rem/1.35 system-ui,sans-serif;color:var(--ink)}
+ .mini-tool .fields label:has(input[type=checkbox]){display:flex;align-items:center;gap:.55rem;align-self:end;min-height:46px}
+ .mini-tool input[type=checkbox]{width:1.12rem;height:1.12rem;accent-color:var(--accent)}
+ main .mini-tool[id] :is(input:not([type=checkbox]),select,textarea){
+  display:block;width:100%;max-width:100%;min-width:0;min-height:46px;margin:0;padding:.6rem .75rem;
+  color:var(--ink);background:var(--paper);border:1px solid color-mix(in srgb,var(--dim) 62%,var(--paper));border-radius:.65rem;
+  font:450 1rem/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:none
+ }
+ main .mini-tool[id] select{appearance:auto;background-image:none;padding-inline:.55rem}
+ main .mini-tool[id] textarea{min-height:9rem;resize:vertical}
+ main .mini-tool[id] [aria-invalid=true]{outline:2px solid var(--bad);outline-offset:1px}
+ .mini-tool .actions{display:flex;gap:.75rem;flex-wrap:wrap;margin:0}
+ #batch-time .actions{margin-top:1rem}
+ main .mini-tool button{min-height:46px;height:auto;margin:0;padding:.65rem 1.1rem;border-radius:.65rem;font:600 .94rem/1.3 system-ui,sans-serif;white-space:normal}
+ main .mini-tool button.secondary,#clock-now{color:var(--accent);background:var(--pale);border:1px solid var(--line)}
+ .mini-tool button:enabled:hover{filter:brightness(.94)}
+ #clockform button[type=submit],#goal-form .actions button:first-child,#batch-run{background:var(--accent);color:var(--paper);border:1px solid var(--accent)}
+ #clockform button{margin-top:calc(.88rem * 1.35 + .4rem);width:100%}
+ #clock-paid-hint,#goal-form small{margin:0;font-size:.81rem;line-height:1.4}
+ #goal-pay{padding:1rem;margin:0;background:color-mix(in srgb,var(--pale) 42%,var(--paper))}
+ #goal-pay .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .plan-notes{margin:1rem 0 0}
+ .mini-tool .plan-notes summary{font-size:.9rem;min-height:0;padding:.5rem 0}
+ .mini-tool :is(output.wide,#batch-message):not(:empty){display:block;max-width:none;background:var(--pale);color:var(--ink);margin:0;padding:.9rem 1rem;border-radius:.7rem;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ .mini-tool :is(output.wide,#batch-message,#batch-preview):empty{display:none}
+ #batch-time #batch-message:not(:empty){margin-top:1rem}
+ #scenario{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .conversion-grid,.batch-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:clamp(1.5rem,3vw,2.6rem)}
+ .conversion-grid>div,.batch-grid>*{min-width:0}
+ #duration-inputs{margin:0;max-width:none}
+ #duration-inputs label{margin-bottom:.4rem}
+ #duration-converter #duration-value{font-size:1.15rem;font-weight:600}
+ #duration-answer>div{padding:.8rem .55rem}
+ .conversion-grid h3{font:600 .95rem/1.45 system-ui,sans-serif;margin:0 0 .6rem}
+ #minute-chart{border:1px solid var(--line);border-radius:.75rem;max-height:20rem;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+ #minute-chart table{font-size:.9rem;font-variant-numeric:tabular-nums;min-width:0}
+ #minute-chart :is(th,td){padding:.5rem .55rem;white-space:nowrap}
+ #minute-chart thead th{background:var(--pale);color:var(--ink)}
+ #minute-chart tbody tr:hover{background:var(--pale)}
+ .conversion-grid a{font-weight:600;text-underline-offset:.22rem}
+}
+@media screen and (max-width:1040px){
+ #scenario{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #scenario label{grid-column:span 2}
+ #scenario label:nth-child(n+4){grid-column:span 3}
+}
+@media screen and (max-width:900px){
+ #goal-form,#clockform,#goal-pay .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .conversion-grid{grid-template-columns:minmax(0,1fr)}
+ #goal-pay .fields label:last-child{grid-column:1/-1}
+}
+@media screen and (max-width:700px){
+ .mini-tool>summary{gap:.7rem;min-height:4rem;padding-block:.9rem}
+ .mini-tool>summary svg{width:20px;height:20px;padding:.42rem}
+ .batch-grid,#scenario{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #scenario label:nth-child(n){grid-column:auto}
+ #scenario label:first-child{grid-column:1/-1}
+ .batch-grid{grid-template-columns:minmax(0,1fr);gap:.85rem}
+ .mini-tool .actions button{flex:1 1 13rem}
+ #minute-chart :is(th,td){font-size:.8rem;padding:.48rem .25rem}
+}
+@media screen and (max-width:540px){
+ #goal-form,#clockform,#goal-pay .fields,#scenario{grid-template-columns:minmax(0,1fr);gap:.85rem}
+ #clockform button{margin:0}
+ .mini-tool .actions button{flex-basis:100%}
+ .mini-tool .actions{gap:.55rem}
+ #minute-chart :is(th,td){font-size:clamp(.68rem,3vw,.84rem);padding:.48rem .13rem}
+ #duration-answer>div{padding:.6rem .4rem}
+}
+@media (prefers-reduced-motion:no-preference){
+ .mini-tool>summary:after{transition:transform .18s ease}
+}
