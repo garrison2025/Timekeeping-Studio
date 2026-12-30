@@ -95,6 +95,8 @@ export async function checkExtras(t){
       await t.go(path,ready);
       assert.equal(await t.js("document.querySelectorAll('.template-art img').length===4&&[...document.querySelectorAll('.template-art img')].every(img=>img.naturalWidth>0)"),true);
       assert.equal(await t.js("document.querySelectorAll('.sheet-preview').length"),2);
+      assert.deepEqual(await t.js("[...document.querySelectorAll('.sheet-preview tbody')].map(body=>body.rows.length)"),[7,14]);
+      assert.deepEqual(await t.js("[...document.querySelectorAll('.sheet-preview tfoot tr')].map(row=>row.cells[2].textContent)"),['38:45','38:45','41:30','80:15']);
       await t.js("document.querySelectorAll('.sheet-preview').forEach(d=>d.open=true)");
     }
     for(const width of [320,390,768,1024,1440]){
@@ -127,6 +129,16 @@ export async function checkExtras(t){
   for(const [k,v] of Object.entries({frequency:'biweekly',accrualBasis:'period',perPeriod:'4.62',nextPayDate:'2027-01-01',balance:'0',used:'0',extraPay:'credit'}))await t.fill('#ptoform [name='+k+']',v);
   await t.click('#ptoform button[type=submit]');
   assert.match(await t.text('#pto-result'),/13\.86/);
+  await t.go('/privacy/','#count-enabled:not(:disabled)');
+  assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
+  await t.click('#count-enabled');
+  await t.go('/timesheet-templates/#biweekly-example','#biweekly-example[open]');
+  await t.js("document.querySelector('.template-grid a[download]').addEventListener('click',e=>e.preventDefault(),{once:true})");
+  await t.click('.template-grid a[download]');
+  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).blankPdf"),1);
+  await t.go('/privacy/','#count-enabled:checked');
+  await t.click('#count-enabled');
+  assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
   await t.go('/biweekly-time-card-calculator/','.fold-heading span');
   const secondRange=await t.js("document.querySelectorAll('.fold-heading span')[1].textContent");
   await t.click('#advanced-shifts > summary');

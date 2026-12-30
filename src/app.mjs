@@ -1,8 +1,9 @@
+import {count as countAction,setupCounts} from './activity.mjs';
 import {mountScenario} from './extras-ui.mjs?v=scope2';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=icons6';
+import {startWorkbench,startSaved} from './workbench.mjs?v=counts1';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -79,8 +80,8 @@ function startOvertime(){
     try{
       const projection=manualReport(rows,work,!hide.checked);
       saveDownload(overtimeXlsx(projection),hide.checked?'overtime-worksheet-filled-time-only.xlsx':'overtime-worksheet-filled.xlsx',xlsxMime);
-      notice.textContent='Excel download started. Check Downloads.';
-    }catch{notice.textContent='The Excel download could not start.';}
+      countAction('excel');notice.textContent='Excel download started. Check Downloads.';
+    }catch{countAction('failed');notice.textContent='The Excel download could not start.';}
   });
   let work;
   for(const trigger of [excel,csv,print])reviewExport(trigger,()=>canExportOvertime(work)?{
@@ -144,13 +145,13 @@ function startOvertime(){
     if(!canExportOvertime(work))return;
     try{
       saveDownload(overtimeCsv(rows,work,hide.checked),hide.checked?'manual-time-only.csv':'manual-overtime-estimate.csv','text/csv;charset=utf-8');
-      notice.textContent='CSV download started. Check Downloads.';
-    }catch{notice.textContent='The CSV download could not start.';}
+      countAction('csv');notice.textContent='CSV download started. Check Downloads.';
+    }catch{countAction('failed');notice.textContent='The CSV download could not start.';}
   });
   print.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
-    try{renderPrint();window.print();notice.textContent='Choose Save as PDF in the print dialog.';}
-    catch{notice.textContent='The print dialog could not open.';}
+    try{renderPrint();window.print();countAction('print');notice.textContent='Choose Save as PDF in the print dialog.';}
+    catch{countAction('failed');notice.textContent='The print dialog could not open.';}
   });
   window.addEventListener('beforeprint',renderPrint);
   window.addEventListener('afterprint',()=>report.replaceChildren());
@@ -304,9 +305,9 @@ function startPto(){
         ...columns.map(key=>row[key]/100)]);
       const header=['Date','Original date if moved','Event','Opening (h)','Expired (h)','Added (h)','Skipped (h)','Used (h)','Closing (h)'];
       saveDownload(csvFromRows([header,...rows]),'pto-activity.csv','text/csv;charset=utf-8');
-      downloadStatus.textContent='Download requested. Keep your leave details private.';
+      countAction('csv');downloadStatus.textContent='Download requested. Keep your leave details private.';
     }catch{
-      downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
+      countAction('failed');downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
     }
   });
   const chart=document.createElement('section');
@@ -373,6 +374,7 @@ function startPto(){
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
       input.goalHours=goal.value;
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
+      countAction('calculation');
       chart.innerHTML=ptoTrend(data,input).replace(/\b\d{4}-\d\d-\d\d\b/g,d=>dateLabel(d));chart.hidden=false;
       if(data.ledger.length){
         activity={inputs:inputState(),rows:data.ledger};
@@ -463,6 +465,15 @@ function startDurationConverter(){
   id('duration-inputs').hidden=false;
 }
 mountFormats();mountScenario();
+setupCounts();
+if(document.body.dataset.app==='templates'){
+  function revealExample(){
+    const target=document.querySelector('.sheet-preview:target');
+    if(target)target.open=true;
+  }
+  revealExample();
+  window.addEventListener('hashchange',revealExample);
+}
 const page=document.body.dataset.app;
 if(page==='overtime'){
   const reveal=()=>{

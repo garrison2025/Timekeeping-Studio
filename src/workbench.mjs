@@ -1,3 +1,4 @@
+import {count as countAction} from './activity.mjs';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
@@ -606,6 +607,7 @@ export async function startWorkbench(bi){
   let state=loaded.card, result=null, timer=null, dirty=false, busy=false;
   let writeDone=null, ruleSaving=false;
   let loadedSnapshot=state.rev?structuredClone(state):null;
+  if(loadedSnapshot)countAction('opened');
   const status=s=>id('save-state').textContent=s;
   const address=(card=null)=>{const url=new URL(location.href);if(card){url.searchParams.set('id',card.id);url.searchParams.delete('template');}else url.searchParams.delete('id');history.replaceState(null,'',url.pathname+url.search+url.hash);};
   let shareGeneration=0;
@@ -897,6 +899,7 @@ export async function startWorkbench(bi){
       if(id('shift-'+index).querySelector('.fold-day'))openDays[Math.floor(index/7)]=index%7;
       setStep(index);
       update(true);
+      countAction('preset');
       presetStatus('Filled shift '+(index+1)+' on '+proposed.date+'. Review the actual punches and meal before sharing.');
     }catch(error){presetStatus('No entries were changed. '+error.message);}
   });
@@ -1154,6 +1157,7 @@ export async function startWorkbench(bi){
       if(explicitRule)assignWorkweek(candidate,explicitRule.rule);
       if(asCopy){candidate.id=makeId();candidate.rev=0;}
       const data=await store.saveEditor(candidate,asCopy?null:loadedSnapshot);
+      countAction('saved');
       success=true;saveFailed=false;conflict=false;
       if(state.id===identity){
         // Keep edits typed while waiting for the write lock; their next save belongs to the copy.
@@ -1179,7 +1183,7 @@ export async function startWorkbench(bi){
     finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
     return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();if(result?.valid&&result.lines.length&&!unfinishedInputs().length)countAction('calculation');status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{
       const field=event.target;
@@ -1421,7 +1425,7 @@ export async function startWorkbench(bi){
       openCycleCopy(prev,copy=>{
         // A newer edit survives even if saving a new independent record was in flight.
         if(state.id!==editor||!canCopyIntoEditor()){exportMsg('The new copy is in My Timesheets. Your open editor was not replaced.');return;}
-        state=copy;loadedSnapshot=structuredClone(copy);address(state);reflect();status('Saved in this browser · revision '+state.rev);exportMsg('Prior worked shifts copied into a new card.');
+        countAction('copy');state=copy;loadedSnapshot=structuredClone(copy);address(state);reflect();status('Saved in this browser · revision '+state.rev);exportMsg('Prior worked shifts copied into a new card.');
       },()=>state.id===editor&&canCopyIntoEditor());
     }catch(error){exportMsg(error.message);}
   });
@@ -1458,9 +1462,9 @@ export async function startWorkbench(bi){
   });
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
-  id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){exportMsg('Excel export did not start: '+e.message);}});
-  id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){exportMsg('CSV export did not start: '+e.message);}});
-  id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){exportMsg('Print did not open: '+e.message);}});
+  id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);countAction('excel');exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){countAction('failed');exportMsg('Excel export did not start: '+e.message);}});
+  id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');countAction('csv');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){countAction('failed');exportMsg('CSV export did not start: '+e.message);}});
+  id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();countAction('print');exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){countAction('failed');exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{
     id('print-report').innerHTML=result?.leaveReviews?.length&&!id('leave-reviewed')?.checked
       ?'<h1>Check paid leave before printing</h1><p>Review the highlighted entries in your time card first.</p>'
@@ -1544,6 +1548,7 @@ export async function startWorkbench(bi){
         catch(error){completed.setAttribute('aria-invalid','true');completed.focus();throw error;}
         const out=clockOut({start:fields.get('start'),targetHours:fields.get('hours'),targetMinutes:fields.get('minutes'),
           completedMinutes:paid,mealMinutes:fields.get('meal')});
+        countAction('calculation');
         const hour=Number(out.time.slice(0,2));
         const ampm=(hour%12||12)+out.time.slice(2)+(hour<12?' AM':' PM');
         redraw=()=>{answer.textContent=out.targetMet?'Your paid target is already met by the reference time. No additional time is needed to reach it.':
