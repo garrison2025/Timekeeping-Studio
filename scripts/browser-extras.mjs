@@ -9,7 +9,7 @@ export async function checkExtras(t){
     return table.rows.length===4&&table.offsetWidth<=panel.clientWidth+1&&
       table.rows[2].cells[2].textContent.includes('7:15')&&panel.querySelectorAll('a[href="#break-tools"]').length===2;
   })()`),true,'break examples fit and link back to shift controls');
-  for(const width of [320,390,540,768,901,1024,1440]){
+  for(const width of [320,390,540,768,901,1024,1200,1440,1920]){
     await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await t.js(`(()=>{
       const guide=document.querySelector('.guidebook'),pair=guide.querySelector('.shift-pair');
@@ -19,9 +19,21 @@ export async function checkExtras(t){
     })()`),true,'examples layout at '+width);
     const layout=await t.js(`(()=>{
       const tools=[...document.querySelectorAll('details.mini-tool')];
-      tools.forEach(p=>p.open=true);
+
       const rect=sel=>document.querySelector(sel).getBoundingClientRect();
-      const issues=tools.filter(p=>p.clientWidth<1||p.scrollWidth>p.clientWidth+1).map(p=>p.id);
+      const issues=[];
+      const checkEdges=state=>{
+        const card=rect('.workbench');
+        for(const el of [...tools,document.querySelector('.guidebook'),document.querySelector('.shift-pair'),document.querySelector('#break-examples')]){
+          const box=el.getBoundingClientRect();
+          if(Math.abs(box.left-card.left)>1||Math.abs(box.right-card.right)>1)
+            issues.push(state+' width: '+(el.id||el.className));
+        }
+      };
+      checkEdges('closed');
+      tools.forEach(p=>p.open=true);
+      checkEdges('open');
+      for(const p of tools)if(p.clientWidth<1||p.scrollWidth>p.clientWidth+1)issues.push(p.id);
       if(tools.length!==5)issues.push('missing tool');
       if(innerWidth>540&&Math.abs(rect('#clock-now').top-rect('#clockform input').top)>2)issues.push('clock action');
       if(innerWidth>540)for(const [field,unit] of [["#goal-form input","#goal-form select"],["#clockform [name=completed]","#clockform select"]]){
