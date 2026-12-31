@@ -52,9 +52,15 @@ export function convertBatch(text,decimal=false){
 }
 
 // A transfer file is a projection, not a report or archive. Keep only typed fields.
-export function shiftTransfer(card,result){
+export const sampleShift={in:'09:00',out:'17:00',meal:'30',mealStart:'12:00',rate:''};
+export function sampleCsv(date){
+  return [['date',...Object.keys(sampleShift),'timeMode','example'],[date,...Object.values(sampleShift),'wall','studio']];
+}
+export function shiftTransfer(card,result,example=false){
   if(!result?.valid||!result.lines.length)throw Error('Complete the shifts before exporting.');
   if(card.timeMode==='elapsed')throw Error('Elapsed time requires time zone details. Use a JSON backup.');
+  if(example&&result.lines.length===1&&card.rows[result.lines[0].index].sampleDate)
+    return sampleCsv(card.rows[result.lines[0].index].date);
   const rows=[['date','in','out','meal','mealStart','timeMode']];
   for(const line of result.lines){
     const r=card.rows[line.index];
@@ -72,9 +78,9 @@ export function readShifts(text,mode='wall'){
   const lines=text.trimEnd().split(/\r\n|\n|\r/);
   const cells=line=>line.split(',').map(s=>s.trim().replace(/^"([^"]*)"$/,'$1').trim());
   const header=cells(lines.shift()).map(s=>s.toLowerCase());
-  const required=['date','in','out'],allowed=[...required,'meal','mealstart','rate','timemode'];
+  const required=['date','in','out'],allowed=[...required,'meal','mealstart','rate','timemode','example'];
   if(!required.every(k=>header.includes(k))||header.some(k=>!allowed.includes(k))||new Set(header).size!==header.length)
-    throw Error('Use date,in,out with optional meal,mealStart,rate,timeMode columns. Download the example to check the format.');
+    throw Error('Use date,in,out with optional meal,mealStart,rate,timeMode,example columns. Download the example to check the format.');
   if(!lines.length||lines.length>100)throw Error('Use 1–100 data rows.');
   return lines.map((line,index)=>{
     try{
@@ -82,11 +88,12 @@ export function readShifts(text,mode='wall'){
       if(values.length!==header.length)throw Error('Column count does not match the header.');
       const r=Object.fromEntries(header.map((key,i)=>[key,values[i]]));
       if(header.includes('timemode')&&r.timemode!=='wall')throw Error('Only wall clock CSV is supported. Use JSON for elapsed time.');
+      if(r.example&&r.example!=='studio')throw Error('Remove the example column for your own shifts.');
       dayNumber(r.date);clock(r.in);clock(r.out);
       if(r.mealstart)clock(r.mealstart);
       if(r.meal&&!/^\d{1,4}$/.test(r.meal))throw Error('Use whole unpaid minutes.');
       rateCents(r.rate);
-      return {date:r.date,in:r.in,out:r.out,meal:r.meal||'',mealStart:r.mealstart||'',rate:r.rate||''};
+      return {...(r.example==='studio'&&lines.length===1?{sampleDate:r.date}:{}),date:r.date,in:r.in,out:r.out,meal:r.meal||'',mealStart:r.mealstart||'',rate:r.rate||''};
     }catch(e){throw Error('CSV line '+(index+2)+'. '+e.message);}
   });
 }

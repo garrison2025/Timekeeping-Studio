@@ -33,6 +33,7 @@ export function safeCard(data) {
     if(!validObj(r))throw new Error('The backup contains an invalid shift.');
     const clean=Object.fromEntries(rowKeys.map(k=>[k,getString(r[k],limits[k])]));
     dayNumber(clean.date);
+    if(r.sampleDate===clean.date)clean.sampleDate=clean.date;
     if(r.breakRanges!==undefined){
       const value=boundText(r.breakRanges,1399);
       if(!/^\d{2}:\d{2}[ab]?-\d{2}:\d{2}[ab]?(,\d{2}:\d{2}[ab]?-\d{2}:\d{2}[ab]?)*$/.test(value))throw Error('Invalid unpaid break list.');

@@ -1,8 +1,9 @@
-import {count as countAction,countReport} from './activity.mjs?v=3';
+import {count as countAction,countReport} from './activity.mjs?v=4';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
-import {mountPlanning} from './planning-ui.mjs?v=transfer2';
+import {sampleShift} from './core/planning.mjs?v=transfer3';
+import {mountPlanning} from './planning-ui.mjs?v=transfer3';
 import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope4';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
@@ -10,8 +11,8 @@ import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} f
 import {createShiftPreference,SHIFT_PRESET_FIELDS,SHIFT_PREFERENCE_KEY} from './core/shift-preferences.mjs';
 import {mountBiweeklyPreview,mountSavedWorkweek} from './biweekly-preview.mjs?v=card2';
 import {reportLines,confirmedWorkOnly,longSplitDays,DAY,isUnplacedCrossWeekMealError,calculateStoredTimecard,addDays,dayNumber,isoDay,clockLabel,clockOut,hhmm,decimalHours,money,compareWallPunches,elapsedClockOccurrence,placedMealLabel,needsSameDayFoldToCopy,NonexistentWeekAnchorError} from './core/time.mjs';
-import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,reviewCopyTargets,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger1';
-import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger1';
+import {STORAGE_KEY,MAX_CARD_START,portablePayload,copyPlan,reviewCopyTargets,checkPeriodCopy,editableBackupCopy} from './core/store.mjs?v=ledger2';
+import {createBrowserArchive,indexedLedger,LEDGER_CHANGE,unmodifiedV2Recovery} from './core/browser-archive.mjs?v=ledger2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
 import {filledTimesheetXlsx,xlsxMime} from './core/xlsx.mjs';
 const id = s=>document.getElementById(s);
@@ -91,15 +92,26 @@ function fillExample(preset,scenario){
     for(let i=0;i<Math.min(5,preset.rows.length);i++)Object.assign(preset.rows[i],{in:'09:00',out:'17:00',meal:'30',paidBreak:'10',rate:'20'});
   }
 }
-function exampleCard(card){
-  if(card.company!=='Fictional company'||card.employee!=='Sample employee')return false;
-  const scenario=card.rows[0]?.in==='22:00'?'overnight':card.rows[0]?.in==='08:00'?'retail':'standard';
-  if(scenario==='retail'&&card.mode!=='biweekly')return false;
+// Match only unchanged examples. A real 9–5 shift must never be classified by time alone.
+export function exampleCard(card){
+  if(card.timeMode!=='wall'||card.weekAt!=='00:00'||card.workweek||card.interval!==1||
+    card.department||card.notes||card.signature||card.rows.some(r=>r.breakRanges))return false;
   const expected={rows:Array.from({length:count[card.mode]},(_,i)=>rowBlank(addDays(card.start,i)))};
-  fillExample(expected,scenario);
-  return expected.rows.length===card.rows.length&&expected.rows.every((row,i)=>
+  if(card.rows.length!==expected.rows.length)return false;
+  const imported=card.rows.find(r=>r.sampleDate);
+  if(imported){
+    const target=expected.rows.find(row=>row.date===imported.sampleDate);
+    if(card.company||card.employee||!target||imported.date!==imported.sampleDate)return false;
+    Object.assign(target,sampleShift);
+  }else{
+    if(card.company!=='Fictional company'||card.employee!=='Sample employee')return false;
+    const scenario=card.rows[0]?.in==='22:00'?'overnight':card.rows[0]?.in==='08:00'?'retail':'standard';
+    if(scenario==='retail'&&(card.mode!=='biweekly'||card.start!=='2026-12-07'))return false;
+    if(scenario==='overnight'&&card.start!=='2026-12-14')return false;
+    fillExample(expected,scenario);
+  }
+  return card.federalOvertime===!!expected.federalOvertime&&expected.rows.every((row,i)=>
     Object.keys(row).every(k=>row[k]===card.rows[i][k]));
-
 }
 const opt=(label,value,checked)=>'<option value="'+esc(value)+'"'+(checked?' selected':'')+'>'+esc(label)+'</option>';
 const input=(label,key,type,row,i,other='')=>'<label>'+esc(label)+' <input type="'+type+'" data-row="'+i+'" data-key="'+key+'" aria-label="'+esc(label+' for '+row.date+', shift '+(i+1))+'" aria-describedby="problem-'+i+'" value="'+esc(row[key])+'" '+other+'></label>';

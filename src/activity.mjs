@@ -18,13 +18,21 @@ function read(){
   const data=JSON.parse(raw);
   return Object.fromEntries(Object.keys(labels).map(k=>[k,Number.isSafeInteger(data[k])&&data[k]>0?data[k]:0]));
 }
-export function count(action){
+// All tabs use the same origin-scoped lock, including consent changes and snapshots.
+// Keep the synchronous single-tab path on browsers without Web Locks.
+function exclusive(action){
+  const locks=globalThis.navigator?.locks;
+  return locks?.request?locks.request(key,{mode:'exclusive'},action):action();
+}
+export async function count(action){
   try{
-    if(!Object.hasOwn(labels,action))return;
-    const data=read();
-    if(!data)return;
-    data[action]=Math.min(Number.MAX_SAFE_INTEGER,data[action]+1);
-    localStorage.setItem(key,JSON.stringify(data));
+    if(!Object.hasOwn(labels,action)||localStorage.getItem(key)===null)return;
+    await exclusive(()=>{
+      const data=read();
+      if(!data)return;
+      data[action]=Math.min(Number.MAX_SAFE_INTEGER,data[action]+1);
+      localStorage.setItem(key,JSON.stringify(data));
+    });
   }catch{/* Optional storage must never interrupt work. */}
 }
 export function setupCounts(){
@@ -47,10 +55,15 @@ export function setupCounts(){
       drawCounts(list,data);
     }catch{toggle.disabled=true;status.textContent='Storage unavailable. Clear site data only after backing up your cards.';}
   }
-  toggle.addEventListener('change',()=>{
+  toggle.addEventListener('change',async()=>{
+    const enabled=toggle.checked;
+    toggle.disabled=true;
     try{
-      if(toggle.checked){if(localStorage.getItem(key)===null){localStorage.removeItem(seriesKey);localStorage.setItem(key,'{}');}}
-      else {localStorage.removeItem(key);localStorage.removeItem(seriesKey);clearReports();}
+      await exclusive(()=>{
+        if(enabled){
+          if(localStorage.getItem(key)===null){localStorage.removeItem(seriesKey);localStorage.setItem(key,'{}');}
+        }else{localStorage.removeItem(key);localStorage.removeItem(seriesKey);clearReports();}
+      });
       refresh();
     }catch{refresh();status.textContent='Could not change this setting. Check browser storage.';}
   });
@@ -113,11 +126,14 @@ function setupReports(status){
   let version=0;
   function clear(){version++;list.replaceChildren();message.textContent='';picker.value='';}
   document.getElementById('clear-combined').onclick=clear;
-  document.getElementById('count-export').onclick=()=>{
+  document.getElementById('count-export').onclick=async()=>{
     try{
-      const counts=read();
-      if(!counts)return;
-      saveDownload(JSON.stringify({format,series:reportSeries(),counts}),'timesheet-counts.json','application/json');
+      const report=await exclusive(()=>{
+        const counts=read();
+        return counts&&{format,series:reportSeries(),counts};
+      });
+      if(!report)return;
+      saveDownload(JSON.stringify(report),'timesheet-counts.json','application/json');
       status.textContent='Counter file requested. Share only if you choose.';
     }catch{status.textContent='Unable to download counts. Try again.';}
   };

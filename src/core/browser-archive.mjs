@@ -1,5 +1,5 @@
 // Opt-in migration; legacy clients use the same Web Lock and fail closed on this marker.
-import {createStore,STORAGE_KEY} from './store.mjs?v=ledger1';
+import {createStore,STORAGE_KEY} from './store.mjs?v=ledger2';
 export const LEDGER_MARKER='{"format":"Timekeeping Studio IndexedDB","version":1}';
 export const LEDGER_CHANGE='timekeeping-studio:ledger-change';
 const DB_NAME='timekeeping-studio-ledger', TABLE='archive', RECORD='current';

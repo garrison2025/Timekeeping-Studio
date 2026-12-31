@@ -63,3 +63,30 @@ test('decimal batches match the calculator at the half-minute boundary',()=>{
   assert.throws(()=>convertBatch('8.33\n0.001',true),/Line 2.*half/);
   assert.throws(()=>decimalInput('0.001',1440),/half/);
 });
+
+import {safeCard} from '../src/core/store.mjs';
+import {sampleCsv} from '../src/core/planning.mjs';
+import {exampleCard} from '../src/workbench.mjs';
+import {addDays} from '../src/core/time.mjs';
+const base={id:'test-card',rev:1,updated:'2026-12-07T12:00:00.000Z',mode:'daily',start:'2026-12-07',
+  weekAt:'00:00',timeMode:'wall',zone:'America/New_York',interval:1};
+test('example transfer keeps provenance on reopen and never infers it from common working hours',()=>{
+  const csv=csvFromRows(sampleCsv(base.start));
+  const card=safeCard({...base,rows:readShifts(csv)});
+  assert.equal(exampleCard(card),true);
+  assert.equal(exampleCard(safeCard(JSON.parse(JSON.stringify(card)))),true);
+  const result=timecard(card.rows,{weekStart:base.start});
+  assert.equal(csvFromRows(shiftTransfer(card,result,exampleCard(card))),csv);
+  assert.equal(exampleCard(safeCard({...base,rows:readShifts(csv.replace('studio',''))})),false);
+  assert.equal(exampleCard(safeCard({...base,rows:readShifts(csv.replace('17:00','18:00'))})),false);
+  assert.equal(exampleCard({...card,employee:'Changed'}),false);
+  assert.equal(exampleCard({...card,federalOvertime:true}),false);
+});
+test('changing the biweekly overtime rule ends sample classification',()=>{
+  const rows=Array.from({length:14},(_,i)=>({date:addDays(base.start,i),
+    ...(i%7<5?{in:'08:00',out:i<7?'17:30':'15:30',meal:'30',rate:'20'}:{})}));
+  const card=safeCard({...base,rows,mode:'biweekly',company:'Fictional company',employee:'Sample employee',federalOvertime:true});
+  assert.equal(exampleCard(card),true);
+  for(const edits of [{federalOvertime:false},{interval:5},{weekAt:'01:00'},{notes:'Changed'},{timeMode:'elapsed'}])
+    assert.equal(exampleCard({...card,...edits}),false);
+});
