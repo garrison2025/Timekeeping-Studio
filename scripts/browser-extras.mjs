@@ -142,6 +142,13 @@ export async function checkExtras(t){
   await t.js("document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault()},{capture:true})");
   await t.click('#batch-download');
   assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).csv"),1);
+  await t.go('/','#example-standard');
+  await t.js("document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault()},{capture:true})");
+  await t.click('#examples > summary');
+  await t.click('#example-standard');
+  await t.click('#csv');
+  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).exampleExport"),1);
+  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).csv"),1);
   await t.go('/timesheet-templates/#biweekly-example','#biweekly-example[open]');
   await t.js("document.querySelector('.template-grid a[download][href$=pdf]').addEventListener('click',e=>e.preventDefault(),{once:true})");
   await t.click('.template-grid a[download][href$=pdf]');

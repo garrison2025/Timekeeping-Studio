@@ -1,3 +1,4 @@
+import {decimalInput} from './extras.mjs?v=minute2';
 import {clock,clockLabel,rateCents,dayNumber,hhmm,decimalHours} from './time.mjs';
 
 function duration(text){
@@ -41,7 +42,7 @@ export function convertBatch(text,decimal=false){
       if(decimal){
         const value=line.trim();
         if(!/^\d{1,3}(?:\.\d{1,4})?$/.test(value)||Number(value)>168)throw Error('Enter 0–168 decimal hours with up to four decimal places.');
-        mins=Math.round(Math.round(Number(value)*10000)*60/10000);
+        mins=decimalInput(value,10080);
       }else mins=duration(line);
     }catch(e){throw Error('Line '+(i+1)+'. '+e.message);}
     total+=mins;
@@ -54,31 +55,33 @@ export function convertBatch(text,decimal=false){
 export function shiftTransfer(card,result){
   if(!result?.valid||!result.lines.length)throw Error('Complete the shifts before exporting.');
   if(card.timeMode==='elapsed')throw Error('Elapsed time requires time zone details. Use a JSON backup.');
-  const rows=[['date','in','out','meal','mealStart']];
+  const rows=[['date','in','out','meal','mealStart','timeMode']];
   for(const line of result.lines){
     const r=card.rows[line.index];
     if(line.leave||r.breakRanges||r.in===r.out||Number(r.paidBreak)>0)
       throw Error('Paid leave, paid rests, multiple breaks and 24-hour shifts need a JSON backup.');
-    rows.push([r.date,r.in,r.out,String(line.meal),r.mealStart||'']);
+    rows.push([r.date,r.in,r.out,String(line.meal),r.mealStart||'','wall']);
   }
   return rows;
 }
 
 // Intentionally limited to single-line, typed shift columns. Never evaluate formulas.
-export function readShifts(text){
+export function readShifts(text,mode='wall'){
+  if(mode!=='wall')throw Error('Shift CSV requires wall clock time. Switch to wall clock or restore an elapsed-time JSON backup.');
   if(typeof text!=='string'||text.length>65536)throw Error('Use a CSV up to 64 KB.');
   const lines=text.trimEnd().split(/\r\n|\n|\r/);
   const cells=line=>line.split(',').map(s=>s.trim().replace(/^"([^"]*)"$/,'$1').trim());
   const header=cells(lines.shift()).map(s=>s.toLowerCase());
-  const required=['date','in','out'],allowed=[...required,'meal','mealstart','rate'];
+  const required=['date','in','out'],allowed=[...required,'meal','mealstart','rate','timemode'];
   if(!required.every(k=>header.includes(k))||header.some(k=>!allowed.includes(k))||new Set(header).size!==header.length)
-    throw Error('Use date,in,out with optional meal,mealStart,rate columns. Download the example to check the format.');
+    throw Error('Use date,in,out with optional meal,mealStart,rate,timeMode columns. Download the example to check the format.');
   if(!lines.length||lines.length>100)throw Error('Use 1–100 data rows.');
   return lines.map((line,index)=>{
     try{
       const values=cells(line);
       if(values.length!==header.length)throw Error('Column count does not match the header.');
       const r=Object.fromEntries(header.map((key,i)=>[key,values[i]]));
+      if(header.includes('timemode')&&r.timemode!=='wall')throw Error('Only wall clock CSV is supported. Use JSON for elapsed time.');
       dayNumber(r.date);clock(r.in);clock(r.out);
       if(r.mealstart)clock(r.mealstart);
       if(r.meal&&!/^\d{1,4}$/.test(r.meal))throw Error('Use whole unpaid minutes.');

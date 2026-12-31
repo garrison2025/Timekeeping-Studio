@@ -1,9 +1,9 @@
-import {count as countAction,setupCounts} from './activity.mjs?v=2';
-import {mountScenario} from './extras-ui.mjs?v=scope3';
+import {count as countAction,countReport,setupCounts} from './activity.mjs?v=3';
+import {mountScenario} from './extras-ui.mjs?v=scope4';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=counts2';
+import {startWorkbench,startSaved} from './workbench.mjs?v=counts3';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -54,6 +54,8 @@ function reviewExport(trigger,content){
   });
 }
 function startOvertime(){
+  const exampleRows=()=>[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours:String(hours),minutes:'0',rate:'20',multiplier:String(multiplier)}));
+  const isExample=()=>rows.length===3&&exampleRows().every((r,i)=>Object.keys(r).every(k=>rows[i][k]===r[k]));
   const compare=mountComparison(id('ot-result'));
   const base=id('rate-check'),preview=id('rate-preview');
   function showRates(){
@@ -80,8 +82,8 @@ function startOvertime(){
     try{
       const projection=manualReport(rows,work,!hide.checked);
       saveDownload(overtimeXlsx(projection),hide.checked?'overtime-worksheet-filled-time-only.xlsx':'overtime-worksheet-filled.xlsx',xlsxMime);
-      countAction('excel');notice.textContent='Excel download started. Check Downloads.';
-    }catch{countAction('failed');notice.textContent='The Excel download could not start.';}
+      countReport('excel',isExample());notice.textContent='Excel download started. Check Downloads.';
+    }catch{countReport('failed',isExample());notice.textContent='The Excel download could not start.';}
   });
   let work;
   for(const trigger of [excel,csv,print])reviewExport(trigger,()=>canExportOvertime(work)?{
@@ -145,13 +147,13 @@ function startOvertime(){
     if(!canExportOvertime(work))return;
     try{
       saveDownload(overtimeCsv(rows,work,hide.checked),hide.checked?'manual-time-only.csv':'manual-overtime-estimate.csv','text/csv;charset=utf-8');
-      countAction('csv');notice.textContent='CSV download started. Check Downloads.';
-    }catch{countAction('failed');notice.textContent='The CSV download could not start.';}
+      countReport('csv',isExample());notice.textContent='CSV download started. Check Downloads.';
+    }catch{countReport('failed',isExample());notice.textContent='The CSV download could not start.';}
   });
   print.addEventListener('approved-export',()=>{
     if(!canExportOvertime(work))return;
-    try{renderPrint();window.print();countAction('print');notice.textContent='Choose Save as PDF in the print dialog.';}
-    catch{countAction('failed');notice.textContent='The print dialog could not open.';}
+    try{renderPrint();window.print();countReport('print',isExample());notice.textContent='Choose Save as PDF in the print dialog.';}
+    catch{countReport('failed',isExample());notice.textContent='The print dialog could not open.';}
   });
   window.addEventListener('beforeprint',renderPrint);
   window.addEventListener('afterprint',()=>report.replaceChildren());
@@ -200,10 +202,12 @@ function startOvertime(){
     // Preserve partial input as well as already calculable rows.
     if((rows.some(hasEntry)||unfinishedRows().size)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
-    countAction('example');rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours:String(hours),minutes:'0',rate:'20',multiplier:String(multiplier)})));render();saveDraft();
+    countAction('example');rows.splice(0,rows.length,...exampleRows());render();saveDraft();
   });
 }
 function startPto(){
+  const example={accrualBasis:'annual',perPeriod:'',openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
+  const isExample=()=>!payrollToggle.checked&&Object.entries(example).every(([k,v])=>form.elements[k].value===v);
   const form=id('ptoform'),out=id('pto-result');
   const payrollBox=id('pto-pay-adjustments'),payrollToggle=form.elements.useConfirmedPayroll,
     payrollFields=id('pto-pay-adjustment-fields'),confirmedThrough=form.elements.confirmedPayThrough;
@@ -305,9 +309,9 @@ function startPto(){
         ...columns.map(key=>row[key]/100)]);
       const header=['Date','Original date if moved','Event','Opening (h)','Expired (h)','Added (h)','Skipped (h)','Used (h)','Closing (h)'];
       saveDownload(csvFromRows([header,...rows]),'pto-activity.csv','text/csv;charset=utf-8');
-      countAction('csv');downloadStatus.textContent='Download requested. Keep your leave details private.';
+      countReport('csv',isExample());downloadStatus.textContent='Download requested. Keep your leave details private.';
     }catch{
-      countAction('failed');downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
+      countReport('failed',isExample());downloadStatus.textContent='Could not download the CSV. Your activity is still shown below. Try again or copy the table.';
     }
   });
   const chart=document.createElement('section');
@@ -435,7 +439,7 @@ function startPto(){
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
     countAction('example');
-    const example={accrualBasis:'annual',perPeriod:'',openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
+
     goal.value='';payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;
     syncOpeningBasis();untouched=inputState();hints(form);calc();saveDraft();

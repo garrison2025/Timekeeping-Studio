@@ -13,15 +13,17 @@ export function units(field,clock=false){
   const label=document.createElement('label');
   label.textContent='Unit for '+({worked:'worked time',target:'target',available:'time left',completed:'paid time'})[field.name];
   label.append(select);field.closest('label').after(label);
-  const read=()=>clock&&(select.value==='minutes'||/h$/i.test(field.value.trim()))?workedMinutes(field.value):
+  const suffix=()=>clock&&/^\d{1,3}(?:\.\d{1,4})?\s?h$/i.test(field.value.trim());
+  const hours=()=>field.value.trim().replace(/h$/i,'');
+  const read=()=>suffix()?decimalInput(hours(),1440):clock&&select.value==='minutes'?workedMinutes(field.value):
     select.value==='decimal'?decimalInput(field.value,clock?1440:10080):durationMinutes(field.value,select.value,clock?1440:10080);
   const show=()=>{
     field.removeAttribute('aria-invalid');
     if(!field.required&&!field.value){hint.textContent='';return;}
     try{
       const n=read();
-      hint.textContent=Math.floor(n/60)+' hr '+n%60+' min'+(select.value==='decimal'&&field.value.includes('.')&&Math.abs(Number(field.value)*60-n)>1e-8?' (rounded)':'')+(clock?' already worked':'');
-    }catch(e){hint.textContent=clock&&select.value==='minutes'?'Try 4:15, 4.25h or 255 minutes.':e.message;}
+      hint.textContent=Math.floor(n/60)+' hr '+n%60+' min'+((suffix()||select.value==='decimal')&&field.value.includes('.')&&Math.abs(Number(hours())*60-n)>1e-8?' (rounded)':'')+(clock?' already worked':'');
+    }catch(e){hint.textContent=clock&&!suffix()&&select.value==='minutes'?'Try 4:15, 4.25h or 255 minutes.':e.message;}
   };
   field.addEventListener('input',show);select.addEventListener('input',show);show();
   return {read,show};

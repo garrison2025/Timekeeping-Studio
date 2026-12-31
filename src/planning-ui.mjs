@@ -1,7 +1,7 @@
-import {count} from './activity.mjs?v=2';
-import {units} from './extras-ui.mjs?v=scope3';
+import {count,countReport} from './activity.mjs?v=3';
+import {units} from './extras-ui.mjs?v=scope4';
 import {punch,dateLabel} from './display.mjs';
-import {weeklyPlan,convertBatch,readShifts,shiftTransfer} from './core/planning.mjs?v=transfer1';
+import {weeklyPlan,convertBatch,readShifts,shiftTransfer} from './core/planning.mjs?v=transfer2';
 import {calculateStoredTimecard,hhmm,addDays} from './core/time.mjs';
 import {saveDownload,csvFromRows} from './core/export.mjs';
 const $=key=>document.getElementById(key);
@@ -80,15 +80,15 @@ export function mountPlanning(read,blank,canUse,apply){
   const file=$('shift-file'),message=$('shift-message'),preview=$('shift-preview'),button=$('shift-apply');
   $('shift-reuse').onclick=()=>{
     clear();
-    const {card,result,incomplete}=read();
+    const {card,result,incomplete,isExample}=read();
     if(incomplete){message.textContent='Finish your entries first.';return;}
     let rows;
     try{rows=shiftTransfer(card,result);}catch(error){message.textContent=error.message;return;}
     try{
       download(rows,'import-shifts-'+card.start+'.csv');
-      count('csv');
+      countReport('csv',isExample());
       message.textContent='Shift CSV requested. Import into a blank clock-time card for the same dates. Pay and personal details omitted.';
-    }catch{count('failed');message.textContent='Could not download shifts. Try again.';}
+    }catch{countReport('failed',isExample());message.textContent='Could not download shifts. Try again.';}
   };
   let generation=0,pending;
   function clear(note=''){
@@ -99,6 +99,7 @@ export function mountPlanning(read,blank,canUse,apply){
     catch{message.textContent='Could not download the example.';}
   };
   function check(card,rows){
+    if(card.timeMode!=='wall')throw Error('Switch to wall clock time and select the CSV again.');
     if(!canUse())throw Error('Use a blank card. Existing shifts and unfinished edits will not be replaced.');
     if(card.hideRate&&rows.some(r=>r.rate))throw Error('Remove rates from the CSV or turn on Show pay before importing rates.');
     const result=calculateStoredTimecard({...card,rows});
@@ -123,7 +124,7 @@ export function mountPlanning(read,blank,canUse,apply){
       if(selected.size>65536)throw Error('Choose a CSV up to 64 KB.');
       const text=await selected.text();
       if(active!==generation)return;
-      const {card}=read(),rows=readShifts(text).map(r=>({...blank(r.date),...r}));
+      const {card}=read(),rows=readShifts(text,card.timeMode).map(r=>({...blank(r.date),...r}));
       const result=check(card,rows);
       draw(rows,card);
       message.textContent=rows.length+(rows.length===1?' shift · ':' shifts · ')+hhmm(result.totalMinutes)+' worked. Review before importing. The card will autosave locally.';
