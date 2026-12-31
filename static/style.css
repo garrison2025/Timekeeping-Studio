@@ -1180,3 +1180,19 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  #counts>*{border-bottom:1px solid var(--line);padding:.45rem 0;margin:0}
  #counts dd{font-variant-numeric:tabular-nums;font-weight:700}
 }
+@media screen {
+ .template-grid:has(.sheet-preview[open]){grid-template-columns:minmax(0,1fr)}
+ .template-grid article.panel:has(.sheet-preview[open]) .template-art{max-width:15rem;justify-self:center}
+ .sheet-preview[open] table{min-width:100%}
+ .sheet-preview>div{overscroll-behavior-inline:contain}
+ .sheet-preview .action-link{white-space:normal;overflow-wrap:anywhere}
+ #activity button,#activity input[type=file]{max-width:100%;white-space:normal}
+ #activity dl{display:grid;grid-template-columns:minmax(0,1fr) auto;max-width:38rem}
+ #activity dl>*{border-bottom:1px solid var(--line);padding:.45rem 0;margin:0}
+ #activity dd{font-variant-numeric:tabular-nums;font-weight:700}
+}
+@media screen and (min-width:1001px){
+ .template-grid:has(.sheet-preview[open]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .template-grid article.panel:has(.sheet-preview[open]){grid-column:1/-1;grid-template-columns:minmax(0,1fr) 16rem}
+ .template-grid article.panel:has(.sheet-preview[open])>a{justify-self:start;min-width:17rem}
+}

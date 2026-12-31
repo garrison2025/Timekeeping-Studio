@@ -1,9 +1,9 @@
-import {count as countAction,setupCounts} from './activity.mjs';
-import {mountScenario} from './extras-ui.mjs?v=scope2';
+import {count as countAction,setupCounts} from './activity.mjs?v=2';
+import {mountScenario} from './extras-ui.mjs?v=scope3';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=counts1';
+import {startWorkbench,startSaved} from './workbench.mjs?v=counts2';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -200,7 +200,7 @@ function startOvertime(){
     // Preserve partial input as well as already calculable rows.
     if((rows.some(hasEntry)||unfinishedRows().size)&&
       !window.confirm('Replace the entries on this worksheet with a fictional example?'))return;
-    rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours:String(hours),minutes:'0',rate:'20',multiplier:String(multiplier)})));render();saveDraft();
+    countAction('example');rows.splice(0,rows.length,...[[3,10],[2,15],[1,20]].map(([hours,multiplier])=>({date:'2026-12-19',description:'Fictional rate example',hours:String(hours),minutes:'0',rate:'20',multiplier:String(multiplier)})));render();saveDraft();
   });
 }
 function startPto(){
@@ -365,7 +365,7 @@ function startPto(){
   form.addEventListener('input',event=>{clearProjection();if(event.target===opening||event.target===policy)checkOpening();});
   policy.addEventListener('change',()=>{clearProjection();checkOpening();});
   opening.addEventListener('invalid',()=>{clearProjection();checkOpening(true);});
-  function calc(){
+  function calc(measure=false){
     clearLedger();
     if(!checkOpening(true)){out.textContent='';opening.focus();return;}
     try{
@@ -374,7 +374,7 @@ function startPto(){
       if(adjusted)input.actualPaydays={confirmedThrough:confirmedPayThrough,overrides:parsePaydayAdjustments(changedPaydays)};
       input.goalHours=goal.value;
       const data=ptoProjection(input),hours=c=>(c/100).toFixed(2)+' h';
-      countAction('calculation');
+      if(measure)countAction('calculation');
       chart.innerHTML=ptoTrend(data,input).replace(/\b\d{4}-\d\d-\d\d\b/g,d=>dateLabel(d));chart.hidden=false;
       if(data.ledger.length){
         activity={inputs:inputState(),rows:data.ledger};
@@ -402,7 +402,7 @@ function startPto(){
       ]);}
     catch(error){clearLedger();out.textContent=error.message;}
   }
-  form.addEventListener('submit',event=>{event.preventDefault();calc();});
+  form.addEventListener('submit',event=>{event.preventDefault();calc(true);});
   const inputState=()=>JSON.stringify(Array.from(form.elements).filter(field=>field.name||field===goal)
     .map(field=>[field.name,field.value,field.validity?.badInput===true,field.type==='checkbox'&&field.checked]));
   const blankState=inputState();
@@ -434,6 +434,7 @@ function startPto(){
   form.addEventListener('change',saveDraft);
   id('pto-example').addEventListener('click',()=>{
     if(inputState()!==untouched&&!window.confirm('Replace your entered PTO values with a fictional example?'))return;
+    countAction('example');
     const example={accrualBasis:'annual',perPeriod:'',openingBasis:'snapshot',waitDays:'0',dayHours:'8',negative:'warn',resetMonth:'1',hireDate:'2026-01-01',balanceDate:'2026-12-31',projectDate:'2027-01-31',annual:'120',balance:'25',used:'4',usedDate:'',leaveLog:'',max:'30',carry:'8',frequency:'monthly',nextPayDate:'',hourlyRate:'',workLog:'',extraPay:'',confirmedPayThrough:'',changedPaydays:''};
     goal.value='';payrollToggle.checked=false;payrollBox.open=false;
     for(const [k,v] of Object.entries(example))form.elements[k].value=v;

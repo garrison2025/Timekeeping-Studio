@@ -50,6 +50,20 @@ export function convertBatch(text,decimal=false){
   return [['Line','Hours:minutes','Decimal hours'],...rows,['Total',hhmm(total),decimalHours(total)]];
 }
 
+// A transfer file is a projection, not a report or archive. Keep only typed fields.
+export function shiftTransfer(card,result){
+  if(!result?.valid||!result.lines.length)throw Error('Complete the shifts before exporting.');
+  if(card.timeMode==='elapsed')throw Error('Elapsed time requires time zone details. Use a JSON backup.');
+  const rows=[['date','in','out','meal','mealStart']];
+  for(const line of result.lines){
+    const r=card.rows[line.index];
+    if(line.leave||r.breakRanges||r.in===r.out||Number(r.paidBreak)>0)
+      throw Error('Paid leave, paid rests, multiple breaks and 24-hour shifts need a JSON backup.');
+    rows.push([r.date,r.in,r.out,String(line.meal),r.mealStart||'']);
+  }
+  return rows;
+}
+
 // Intentionally limited to single-line, typed shift columns. Never evaluate formulas.
 export function readShifts(text){
   if(typeof text!=='string'||text.length>65536)throw Error('Use a CSV up to 64 KB.');

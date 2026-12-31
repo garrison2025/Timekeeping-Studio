@@ -89,9 +89,19 @@ export function splitBreaks(card,index,pairs){
   return {rows,total};
 }
 
+// Displayed hundredths of an hour can be fractional minutes. Bound before rounding.
+export function decimalInput(value,max){
+  const text=value.trim();
+  if(text.includes(':'))return durationMinutes(text,'hours',max);
+  if(!/^\d{1,3}(?:\.\d{1,4})?$/.test(text)||Number(text)>max/60)
+    throw Error('Use decimal hours or H:MM up to '+max/60+' hours.');
+  const units=Math.round(Number(text)*10000);
+  if(units>0 && units*60<5000)throw Error('Enter at least half a minute or zero.');
+  return Math.round(units*60/10000);
+}
 export function simulate(hours,threshold,multiplier,rate,limit){
-  const minutes=durationMinutes(hours,'decimal',limit);
-  const cap=durationMinutes(threshold,'decimal',limit);
+  const minutes=decimalInput(hours,limit);
+  const cap=decimalInput(threshold,limit);
   if(!/^\d{1,2}(\.\d{1,2})?$/.test(multiplier)||+multiplier<1||+multiplier>10)
     throw Error('Use a multiplier from 1 to 10 with at most two decimal places.');
   const ot=Math.max(0,minutes-cap),regular=minutes-ot;

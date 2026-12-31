@@ -1,6 +1,7 @@
-import {units} from './extras-ui.mjs';
+import {count} from './activity.mjs?v=2';
+import {units} from './extras-ui.mjs?v=scope3';
 import {punch,dateLabel} from './display.mjs';
-import {weeklyPlan,convertBatch,readShifts} from './core/planning.mjs?v=card2';
+import {weeklyPlan,convertBatch,readShifts,shiftTransfer} from './core/planning.mjs?v=transfer1';
 import {calculateStoredTimecard,hhmm,addDays} from './core/time.mjs';
 import {saveDownload,csvFromRows} from './core/export.mjs';
 const $=key=>document.getElementById(key);
@@ -59,7 +60,7 @@ function mountGoals(read){
       button.disabled=false;
     }catch(e){message.textContent=e.message;}
   };
-  button.onclick=()=>{try{download(converted,'decimal-hours.csv');}catch{message.textContent='Download failed. Try again.';}};
+  button.onclick=()=>{try{download(converted,'decimal-hours.csv');count('csv');}catch{count('failed');message.textContent='Download failed. Try again.';}};
   return hide=>{
     const section=$('goal-pay');
     if(copied){
@@ -77,12 +78,24 @@ function mountGoals(read){
 export function mountPlanning(read,blank,canUse,apply){
   const sync=mountGoals(read);
   const file=$('shift-file'),message=$('shift-message'),preview=$('shift-preview'),button=$('shift-apply');
+  $('shift-reuse').onclick=()=>{
+    clear();
+    const {card,result,incomplete}=read();
+    if(incomplete){message.textContent='Finish your entries first.';return;}
+    let rows;
+    try{rows=shiftTransfer(card,result);}catch(error){message.textContent=error.message;return;}
+    try{
+      download(rows,'import-shifts-'+card.start+'.csv');
+      count('csv');
+      message.textContent='Shift CSV requested. Import into a blank clock-time card for the same dates. Pay and personal details omitted.';
+    }catch{count('failed');message.textContent='Could not download shifts. Try again.';}
+  };
   let generation=0,pending;
   function clear(note=''){
     generation++;pending=null;button.disabled=true;preview.replaceChildren();message.textContent=note;
   }
   $('shift-sample').onclick=()=>{
-    try{download([['date','in','out','meal','mealStart','rate'],[read().card.start,'09:00','17:00','30','12:00','']],'shift-example.csv');}
+    try{download([['date','in','out','meal','mealStart','rate'],[read().card.start,'09:00','17:00','30','12:00','']],'shift-example.csv');count('example');}
     catch{message.textContent='Could not download the example.';}
   };
   function check(card,rows){
