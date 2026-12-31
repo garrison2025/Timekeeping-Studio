@@ -74,7 +74,12 @@ const tier=(row,b,e,caption)=>{
   return [data(caption,S.total),null,null,null,null,null,fx(total,S.integer),fx('IF(ISNUMBER(H'+row+'),H'+row+'/1440,"")',S.totalTime),fx('IF(ISNUMBER(H'+row+'),H'+row+'/60,"")',S.totalHours)];
 };
 const signup=t=>label(t,data(null,S.input));
-export function blankTimesheetXlsx(days){
+export function blankTimesheetXlsx(days){return formulaWorkbook(days,false);}
+export function exampleTimesheetXlsx(days){return formulaWorkbook(days,true);}
+export function exampleEndMinute(i){
+  return i%7>=5?null:i===4?975:i===11?1140:1050;
+}
+function formulaWorkbook(days,example){
   if(days!==7&&days!==14)throw new RangeError('Choose a weekly or biweekly workbook.');
   const widths=[18,11,11,12,14,16,16,15,14], first=11, last=first+days-1, maxStart=serial('2099-12-31')-days+1;
   const rows=[null,title(days===7?'Weekly timesheet':'Biweekly timesheet',widths.length),[data('Timesheet',S.sub)],null,signup('Company'),signup('Employee'),label('Period start',data(null,S.inputDate)),[data('One shift per day. Enter time as hh:mm, unpaid meal as minutes. Out before In is next day.',S.sub)],[data('Set 24 h shift to 1 only for identical punches. Fix CHECK (including shift overlaps). Hours group by shift start date; no payroll.',S.sub)],heads(['Date','In','Out','Meal min','24 h shift','Project','Net minutes','Worked HH:MM','Decimal hours'])];
@@ -94,6 +99,19 @@ export function blankTimesheetXlsx(days){
     if(k>first)checks.push(overlaps(k-1,k,k-1));
     if(k<last)checks.push(overlaps(k,k+1,k+1));
     rows.push([fx('IFERROR(IF(AND(ISNUMBER($C$7),$C$7=INT($C$7),$C$7>=61,$C$7<='+maxStart+'),$C$7+'+(k-first)+',""),"")',S.date),data(null,S.inputTime),data(null,S.inputTime),data(null,S.inputInt),data(null,S.inputInt),data(null,S.input),fx('IFERROR(IF(COUNTA(C'+k+':G'+k+')=0,"",IF(OR('+checks.join(',')+'),"CHECK",'+span+'-N(E'+k+'))),"CHECK")',S.integer),fx('IF(ISNUMBER(H'+k+'),H'+k+'/1440,"")',S.duration),fx('IF(ISNUMBER(H'+k+'),H'+k+'/60,"")',S.hours)]);
+  }
+  if(example){
+    rows[1]=title('EXAMPLE · '+(days===7?'Weekly':'Biweekly')+' timesheet',widths.length);
+    rows[6][1]=data(serial('2027-01-04'),S.inputDate);
+    for(let i=0;i<days;i++){
+      const end=exampleEndMinute(i);
+      if(end===null)continue;
+      const row=rows[first-1+i];
+      row[1]=data(9/24,S.inputTime);
+      row[2]=data(end/1440,S.inputTime);
+      row[3]=data(30,S.inputInt);
+      row[5]=data('Studio',S.input);
+    }
   }
   if(days===14){rows.push(tier(last+1,first,first+6,'Week 1'));rows.push(tier(last+2,first+7,last,'Week 2'));}
   rows.push(tier(rows.length+1,first,last,'Period total'),null,signup('Signature'),label('Sign-off date',data(null,S.inputDate)));

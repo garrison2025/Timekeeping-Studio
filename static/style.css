@@ -1170,3 +1170,13 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  .template-grid article.panel h2{align-self:start}
  .workbench .fold-heading span{font-size:.8rem}
 }
+@media screen {
+ .sheet-preview table{white-space:nowrap}
+ .sheet-preview tfoot{background:var(--pale);font-weight:700}
+ .sheet-preview tfoot th{text-align:right}
+ .sheet-preview tbody th,.sheet-preview thead th:first-child{position:sticky;left:0;background:var(--pale)}
+ .sheet-preview>div{border-radius:.5rem;border:1px solid var(--line)}
+ #counts{display:grid;grid-template-columns:minmax(0,1fr) auto;max-width:38rem}
+ #counts>*{border-bottom:1px solid var(--line);padding:.45rem 0;margin:0}
+ #counts dd{font-variant-numeric:tabular-nums;font-weight:700}
+}
