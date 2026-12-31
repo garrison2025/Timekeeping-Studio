@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decimalInput,simulate} from '../src/core/extras.mjs';
 import {decimalHours,timecard} from '../src/core/time.mjs';
-import {shiftTransfer,readShifts} from '../src/core/planning.mjs';
+import {convertBatch,shiftTransfer,readShifts} from '../src/core/planning.mjs';
 import {csvFromRows} from '../src/core/export.mjs';
-import {count,combineCounts} from '../src/activity.mjs';
+import {count,countReport,combineCounts} from '../src/activity.mjs';
 test('every displayed duration through 168 hours returns the original minute',()=>{
   for(let n=0;n<=10080;n++)assert.equal(decimalInput(decimalHours(n),10080),n);
   assert.equal(simulate('8.33','8','1.5','24',1440).gross,20400);
@@ -28,10 +28,38 @@ test('device counter reports accept only known integer counts and never combine 
   try{
     count('csv');assert.equal(state,null);
     state='{}';count('csv');count('unknown');
-    const counts=JSON.parse(state),sample={format:'timesheet-counts-v1',counts};
-    assert.equal(combineCounts([sample,sample]).csv,2);
+    countReport('csv',true);countReport('failed',true);
+    const counts=JSON.parse(state),sample={format:'timesheet-counts-v2',series:'a'.repeat(32),counts};
+    assert.equal(counts.exampleExport,1);assert.equal(counts.exampleFailed,1);assert.equal(counts.failed,0);
+    const newer={...sample,counts:{...counts,csv:3}},other={...sample,series:'b'.repeat(32)};
+    assert.equal(combineCounts([sample,sample]).csv,1);
+    assert.equal(combineCounts([newer,sample,other,newer]).csv,4);
+    const {exampleExport,exampleFailed,...old}=counts;
+    const legacy={format:'timesheet-counts-v1',counts:old};
+    assert.equal(combineCounts([legacy,legacy]).csv,1);
+    assert.throws(()=>combineCounts([legacy,newer]),/legacy/);
+    assert.throws(()=>combineCounts([newer,legacy]),/legacy/);
+    assert.throws(()=>combineCounts([legacy,{...legacy,counts:{...old,csv:4}}]),/legacy/);
+    assert.throws(()=>combineCounts([{...sample,series:'invalid'}]));
     assert.equal(JSON.parse(state).csv,1);
     for(const wrong of [{records:[]},{...sample,name:'x'},{...sample,counts:{...counts,csv:-1}},{...sample,counts:{...counts,csv:'2'}}])
       assert.throws(()=>combineCounts([sample,wrong]));
   }finally{delete globalThis.localStorage;}
+});
+test('spring-forward transfers cannot silently change the duration',()=>{
+  const date='2026-03-08',rows=[{date,in:'01:30',out:'03:30',meal:'0'}];
+  const result=timecard(rows,{weekStart:date});
+  const csv=csvFromRows(shiftTransfer({rows},result));
+  assert.equal(result.totalMinutes,120);
+  assert.match(csv,/timeMode/);
+  assert.equal(timecard(readShifts(csv,'wall'),{weekStart:date}).totalMinutes,120);
+  assert.throws(()=>readShifts(csv,'elapsed'),/wall clock/);
+  assert.throws(()=>readShifts(csv.replace('wall','elapsed')),/wall clock/);
+  assert.throws(()=>readShifts('date,in,out\n2026-03-08,01:30,03:30','elapsed'),/wall clock/);
+});
+test('decimal batches match the calculator at the half-minute boundary',()=>{
+  assert.equal(convertBatch('8.33',true)[1][1],'8:20');
+  assert.equal(convertBatch('0.025',true)[1][1],'0:02');
+  assert.throws(()=>convertBatch('8.33\n0.001',true),/Line 2.*half/);
+  assert.throws(()=>decimalInput('0.001',1440),/half/);
 });

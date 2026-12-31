@@ -1,12 +1,17 @@
 import {saveDownload} from './core/export.mjs';
 // Only these counters can be persisted. Never pass an event object or form data.
 const key='timesheet.activity.v1';
-const labels={
+const legacyLabels={
   example:'Examples opened or requested',calculation:'Calculated results',preset:'Shift presets applied',copy:'Previous periods copied',
   saved:'Time cards saved',opened:'Saved cards reopened',csv:'CSV downloads started',
   excel:'Excel downloads started',print:'Print dialogs requested',failed:'Report export errors',
   blankPdf:'Blank PDF and chart clicks',blankExcel:'Blank Excel clicks',exampleExcel:'Example Excel clicks'
 };
+const labels={...legacyLabels,exampleExport:'Example report requests',exampleFailed:'Example report errors'};
+const seriesKey='timesheet.activity.series.v2';
+export function countReport(action,example){
+  count(example?(action==='failed'?'exampleFailed':'exampleExport'):action);
+}
 function read(){
   const raw=localStorage.getItem(key);
   if(raw===null)return null;
@@ -44,8 +49,8 @@ export function setupCounts(){
   }
   toggle.addEventListener('change',()=>{
     try{
-      if(toggle.checked){if(localStorage.getItem(key)===null)localStorage.setItem(key,'{}');}
-      else {localStorage.removeItem(key);clearReports();}
+      if(toggle.checked){if(localStorage.getItem(key)===null){localStorage.removeItem(seriesKey);localStorage.setItem(key,'{}');}}
+      else {localStorage.removeItem(key);localStorage.removeItem(seriesKey);clearReports();}
       refresh();
     }catch{refresh();status.textContent='Could not change this setting. Check browser storage.';}
   });
@@ -55,18 +60,42 @@ export function setupCounts(){
 }
 
 // Only manually selected, fixed-schema counter snapshots can be combined.
-// No file names, identifiers, card data or external requests.
-const format='timesheet-counts-v1';
+// Generate a random grouping code only on an explicit snapshot download.
+const format='timesheet-counts-v2',validSeries=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
+function reportSeries(){
+  let series=localStorage.getItem(seriesKey);
+  if(!validSeries(series)){
+    series=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+    localStorage.setItem(seriesKey,series);
+  }
+  return series;
+}
 export function combineCounts(reports){
-  const keys=Object.keys(labels),total=Object.fromEntries(keys.map(k=>[k,0]));
+  const groups=new Map(),keys=Object.keys(labels);
+  const total=Object.fromEntries(keys.map(k=>[k,0]));
+  let legacy=false;
   for(const report of reports){
-    if(report?.format!==format||Object.keys(report).length!==2||
-      !report.counts||Object.keys(report.counts).length!==keys.length)throw Error();
-    for(const k of keys){
-      const n=report.counts[k];
-      if(!Number.isSafeInteger(n)||n<0||!Number.isSafeInteger(total[k]+n))throw Error();
-      total[k]+=n;
+    const old=report?.format==='timesheet-counts-v1';
+    if((!old&&(report?.format!==format||!validSeries(report.series)))||
+      Object.keys(report).length!==(old?2:3))throw Error();
+    const fields=old?Object.keys(legacyLabels):keys;
+    const data=report.counts;
+    if(!data||Object.keys(data).length!==fields.length||
+      fields.some(k=>!Object.hasOwn(data,k)||!Number.isSafeInteger(data[k])||data[k]<0))throw Error();
+    const group=old?'legacy':report.series;
+    const previous=groups.get(group);
+    // Old reports cannot establish whether totals overlap. Accept copies only.
+    if(old)legacy=true;
+    if(legacy&&(groups.size&&!previous||previous&&old&&fields.some(k=>data[k]!==previous[k])))
+      throw Error('Use one legacy snapshot separately. It cannot be matched to other counter files.');
+    const merged={};
+    for(const k of fields){
+      const prior=previous?.[k]??0;
+      merged[k]=Math.max(prior,data[k]);
+      total[k]+=merged[k]-prior;
+      if(!Number.isSafeInteger(total[k]))throw Error();
     }
+    groups.set(group,merged);
   }
   return total;
 }
@@ -88,7 +117,7 @@ function setupReports(status){
     try{
       const counts=read();
       if(!counts)return;
-      saveDownload(JSON.stringify({format,counts}),'timesheet-counts.json','application/json');
+      saveDownload(JSON.stringify({format,series:reportSeries(),counts}),'timesheet-counts.json','application/json');
       status.textContent='Counter file requested. Share only if you choose.';
     }catch{status.textContent='Unable to download counts. Try again.';}
   };
@@ -101,9 +130,9 @@ function setupReports(status){
       const reports=await Promise.all(files.map(async f=>JSON.parse(await f.text())));
       if(current!==version)return;
       drawCounts(list,combineCounts(reports));
-      message.textContent='Combined totals from '+reports.length+' file(s).';
-    }catch{
-      if(current===version)message.textContent='Choose up to 100 valid counter files, 4 KB each. Card backups are not supported here.';
+      message.textContent='Combined totals from '+reports.length+' file(s). Overlapping snapshots counted once.';
+    }catch(error){
+      if(current===version)message.textContent=error.message?.startsWith('Use one legacy')?error.message:'Choose up to 100 valid counter files, 4 KB each. Card backups are not supported here.';
     }
   };
   return clear;

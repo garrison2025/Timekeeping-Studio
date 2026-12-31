@@ -650,8 +650,10 @@ try{
  await clockFill('completed','7.75h');await clockSubmit();
  assert.match(await main.text('#clock-result'),/00:00 the next day .*12:00 AM/);
  await clockFill('completed','4.01h');await clockSubmit();
- assert.match(await main.text('#clock-result'),/require rounding/);
- assert.equal(await main.js('document.activeElement.name'),'completed');
+ assert.match(await main.text('#clock-result'),/03:44 the next day.*3:59/);
+ assert.match(await main.text('#clock-paid-hint'),/4 hr 1 min .*rounded/);
+ await clockFill('completed','8.33h');await clockSubmit();
+ assert.match(await main.text('#clock-paid-hint'),/8 hr 20 min .*rounded/);
  await clockFill('completed','4:60');await clockSubmit();
  assert.match(await main.text('#clock-result'),/H:MM/);
  await main.click('#clock-now');

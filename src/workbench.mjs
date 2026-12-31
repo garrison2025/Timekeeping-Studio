@@ -1,9 +1,9 @@
-import {count as countAction} from './activity.mjs?v=2';
+import {count as countAction,countReport} from './activity.mjs?v=3';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
-import {mountPlanning} from './planning-ui.mjs?v=transfer1';
-import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope3';
+import {mountPlanning} from './planning-ui.mjs?v=transfer2';
+import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope4';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
@@ -78,6 +78,10 @@ function fictionalCard(mode,current,scenario){
   const preset=blankCard(mode,scenario==='retail'?'2026-12-07':scenario==='overnight'?'2026-12-14':anchorDate(mode));
   preset.id=current.id;preset.rev=current.rev;preset.updated=current.updated;
   preset.company='Fictional company';preset.employee='Sample employee';
+  fillExample(preset,scenario);
+  return preset;
+}
+function fillExample(preset,scenario){
   if(scenario==='overnight'){
     Object.assign(preset.rows[0],{in:'22:00',out:'06:30',meal:'0',rate:'20'});
   }else if(scenario==='retail'){
@@ -86,7 +90,16 @@ function fictionalCard(mode,current,scenario){
   }else{
     for(let i=0;i<Math.min(5,preset.rows.length);i++)Object.assign(preset.rows[i],{in:'09:00',out:'17:00',meal:'30',paidBreak:'10',rate:'20'});
   }
-  return preset;
+}
+function exampleCard(card){
+  if(card.company!=='Fictional company'||card.employee!=='Sample employee')return false;
+  const scenario=card.rows[0]?.in==='22:00'?'overnight':card.rows[0]?.in==='08:00'?'retail':'standard';
+  if(scenario==='retail'&&card.mode!=='biweekly')return false;
+  const expected={rows:Array.from({length:count[card.mode]},(_,i)=>rowBlank(addDays(card.start,i)))};
+  fillExample(expected,scenario);
+  return expected.rows.length===card.rows.length&&expected.rows.every((row,i)=>
+    Object.keys(row).every(k=>row[k]===card.rows[i][k]));
+
 }
 const opt=(label,value,checked)=>'<option value="'+esc(value)+'"'+(checked?' selected':'')+'>'+esc(label)+'</option>';
 const input=(label,key,type,row,i,other='')=>'<label>'+esc(label)+' <input type="'+type+'" data-row="'+i+'" data-key="'+key+'" aria-label="'+esc(label+' for '+row.date+', shift '+(i+1))+'" aria-describedby="problem-'+i+'" value="'+esc(row[key])+'" '+other+'></label>';
@@ -934,7 +947,7 @@ export async function startWorkbench(bi){
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
   },()=>blockUnfinishedRepaint()||ruleSaving);
-  const resetPlanning=mountPlanning(()=>({card:state,result,incomplete:!!unfinishedInputs().length||ruleSaving}),rowBlank,
+  const resetPlanning=mountPlanning(()=>({card:state,result,isExample:()=>exampleCard(state),incomplete:!!unfinishedInputs().length||ruleSaving}),rowBlank,
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
   function calculate(){
@@ -1462,9 +1475,9 @@ export async function startWorkbench(bi){
   });
   window.addEventListener('pagehide',()=>{if(dirty&&!busy)void save();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!busy)void save();});
-  id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);countAction('excel');exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){countAction('failed');exportMsg('Excel export did not start: '+e.message);}});
-  id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');countAction('csv');exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){countAction('failed');exportMsg('CSV export did not start: '+e.message);}});
-  id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();countAction('print');exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){countAction('failed');exportMsg('Print did not open: '+e.message);}});
+  id('xlsx').addEventListener('click',()=>{try{saveDownload(filledTimesheetXlsx(state,result),'timesheet-'+state.mode+'-'+state.start+(state.hideRate?'-filled-time-only.xlsx':'-filled.xlsx'),xlsxMime);countReport('excel',exampleCard(state));exportMsg('Excel download started. '+(state.hideRate?'Rates, calculated pay and Notes are omitted. Check your free text before sharing.':'This report contains pay details.'));}catch(e){countReport('failed',exampleCard(state));exportMsg('Excel export did not start: '+e.message);}});
+  id('csv').addEventListener('click',()=>{try{saveDownload(createCsv(state,result),'timesheet-'+state.start+'.csv','text/csv;charset=utf-8');countReport('csv',exampleCard(state));exportMsg('CSV download started. Check your browser’s Downloads.');}catch(e){countReport('failed',exampleCard(state));exportMsg('CSV export did not start: '+e.message);}});
+  id('print').addEventListener('click',()=>{try{id('print-report').innerHTML=createPrint(state,result);window.print();countReport('print',exampleCard(state));exportMsg('Choose Save as PDF in the print dialog to save locally.');}catch(e){countReport('failed',exampleCard(state));exportMsg('Print did not open: '+e.message);}});
   window.addEventListener('beforeprint',()=>{
     id('print-report').innerHTML=result?.leaveReviews?.length&&!id('leave-reviewed')?.checked
       ?'<h1>Check paid leave before printing</h1><p>Review the highlighted entries in your time card first.</p>'
