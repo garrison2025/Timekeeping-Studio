@@ -1,9 +1,9 @@
-import {count as countAction} from './activity.mjs';
+import {count as countAction} from './activity.mjs?v=2';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
 import {mountGrid} from './grid-ui.mjs?v=formats1';
-import {mountPlanning} from './planning-ui.mjs?v=card2';
-import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope2';
+import {mountPlanning} from './planning-ui.mjs?v=transfer1';
+import {review as refreshReview,units,breaks} from './extras-ui.mjs?v=scope3';
 import {TIME_PREFERENCE_KEY,createTimePreference,prepareTimeSettings} from './core/time-preferences.mjs';
 import {RATE_PREFERENCE_KEY,createRatePreference,prepareRateFill} from './core/rate-preferences.mjs';
 import {HEADER_PREFERENCE_KEY,createHeaderPreference,headerFill,HEADER_FIELDS} from './core/header-preferences.mjs';
@@ -934,7 +934,7 @@ export async function startWorkbench(bi){
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
   },()=>blockUnfinishedRepaint()||ruleSaving);
-  const resetPlanning=mountPlanning(()=>({card:state,result}),rowBlank,
+  const resetPlanning=mountPlanning(()=>({card:state,result,incomplete:!!unfinishedInputs().length||ruleSaving}),rowBlank,
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
   function calculate(){
@@ -1183,7 +1183,7 @@ export async function startWorkbench(bi){
     finally{busy=false;writeDone=null;done(success);syncSaveProtection();if(success&&dirty){clearTimeout(timer);timer=setTimeout(save,100);}}
     return success;
   }
-  function update(repaint=false){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();if(result?.valid&&result.lines.length&&!unfinishedInputs().length)countAction('calculation');status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
+  function update(repaint=false,measure=true){dirty=true;syncSaveProtection();if(repaint)reflect();else calculate();if(measure&&result?.valid&&result.lines.length&&!unfinishedInputs().length)countAction('calculation');status(unfinishedInputs().length?finishInputMessage():ruleSaving?'Saving the fixed workweek in this browser…':'Unsaved — saving in this browser…');clearTimeout(timer);timer=setTimeout(save,420);}
   function setIf(idName,key,convert=t=>t.value,repaint=false){
     id(idName).addEventListener('change',event=>{
       const field=event.target;
@@ -1194,13 +1194,13 @@ export async function startWorkbench(bi){
       if((state.workweek||ruleSaving)&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
         field.value=state[key];exportMsg(ruleSaving?'Wait for the fixed workweek save before changing time mode or zone.':'Remove the saved fixed workweek before changing its time mode or zone.');return;
       }
-      const v=convert(field);state[key]=v;update(repaint);
+      const v=convert(field);state[key]=v;update(repaint,!['showProject','hideRate'].includes(key));
     });
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
   setIf('time-mode','timeMode',undefined,true);setIf('zone','zone',field=>{const zone=field.value;reflectSavedZone(field,zone);return zone;});setIf('rounding','interval',x=>+x.value);
   id('week-time').addEventListener('change',e=>{if(applyPeriodAnchorEdit(state,e.target))update();});
-  busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update();}));
+  busyFields.forEach(k=>id(k).addEventListener('input',event=>{state[k]=event.target.value;update(false,false);}));
   const headerPrefs=createHeaderPreference({
     getItem:key=>window.localStorage.getItem(key),
     setItem:(key,value)=>window.localStorage.setItem(key,value),
@@ -1220,7 +1220,7 @@ export async function startWorkbench(bi){
       const changes=headerFill(state,profile),keys=Object.keys(changes);
       if(!keys.length){headerMessage('No empty matching fields. Existing details are unchanged.');return;}
       for(const key of keys){state[key]=changes[key];id(key).value=changes[key];}
-      update();headerMessage('Filled '+keys.length+' empty field(s). Review the details before sharing.');
+      update(false,false);headerMessage('Filled '+keys.length+' empty field(s). Review the details before sharing.');
     }catch{headerMessage('Saved details could not be read. Clear or replace them; the card was not changed.');}
   });
   id('header-pref-clear').addEventListener('click',()=>{
@@ -1357,7 +1357,7 @@ export async function startWorkbench(bi){
     if(el.validity.badInput){
       clearTimeout(timer);syncSaveProtection();calculate();status(finishInputMessage());return;
     }
-    state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
+    state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update(false,k!=='project');
   });
   editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
@@ -1435,7 +1435,7 @@ export async function startWorkbench(bi){
       if(dirty)await save();
       if(dirty||busy||unfinishedInputs().length){exportMsg('Preserve the current card first; the fictional example was not loaded.');return;}
       openDays.fill(0);
-      state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
+      countAction('example');state=fictionalCard(state.mode,blankCard(state.mode),scenario);loadedSnapshot=null;address();
       reflect();status('Fictional example · not saved');exportMsg('This is fictional. Edits or Save now create a separate local copy.');
     });
   }

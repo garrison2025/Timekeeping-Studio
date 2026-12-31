@@ -1,4 +1,4 @@
-import {durationMinutes,projects,splitBreaks,simulate} from './core/extras.mjs';
+import {decimalInput,durationMinutes,projects,splitBreaks,simulate} from './core/extras.mjs?v=minute2';
 import {hhmm,money,decimalHours,calculateStoredTimecard} from './core/time.mjs';
 import {workedMinutes} from './core/clock-input.mjs?v=hours1';
 import {punch,dateLabel} from './display.mjs';
@@ -14,13 +14,13 @@ export function units(field,clock=false){
   label.textContent='Unit for '+({worked:'worked time',target:'target',available:'time left',completed:'paid time'})[field.name];
   label.append(select);field.closest('label').after(label);
   const read=()=>clock&&(select.value==='minutes'||/h$/i.test(field.value.trim()))?workedMinutes(field.value):
-    durationMinutes(field.value,select.value,clock?1440:10080);
+    select.value==='decimal'?decimalInput(field.value,clock?1440:10080):durationMinutes(field.value,select.value,clock?1440:10080);
   const show=()=>{
     field.removeAttribute('aria-invalid');
     if(!field.required&&!field.value){hint.textContent='';return;}
     try{
       const n=read();
-      hint.textContent=Math.floor(n/60)+' hr '+n%60+' min'+(clock?' already worked':'');
+      hint.textContent=Math.floor(n/60)+' hr '+n%60+' min'+(select.value==='decimal'&&field.value.includes('.')&&Math.abs(Number(field.value)*60-n)>1e-8?' (rounded)':'')+(clock?' already worked':'');
     }catch(e){hint.textContent=clock&&select.value==='minutes'?'Try 4:15, 4.25h or 255 minutes.':e.message;}
   };
   field.addEventListener('input',show);select.addEventListener('input',show);show();
@@ -126,7 +126,8 @@ export function mountScenario(){
     try{
       const daily=f.scope.value==='day';
       const r=simulate(f.work.value,f.limit.value,f.factor.value,f.wage.disabled?'':f.wage.value,daily?1440:10080);
-      form.querySelector('output').textContent=hhmm(r.regular)+' regular · '+hhmm(r.ot)+' overtime'+(r.gross===null?'':' · '+money(r.gross)+' simulated gross');
+      const rounded=[f.work.value,f.limit.value].some(v=>v.includes('.')&&Math.abs(Number(v)*60-Math.round(Number(v)*60))>1e-8);
+      form.querySelector('output').textContent=hhmm(r.regular)+' regular · '+hhmm(r.ot)+' overtime'+(r.gross===null?'':' · '+money(r.gross)+' simulated gross')+(rounded?' · Rounded to the nearest minute':'');
     }catch(e){form.querySelector('output').textContent=e.message;}
   }
   // Scope-specific hours live only while this page is open. The rate and

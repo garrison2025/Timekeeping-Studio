@@ -62,6 +62,7 @@ export async function checkExtras(t){
   })()`);
   assert.match(await t.text('#shift-preview'),/5:30 PM/);
   await t.click('#formats');await t.fill('#fmt-clock','24');await t.click('#format-dialog button:last-child');
+  assert.equal(await t.js("document.querySelectorAll('#format-dialog[open]').length"),0);
   assert.match(await t.text('#shift-preview'),/17:30/);
   assert.match(await t.text('#plan-status'),/17:30/);
   await t.fill('#goal-form select','minutes');
@@ -101,6 +102,7 @@ export async function checkExtras(t){
     }
     for(const width of [320,390,768,1024,1440]){
       await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+      if(width>=1024&&path.includes('templates'))assert.equal(await t.js("[...document.querySelectorAll('.sheet-preview>div')].every(x=>x.scrollWidth<=x.clientWidth+1)"),true);
       assert.equal(await t.js("document.documentElement.scrollWidth<=innerWidth+1&&Math.abs(document.querySelector('main>.guide').offsetWidth-document.querySelector('main>.hero').offsetWidth)<=1"),true,path+' full width at '+width);
     }
     await t.cmd('Emulation.clearDeviceMetricsOverride');
@@ -112,6 +114,8 @@ export async function checkExtras(t){
   await t.fill('#scenario select','day');await t.fill('#scenario [name=wage]','20');
   assert.match(await t.text('#scenario output'),/220/);
   await t.fill('#scenario [name=wage]','24');
+  await t.fill('#scenario [name=work]','8.33');
+  assert.match(await t.text('#scenario output'),/8:00 regular · 0:20 overtime .*204\.00.*Rounded/);
   await t.fill('#scenario [name=work]','11');
   await t.fill('#scenario [name=limit]','9');
   assert.match(await t.text('#scenario output'),/288\.00/);
@@ -132,6 +136,12 @@ export async function checkExtras(t){
   await t.go('/privacy/','#count-enabled:not(:disabled)');
   assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
   await t.click('#count-enabled');
+  await t.go('/#batch-time','#batch-input');
+  await t.fill('#batch-input','8:20');
+  await t.click('#batch-run');
+  await t.js("document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault()},{capture:true})");
+  await t.click('#batch-download');
+  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).csv"),1);
   await t.go('/timesheet-templates/#biweekly-example','#biweekly-example[open]');
   await t.js("document.querySelector('.template-grid a[download][href$=pdf]').addEventListener('click',e=>e.preventDefault(),{once:true})");
   await t.click('.template-grid a[download][href$=pdf]');

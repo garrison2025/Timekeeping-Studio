@@ -39,6 +39,10 @@ export function mountFormats(){
   document.documentElement.dataset.clock=current.clock;
   hints();
   button.onclick=()=>{
+    // The close event is queued. Remove stale controls before a rapid reopen.
+    const previous=document.getElementById('format-dialog');
+    if(previous?.open)return;
+    previous?.remove();
     const d=document.createElement('dialog');
     d.id='format-dialog';d.setAttribute('aria-labelledby','format-title');
     d.innerHTML='<h2 id="format-title">Time &amp; date formats</h2>'+

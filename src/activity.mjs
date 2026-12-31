@@ -1,7 +1,8 @@
+import {saveDownload} from './core/export.mjs';
 // Only these counters can be persisted. Never pass an event object or form data.
 const key='timesheet.activity.v1';
 const labels={
-  calculation:'Calculated results',preset:'Shift presets applied',copy:'Previous periods copied',
+  example:'Examples opened or requested',calculation:'Calculated results',preset:'Shift presets applied',copy:'Previous periods copied',
   saved:'Time cards saved',opened:'Saved cards reopened',csv:'CSV downloads started',
   excel:'Excel downloads started',print:'Print dialogs requested',failed:'Report export errors',
   blankPdf:'Blank PDF and chart clicks',blankExcel:'Blank Excel clicks',exampleExcel:'Example Excel clicks'
@@ -29,6 +30,7 @@ export function setupCounts(){
   const toggle=document.getElementById('count-enabled');
   if(!toggle)return;
   const list=document.getElementById('counts'),status=document.getElementById('count-status');
+  const clearReports=setupReports(status);
   function refresh(){
     list.replaceChildren();
     try{
@@ -36,20 +38,73 @@ export function setupCounts(){
       toggle.checked=!!data;
       toggle.disabled=false;
       status.textContent=data?'On · Stored only in this browser.':'Off · No counts stored.';
-      if(data)for(const [action,label] of Object.entries(labels)){
-        const dt=document.createElement('dt'),dd=document.createElement('dd');
-        dt.textContent=label;dd.textContent=String(data[action]);list.append(dt,dd);
-      }
+      document.getElementById('count-export').disabled=!data;
+      drawCounts(list,data);
     }catch{toggle.disabled=true;status.textContent='Storage unavailable. Clear site data only after backing up your cards.';}
   }
   toggle.addEventListener('change',()=>{
     try{
       if(toggle.checked){if(localStorage.getItem(key)===null)localStorage.setItem(key,'{}');}
-      else localStorage.removeItem(key);
+      else {localStorage.removeItem(key);clearReports();}
       refresh();
     }catch{refresh();status.textContent='Could not change this setting. Check browser storage.';}
   });
-  window.addEventListener('storage',e=>{if(e.key===key||e.key===null)refresh();});
+  window.addEventListener('storage',e=>{if(e.key===key||e.key===null){if(e.newValue===null)clearReports();refresh();}});
   window.addEventListener('pageshow',refresh);
   refresh();
+}
+
+// Only manually selected, fixed-schema counter snapshots can be combined.
+// No file names, identifiers, card data or external requests.
+const format='timesheet-counts-v1';
+export function combineCounts(reports){
+  const keys=Object.keys(labels),total=Object.fromEntries(keys.map(k=>[k,0]));
+  for(const report of reports){
+    if(report?.format!==format||Object.keys(report).length!==2||
+      !report.counts||Object.keys(report.counts).length!==keys.length)throw Error();
+    for(const k of keys){
+      const n=report.counts[k];
+      if(!Number.isSafeInteger(n)||n<0||!Number.isSafeInteger(total[k]+n))throw Error();
+      total[k]+=n;
+    }
+  }
+  return total;
+}
+function drawCounts(list,data){
+  list.replaceChildren();
+  if(!data)return;
+  for(const [action,label] of Object.entries(labels)){
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=label;dd.textContent=String(data[action]);list.append(dt,dd);
+  }
+}
+function setupReports(status){
+  const picker=document.getElementById('count-files'),list=document.getElementById('combined-counts');
+  const message=document.getElementById('combined-status');
+  let version=0;
+  function clear(){version++;list.replaceChildren();message.textContent='';picker.value='';}
+  document.getElementById('clear-combined').onclick=clear;
+  document.getElementById('count-export').onclick=()=>{
+    try{
+      const counts=read();
+      if(!counts)return;
+      saveDownload(JSON.stringify({format,counts}),'timesheet-counts.json','application/json');
+      status.textContent='Counter file requested. Share only if you choose.';
+    }catch{status.textContent='Unable to download counts. Try again.';}
+  };
+  picker.onchange=async()=>{
+    const files=Array.from(picker.files);clear();
+    const current=version;
+    if(!files.length)return;
+    try{
+      if(files.length>100||files.some(f=>f.size>4096))throw Error();
+      const reports=await Promise.all(files.map(async f=>JSON.parse(await f.text())));
+      if(current!==version)return;
+      drawCounts(list,combineCounts(reports));
+      message.textContent='Combined totals from '+reports.length+' file(s).';
+    }catch{
+      if(current===version)message.textContent='Choose up to 100 valid counter files, 4 KB each. Card backups are not supported here.';
+    }
+  };
+  return clear;
 }
