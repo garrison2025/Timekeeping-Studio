@@ -383,8 +383,11 @@ def run(engine, base, mode):
         expect(page.locator("[name=balance]")).to_have_value("25")
         expect(page.locator("#pto-result")).to_be_empty()
         go("/timesheet-templates/", ".template-grid")
-        assert page.locator("a[download]").count() == 6
-        for name in ["weekly-timesheet.xlsx", "biweekly-timesheet.xlsx"]:
+        assert page.locator("a[download]").count() == 8
+        for period in ["weekly", "biweekly"]:
+            page.locator(f"#{period}-example summary").click()
+            expect(page.locator(f"#{period}-example table")).to_be_visible()
+        for name in ["weekly-timesheet.xlsx", "biweekly-timesheet.xlsx", "weekly-timesheet-example.xlsx", "biweekly-timesheet-example.xlsx"]:
             blank = download(f'a[href="/downloads/{name}"]', re.escape(name))
             assert blank.read_bytes() == (ROOT / "dist" / "downloads" / name).read_bytes()
         go("/my-timesheets/", "#backup")

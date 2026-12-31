@@ -133,9 +133,12 @@ export async function checkExtras(t){
   assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
   await t.click('#count-enabled');
   await t.go('/timesheet-templates/#biweekly-example','#biweekly-example[open]');
-  await t.js("document.querySelector('.template-grid a[download]').addEventListener('click',e=>e.preventDefault(),{once:true})");
-  await t.click('.template-grid a[download]');
+  await t.js("document.querySelector('.template-grid a[download][href$=pdf]').addEventListener('click',e=>e.preventDefault(),{once:true})");
+  await t.click('.template-grid a[download][href$=pdf]');
   assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).blankPdf"),1);
+  await t.js("document.querySelector('#biweekly-example a[download]').addEventListener('click',e=>e.preventDefault(),{once:true})");
+  await t.click('#biweekly-example a[download]');
+  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).exampleExcel"),1);
   await t.go('/privacy/','#count-enabled:checked');
   await t.click('#count-enabled');
   assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
