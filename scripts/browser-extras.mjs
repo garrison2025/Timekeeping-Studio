@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-export async function checkExtras(t){
+export async function checkExtras(t,newTab){
   await t.go('/','#formats');
   await t.until('!!document.querySelector("#goal-form select")','planner controls');
   assert.equal(await t.js('document.querySelector("#break-tools a").getAttribute("href")'),'#break-examples');
@@ -136,29 +136,59 @@ export async function checkExtras(t){
   await t.go('/privacy/','#count-enabled:not(:disabled)');
   assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
   await t.click('#count-enabled');
+  const storage="localStorage.getItem('timesheet.activity.v1')";
+  await t.until(storage+"!==null",'enable counters');
   await t.go('/#batch-time','#batch-input');
   await t.fill('#batch-input','8:20');
   await t.click('#batch-run');
   await t.js("document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault()},{capture:true})");
   await t.click('#batch-download');
-  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).csv"),1);
+  await t.until("JSON.parse("+storage+").csv===1",'csv count');
   await t.go('/','#example-standard');
   await t.js("document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault()},{capture:true})");
   await t.click('#examples > summary');
   await t.click('#example-standard');
   await t.click('#csv');
-  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).exampleExport"),1);
-  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).csv"),1);
+  await t.until("JSON.parse("+storage+").exampleExport===1",'exampleExport count');
+  await t.until("JSON.parse("+storage+").csv===1",'csv count');
+  await t.go('/','#shift-file');
+  await t.js(`(async()=>{
+    let download;
+    const original=URL.createObjectURL;
+    document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault();},true);
+    URL.createObjectURL=blob=>{download=blob;return original.call(URL,blob);};
+    try{document.querySelector('#shift-sample').click();}finally{URL.createObjectURL=original;}
+    const dt=new DataTransfer(),file=document.querySelector('#shift-file');
+    dt.items.add(new File([download],'renamed.csv'));
+    file.files=dt.files;await file.onchange();
+  })()`);
+  await t.click('#shift-apply');
+  await t.until("document.querySelector('#save-state').textContent.includes('revision')",'example saved');
+  await t.click('#csv');
+  await t.click('#shift-reuse');
+  await t.until("JSON.parse("+storage+").exampleExport===3",'sample reimport and transfer');
+  assert.equal(await t.js("JSON.parse("+storage+").csv"),1);
   await t.go('/timesheet-templates/#biweekly-example','#biweekly-example[open]');
   await t.js("document.querySelector('.template-grid a[download][href$=pdf]').addEventListener('click',e=>e.preventDefault(),{once:true})");
   await t.click('.template-grid a[download][href$=pdf]');
-  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).blankPdf"),1);
+  await t.until("JSON.parse("+storage+").blankPdf===1",'blankPdf count');
   await t.js("document.querySelector('#biweekly-example a[download]').addEventListener('click',e=>e.preventDefault(),{once:true})");
   await t.click('#biweekly-example a[download]');
-  assert.equal(await t.js("JSON.parse(localStorage.getItem('timesheet.activity.v1')).exampleExcel"),1);
+  await t.until("JSON.parse("+storage+").exampleExcel===1",'exampleExcel count');
+  const other=await newTab();
+  await other.go('/timesheet-templates/','.template-grid a[download]');
+  const burst=`(()=>{
+    const a=document.querySelector('.template-grid a[download][href$=pdf]');
+    a.addEventListener('click',e=>e.preventDefault());
+    for(let i=0;i<25;i++)a.click();
+  })()`;
+  await Promise.all([t.js(burst),other.js(burst)]);
+  await t.until("JSON.parse("+storage+").blankPdf===51",'both tabs retain every click');
   await t.go('/privacy/','#count-enabled:checked');
   await t.click('#count-enabled');
-  assert.equal(await t.js("localStorage.getItem('timesheet.activity.v1')"),null);
+  await t.until(storage+"===null",'opt out clears counters');
+  await other.js(burst);
+  assert.equal(await other.js(storage),null);
   await t.go('/biweekly-time-card-calculator/','.fold-heading span');
   const secondRange=await t.js("document.querySelectorAll('.fold-heading span')[1].textContent");
   await t.click('#advanced-shifts > summary');

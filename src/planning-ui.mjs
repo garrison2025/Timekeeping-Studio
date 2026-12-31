@@ -1,7 +1,7 @@
-import {count,countReport} from './activity.mjs?v=3';
+import {count,countReport} from './activity.mjs?v=4';
 import {units} from './extras-ui.mjs?v=scope4';
 import {punch,dateLabel} from './display.mjs';
-import {weeklyPlan,convertBatch,readShifts,shiftTransfer} from './core/planning.mjs?v=transfer2';
+import {weeklyPlan,convertBatch,readShifts,shiftTransfer,sampleCsv} from './core/planning.mjs?v=transfer3';
 import {calculateStoredTimecard,hhmm,addDays} from './core/time.mjs';
 import {saveDownload,csvFromRows} from './core/export.mjs';
 const $=key=>document.getElementById(key);
@@ -83,7 +83,7 @@ export function mountPlanning(read,blank,canUse,apply){
     const {card,result,incomplete,isExample}=read();
     if(incomplete){message.textContent='Finish your entries first.';return;}
     let rows;
-    try{rows=shiftTransfer(card,result);}catch(error){message.textContent=error.message;return;}
+    try{rows=shiftTransfer(card,result,isExample());}catch(error){message.textContent=error.message;return;}
     try{
       download(rows,'import-shifts-'+card.start+'.csv');
       countReport('csv',isExample());
@@ -95,7 +95,7 @@ export function mountPlanning(read,blank,canUse,apply){
     generation++;pending=null;button.disabled=true;preview.replaceChildren();message.textContent=note;
   }
   $('shift-sample').onclick=()=>{
-    try{download([['date','in','out','meal','mealStart','rate'],[read().card.start,'09:00','17:00','30','12:00','']],'shift-example.csv');count('example');}
+    try{download(sampleCsv(read().card.start),'shift-example.csv');count('example');}
     catch{message.textContent='Could not download the example.';}
   };
   function check(card,rows){
