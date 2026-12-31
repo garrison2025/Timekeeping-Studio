@@ -62,6 +62,7 @@ export async function checkExtras(t){
   })()`);
   assert.match(await t.text('#shift-preview'),/5:30 PM/);
   await t.click('#formats');await t.fill('#fmt-clock','24');await t.click('#format-dialog button:last-child');
+  assert.equal(await t.js("document.querySelectorAll('#format-dialog[open]').length"),0);
   assert.match(await t.text('#shift-preview'),/17:30/);
   assert.match(await t.text('#plan-status'),/17:30/);
   await t.fill('#goal-form select','minutes');

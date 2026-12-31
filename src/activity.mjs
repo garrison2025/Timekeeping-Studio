@@ -49,7 +49,7 @@ export function setupCounts(){
       refresh();
     }catch{refresh();status.textContent='Could not change this setting. Check browser storage.';}
   });
-  window.addEventListener('storage',e=>{if(e.key===key||e.key===null)refresh();});
+  window.addEventListener('storage',e=>{if(e.key===key||e.key===null){if(e.newValue===null)clearReports();refresh();}});
   window.addEventListener('pageshow',refresh);
   refresh();
 }

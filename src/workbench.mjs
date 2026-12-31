@@ -1194,7 +1194,7 @@ export async function startWorkbench(bi){
       if((state.workweek||ruleSaving)&&['timeMode','zone'].includes(key)&&field.value!==state[key]){
         field.value=state[key];exportMsg(ruleSaving?'Wait for the fixed workweek save before changing time mode or zone.':'Remove the saved fixed workweek before changing its time mode or zone.');return;
       }
-      const v=convert(field);state[key]=v;update(repaint);
+      const v=convert(field);state[key]=v;update(repaint,!['showProject','hideRate'].includes(key));
     });
   }
   ['hide-rate','show-project','federal'].forEach((name,i)=>setIf(name,['hideRate','showProject','federalOvertime'][i],t=>t.checked,true));
@@ -1357,7 +1357,7 @@ export async function startWorkbench(bi){
     if(el.validity.badInput){
       clearTimeout(timer);syncSaveProtection();calculate();status(finishInputMessage());return;
     }
-    state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update();
+    state.rows[ix][k]=el.type==='checkbox'?el.checked:el.value;update(false,k!=='project');
   });
   editor.addEventListener('change',e=>{
     const el=e.target,ix=el.dataset.row,k=el.dataset.key;if(ix==null||!['date','kind'].includes(k))return;
