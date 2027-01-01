@@ -3,7 +3,7 @@ import {mountScenario} from './extras-ui.mjs?v=scope4';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=morning2';
+import {startWorkbench,startSaved} from './workbench.mjs?v=morning3';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -512,9 +512,27 @@ if(page==='card'){
   // WebKit can move focus to the fragment after the module finishes.
   const loaded=document.readyState==='complete'?Promise.resolve():
     new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
-  Promise.all([ready,loaded]).then(()=>requestAnimationFrame(()=>{
-    if(document.activeElement===document.body||document.activeElement.id===location.hash.slice(1))revealTool();
-  }));
+  // Native fragment focus can land on the summary while the details are
+  // still closed. Only real user interaction should cancel initial navigation.
+  const initialHash=location.hash;
+  // Expose the requested tool even before storage and the first frame are ready.
+  if(initialHash)revealTool();
+  let interacted=false;
+  const onInteraction=()=>{interacted=true;};
+  for(const event of ['pointerdown','keydown'])window.addEventListener(event,onInteraction,true);
+  Promise.all([ready,loaded]).then(()=>{
+    const position=()=>{
+      if(!interacted && initialHash && location.hash===initialHash)revealTool();
+    };
+    position();
+    // WebKit may reset focus to the document after its native fragment scroll.
+    // Don't depend on animation frames in a background tab.
+    setTimeout(()=>{
+      const active=document.activeElement;
+      if(active===document.body || active?.id===initialHash.slice(1))position();
+      for(const event of ['pointerdown','keydown'])window.removeEventListener(event,onInteraction,true);
+    },250);
+  });
   window.addEventListener('hashchange',revealTool);
   shortcuts.addEventListener('click',event=>{
     const link=event.target.closest('a');
@@ -536,4 +554,19 @@ if(town){
    const home=town.querySelector('[data-export]');
    home.textContent='Open time card';home.onclick=()=>location.href='/';
  }
+}
+
+if(town){
+  const theme=id('appearance'),slot=document.createElement('slot');
+  slot.name='theme';theme.slot='theme';
+  town.querySelector('.brandnav').insertBefore(slot,town.querySelector('.brandnav [data-export]'));
+  town.host.append(theme);
+  const sync=()=>town.host.toggleAttribute('data-night',document.documentElement.dataset.theme==='dark');
+  sync();
+  new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  const tabs=Array.from(town.querySelectorAll('[data-tab]'));
+  tabs.forEach((tab,index)=>tab.onkeydown=e=>{
+    const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:tabs.length-1}[e.key];
+    if(typeof next==='number'){e.preventDefault();tabs[(next+tabs.length)%tabs.length].focus();}
+  });
 }

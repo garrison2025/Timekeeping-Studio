@@ -1045,3 +1045,104 @@ html{
  :host .bench-head .sample-badge:not([hidden]){display:inline-flex}
  :host #demoActions{width:100%}
 }
+
+/* One week, one selected shift. */
+:host([data-detail]) #panel-timecard,:host .convert,:host .now-line::after,:host .brandnav .saved-pill{display:none!important}
+:host .now-line{left:var(--now);z-index:1}
+:host .now-marker{position:absolute;top:-14px;transform:translateX(-50%);background:#17402a;color:#fff6e5;border-radius:20px;font-size:9px;padding:2px 6px;letter-spacing:.08em}
+:host .ruler-head{margin-top:26px}
+:host .block-row{position:relative;row-gap:0}
+:host .block-day{border:0;background:none;padding:0;min-height:44px;border-radius:12px;font:750 12px var(--font-ui);color:var(--ink)}
+:host .block-day:hover,:host .picked .block-day{background:#1e5631;color:white}
+:host .picked .block-track{outline:2px solid #c65d21;outline-offset:2px}
+:host .block-row .day-row{grid-column:1/-1;margin:10px 0 4px;min-width:0;border:1px solid #d8b986;border-radius:18px;background:#fffdf6}
+:host .day-row .day-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+:host .day-row input{width:100%;min-width:0}
+:host .day-row input[aria-invalid=true],:host .needs-check .block-day{box-shadow:0 0 0 2px #ae351e}
+:host .track-info{display:none}
+:host .time-block.brief>span:not(.block-tip){visibility:hidden}
+:host .block-row:has(.brief) .track-info,:host .needs-check .track-info{display:block}
+:host .track-info{grid-column:2;font:600 12px/1.6 var(--font-ui);color:var(--ink);text-align:center}
+:host .entry-notice{margin:12px 0;padding:12px;border-radius:12px;color:#842810;background:#ffead4}
+:host [aria-disabled=true]{opacity:.63;cursor:help;box-shadow:none}
+:host .bench-left{padding:16px 28px}
+:host .bench-left .samples{margin-top:12px}
+:host .summary .sum-rows{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
+:host .summary .sum-row{flex:1 1 170px;gap:10px}
+:host .summary .export-row{display:flex;flex-wrap:wrap;gap:10px}
+:host .summary .export-row .btn{width:auto;flex:0 1 auto;min-height:42px}
+:host .summary .export-row .btn.primary{flex:1 1 auto}
+:host .summary .exp-note:empty{display:none}
+:host .bench-right{padding-bottom:18px}
+:host .block-track .time-block{z-index:2}
+:host .block-track:has(.time-block:hover,.dragging,:focus-visible){z-index:7}
+:host .time-block .block-tip{pointer-events:none}
+:host .dial-card .dial-top{align-items:flex-start}
+:host .dial-card .scene-caption{top:66px}
+:host .brandnav ::slotted(button){font:600 13px var(--font-ui);min-width:42px;padding:6px 10px;margin:0}
+@media(max-width:1080px){
+ :host .dial-card .scene-caption{top:76px;max-width:90%}
+ :host .dial-card .dial-top{gap:6px}
+ :host .block-track .time-block>span:not(.block-tip){visibility:hidden}
+ :host .block-row .track-info:not(:empty){display:block}
+ :host .block-track .time-block{padding:0;min-width:0}
+ :host .block-track .brief .endpoint{display:none}
+ :host .block-track .block-tip{display:none}
+}
+@media(max-width:760px){
+ :host .dial-card .scene-caption{top:81px;max-width:calc(100% - 24px);font-size:11px}
+ :host .dial-card{min-height:290px}
+ :host .brandnav .logo-sub{display:none}
+ :host .brandnav .logo-name{white-space:normal;font-size:15px}
+ :host .brandnav ::slotted(button){font-size:11px;min-width:38px;padding:4px 6px}
+ :host .brandnav .btn.primary{padding:7px 10px;font-size:11px}
+ :host .bench-head{gap:8px;padding:14px}
+ :host .bench-head .spacer{display:none}
+ :host .bench-head #demoActions{order:4;width:auto}
+ :host .bench-head .hidepay{margin-left:0}
+ :host .block-row,:host .ruler-head{grid-template-columns:40px minmax(0,1fr);gap:0 7px}
+ :host .block-row .day-row{padding:10px}
+ :host .day-row .day-inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ :host .day-row .break-wrap{grid-column:1/-1}
+ :host .day-row input[type=time]{font-size:16px;padding:5px}
+ :host .day-row .day-date{display:none}
+ :host .summary .sum-rows{display:grid;gap:2px}
+ :host .summary .export-row .btn{flex:1 1 100px;font-size:12px;padding:8px}
+ :host .summary .export-row .btn.primary{flex-basis:100%}
+ :host .bench-left{padding:14px}
+ :host .bench-right{padding:8px 14px 14px}
+ :host .ruler-head{margin-top:21px}
+ :host .block-rows{gap:5px}
+}
+@media(max-width:370px){
+ :host .brandnav .logo-name{font-size:13px}
+ :host .brandnav .logo-mark{width:22px}
+ :host .brandnav .btn.primary{padding:6px}
+ :host .day-row .day-inputs{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:no-preference){
+ :host .block-row .day-row{animation:openRow .22s ease-out}
+ :host .panel-scene{animation:openRow .32s ease-out}
+ @keyframes openRow{from{opacity:.25;transform:translateY(-5px)}to{opacity:1;transform:none}}
+}
+:host([data-night]){--paper:#1c3028;--paper2:#243930;--ink:#fff7df;--ink2:#e1e9db;--muted:#bec9bb;--line:#435949;--line2:#526857;--cream:#18271e;--cream2:#21372b;color-scheme:dark;color:#f7f4dc}
+:host([data-night]) :is(.tabs,.brandnav,.bench,.bench-head,.bench-left,.bench-right,.day-row,.week-card,.input-wrap,.chip,.btn:not(.primary,.plum,.summary *)){background:#1c3028!important;color:#f7f4dc!important;border-color:#506957}
+:host([data-night]) :is(.town-title,.town-title em,.logo-name,.bench-title,.rail-title h3,.tabs button,.day-name,.day-date,.hidepay,.field label,.samples,.samples label,.cell-label,.week-card h3,.wc-hours,.mini-bar,.mini-bar .mb-val,.ruler-scale,.rail-legend,.rail-title span,.logo-sub,.field span,.break-wrap em){color:#f7f4dc!important}
+:host([data-night]) .town-title .accent{color:#ffae67}
+:host([data-night]) :is(.lede,.trust-row,.trust-row span,.bench-sub,.rail-legend span,.samples span){color:#cfdecd!important}
+:host([data-night]) :is(input:not([type=checkbox]),select){background:#12241c!important;color:#fff6dc!important;border-color:#61786a}
+:host([data-night]) .tabs button:hover{background:#385b45}
+:host([data-night]) .row-warn{color:#ffb992}
+:host([data-night]) .picked .block-day{background:#ffd080;color:#193c26}
+@media(max-width:360px){
+ :host .brandnav .logo-mark{display:none}
+ :host .brandnav .logo{min-width:70px}
+ :host .brandnav ::slotted(button){padding-inline:4px}
+}
+@media screen{
+ :host #townCard[data-compact]{min-height:342px;display:flex;flex-direction:column;justify-content:flex-end;gap:0}
+ :host #townCard[data-compact] .town-scene{height:calc(100% - 100px)}
+ :host #townCard[data-compact] .dial-main{position:relative;left:auto;bottom:auto;width:100%;min-height:100px;margin:0;border:0;border-radius:0;box-shadow:none;justify-content:center;padding:6px 16px}
+ :host #townCard[data-compact] .dial-stats{max-width:300px}
+ :host #townCard[data-compact] .dial-stats .ds-row{padding-block:3px}
+}
