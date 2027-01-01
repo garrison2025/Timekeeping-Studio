@@ -3,7 +3,7 @@ import {mountScenario} from './extras-ui.mjs?v=scope4';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=studio7';
+import {startWorkbench,startSaved} from './workbench.mjs?v=morning1';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -527,3 +527,13 @@ else if(page==='biweek')startWorkbench(true);
 else if(page==='overtime')startOvertime();
 else if(page==='pto')startPto();
 else if(page==='saved')startSaved();
+
+const town=document.getElementById('morning')?.shadowRoot;
+if(town){
+ const paths={timecard:'/',biweekly:'/biweekly-time-card-calculator/',overtime:'/overtime-calculator/',pto:'/pto-accrual-calculator/',templates:'/timesheet-templates/',history:'/my-timesheets/'};
+ for(const btn of town.querySelectorAll('[data-tab]'))btn.onclick=()=>location.href=paths[btn.dataset.tab];
+ if(!town.querySelector('#bench')){
+   const home=town.querySelector('[data-export]');
+   home.textContent='Open time card';home.onclick=()=>location.href='/';
+ }
+}
