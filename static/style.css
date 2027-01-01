@@ -1349,3 +1349,35 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
 @media screen and (min-width:1001px) and (max-width:1160px){
  #shifts .fold-week>.quick.chosen{flex-grow:3}
 }
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:100 900;font-display:swap;src:url(/morning/public-sans-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:100 900;font-display:swap;src:url(/morning/newsreader-latin-standard-normal.woff2) format("woff2")}
+@font-face{font-family:"Newsreader";font-style:italic;font-weight:100 900;font-display:swap;src:url(/morning/newsreader-latin-standard-italic.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/morning/ibm-plex-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/morning/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:600;font-display:swap;src:url(/morning/ibm-plex-mono-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Archivo";font-style:normal;font-weight:800;font-display:swap;src:url(/morning/archivo-latin-800-normal.woff2) format("woff2")}
+@media print{#morning{display:none!important}}
+@media screen{
+:root{--display:"Public Sans",system-ui,sans-serif;font-family:"Public Sans",system-ui,sans-serif}
+html:not([data-theme=dark]){color:#2c3a26;--ink:#2c3a26;--accent:#1e5631;--paper:#fffaf0;--line:#dec69b;--pale:#fae8c6;--dim:#52624f;background:#fdf3df;color-scheme:light}
+html:not([data-theme=dark]) body{background:radial-gradient(960px 520px at 90% -160px,#f2c14e80,transparent 60%),radial-gradient(800px 500px at -200px 340px,#7ec8e359,transparent 58%),linear-gradient(180deg,#fdf6e3,#fdf3df 55%,#f6e6c6)}
+body #morning{background:transparent}
+body #morning:has(template){display:none}
+#morning:not(:has(template)) + .mast .brand{display:none}
+.mast .wrap,.wrap#main,footer.wrap{width:min(1240px,94vw);max-width:1240px}
+body .mast{background:transparent;position:relative;border:0}
+body .mast .wrap{min-height:42px;justify-content:flex-end}
+html:not([data-theme=dark]) #main :is(h1,h2,h3){font-family:"Newsreader",Georgia,serif;color:#1e5631;letter-spacing:-.035em;font-weight:600}
+html:not([data-theme=dark]) #main button:not(.secondary,.quick,.plain,[aria-pressed],.icon-button,[data-row]){border-radius:24px}
+html:not([data-theme=dark]) #main :is(#print,#csv,#xlsx,button[type=submit]){background:#b94f19;color:white;border-color:#b94f19}
+}
+@media screen{
+#morning:not(:has(template)) + .mast nav>a{display:none!important}
+#morning:not(:has(template)) + .mast nav:not(:has(#formats,#tool-shortcuts)){display:none}
+#morning + .mast .wrap{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:5px 0}
+#morning + .mast nav:has(#formats){width:100%;grid-template-columns:1fr}
+body #main .hero{margin-top:0;padding-top:12px}
+html:not([data-theme=dark]) #main :is(.panel,.workbench,.mini-tool,.sub,.options){border-color:#e2ca9c;border-radius:18px}
+html:not([data-theme=dark]) #main .panel{background:#fffbf2}
+html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox],[type=radio]){background-color:#fffdf8;border-color:#d7c099;border-radius:10px;color:#2c3a26}
+}

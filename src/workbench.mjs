@@ -1,3 +1,4 @@
+import {mountMorning} from './morning.mjs';
 import {count as countAction,countReport} from './activity.mjs?v=4';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
@@ -1014,6 +1015,19 @@ export async function startWorkbench(bi){
   periodButton.onclick=()=>periodButton.setAttribute('aria-expanded',String(periodButton.getAttribute('aria-expanded')!=='true'));
   narrow.addEventListener('change',nameTools);
   nameTools();
+  const renderMorning=mountMorning(()=>state, (index,patch)=>{
+    if(blockUnfinishedRepaint()||ruleSaving)return false;
+    if(index==='rate'){
+      if(state.hideRate)return false;
+      for(const row of state.rows)if(row.kind==='work'&&row.in&&row.out)row.rate=patch;
+    }else{
+      const row=state.rows[index];
+      if(!row||row.kind!=='work'||row.breakRanges)return false;
+      Object.assign(row,patch);
+    }
+    update(true);
+    return true;
+  });
   const resetPlanning=mountPlanning(()=>({card:state,result,isExample:()=>exampleCard(state),incomplete:!!unfinishedInputs().length||ruleSaving}),rowBlank,
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
@@ -1201,6 +1215,7 @@ export async function startWorkbench(bi){
     refreshEstimate(state,result);
     syncGrid(result);
     syncExportAvailability();
+    renderMorning(state,result,exampleCard(state));
   }
   function syncExportAvailability(){
     const ok=!ruleSaving&&result?.valid&&result.lines.length>0&&

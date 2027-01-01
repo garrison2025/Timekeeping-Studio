@@ -1,0 +1,314 @@
+  <section class="panel active" id="panel-timecard" role="tabpanel">
+    <div class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow">Weekly time card calculator</span>
+        <div class="town-title" role="heading" aria-level="2">Your week, tallied <em>on the</em> <span class="accent">clock.</span></div>
+        <p class="lede">From the first punch to Friday's last light: copy last week, fix the odd shift, and watch the town turn to dusk when overtime kicks in — then send a clean timesheet, with or without your pay rate on it.</p>
+        <div class="hero-cta">
+          <button class="btn primary big" type="button" data-export="pdf">Export timesheet</button>
+          <button class="btn plum big" type="button" id="heroClockOut">What time can I clock out?</button>
+        </div>
+        <div class="trust-row">
+          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>No account needed</span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Runs in your browser</span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Hide pay before you share</span>
+        </div>
+        
+      </div>
+
+      <div class="dial-card" id="townCard" aria-label="Week dial summary over an illustrated morning town">
+        <!-- 原创插画：晨光小镇。太阳位置 / 天空色 / 路灯 / 骑车人由 JS 按班次数据驱动 -->
+        <svg class="town-scene" viewBox="0 34 720 378" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated morning town: sun rising over hills, a clock tower, houses, trees and a cyclist on a winding road to work">
+          <defs>
+            <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop id="skyStop1" offset="0" stop-color="#8fd0e8"/><stop id="skyStop2" offset=".48" stop-color="#c4e9f4"/>
+              <stop id="skyStop3" offset=".78" stop-color="#ffe6ba"/><stop id="skyStop4" offset="1" stop-color="#ffd9a0"/>
+            </linearGradient>
+            <radialGradient id="sunGrad" cx=".38" cy=".34" r=".85">
+              <stop offset="0" stop-color="#fff6d6"/><stop offset=".55" stop-color="#ffd166"/><stop offset="1" stop-color="#ff9e2c"/>
+            </radialGradient>
+            <linearGradient id="duskGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#372a58"/><stop offset=".55" stop-color="#a34e5f"/><stop offset="1" stop-color="#e07a35"/>
+            </linearGradient>
+            <radialGradient id="lampGrad" cx=".5" cy=".5" r=".5">
+              <stop offset="0" stop-color="#ffe9a8" stop-opacity=".95"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect x="0" y="0" width="720" height="460" fill="url(#skyGrad)"/>
+          <g id="sceneStars" opacity="0" fill="#fffaf0">
+            <circle cx="66" cy="52" r="2.4"/><circle cx="150" cy="96" r="1.8"/><circle cx="262" cy="44" r="2.1"/>
+            <circle cx="404" cy="70" r="1.7"/><circle cx="512" cy="38" r="2.3"/><circle cx="636" cy="104" r="1.8"/>
+            <circle cx="96" cy="150" r="1.6"/><circle cx="566" cy="142" r="1.6"/><circle cx="338" cy="118" r="1.5"/>
+          </g>
+          <g id="sceneMoon" opacity="0">
+            <path d="M640 44a34 34 0 1 0 22 58 27 27 0 1 1-22-58z" fill="#fdf3df"/>
+            <circle cx="606" cy="58" r="2.4" fill="#fffaf0"/><circle cx="668" cy="118" r="2" fill="#fffaf0"/>
+          </g>
+          <g id="sceneSun" transform="translate(252,128)">
+            <circle r="64" fill="#ffd166" opacity=".28"/>
+            <g class="sun-rays" stroke="#f2c14e" stroke-width="5" stroke-linecap="round">
+              <line x1="0" y1="-58" x2="0" y2="-46"/><line x1="41" y1="-41" x2="33" y2="-33"/>
+              <line x1="58" y1="0" x2="46" y2="0"/><line x1="41" y1="41" x2="33" y2="33"/>
+              <line x1="0" y1="58" x2="0" y2="46"/><line x1="-41" y1="41" x2="-33" y2="33"/>
+              <line x1="-58" y1="0" x2="-46" y2="0"/><line x1="-41" y1="-41" x2="-33" y2="-33"/>
+            </g>
+            <circle r="36" fill="url(#sunGrad)" stroke="#e8a83c" stroke-width="2"/>
+            <circle cx="-12" cy="-4" r="3.2" fill="#17402a"/><circle cx="12" cy="-4" r="3.2" fill="#17402a"/>
+            <path d="M-11 8q11 10 22 0" fill="none" stroke="#17402a" stroke-width="3.2" stroke-linecap="round"/>
+            <circle cx="-21" cy="7" r="5" fill="#ff9e7a" opacity=".65"/><circle cx="21" cy="7" r="5" fill="#ff9e7a" opacity=".65"/>
+          </g>
+          <g class="cloud c1" fill="#fffaf0" opacity=".94">
+            <ellipse cx="118" cy="84" rx="52" ry="21"/><ellipse cx="154" cy="70" rx="38" ry="18"/><ellipse cx="82" cy="72" rx="30" ry="15"/>
+          </g>
+          <g class="cloud c2" fill="#fffaf0" opacity=".88">
+            <ellipse cx="486" cy="66" rx="46" ry="18"/><ellipse cx="518" cy="54" rx="32" ry="15"/>
+          </g>
+          <g class="cloud c3" fill="#fdf3df" opacity=".8">
+            <ellipse cx="646" cy="156" rx="42" ry="16"/><ellipse cx="674" cy="145" rx="28" ry="13"/>
+          </g>
+          <g class="birds" fill="none" stroke="#17402a" stroke-width="3" stroke-linecap="round" opacity=".8">
+            <path d="M0 0q7-7 14 0q7-7 14 0"/><path d="M44 16q6-6 12 0q6-6 12 0"/><path d="M20 34q5-5 10 0q5-5 10 0"/>
+          </g>
+          <!-- 远山与松林 -->
+          <path d="M0 292 Q120 214 250 268 T520 252 T720 276 V460 H0Z" fill="#9dbb8a"/>
+          <g fill="#2c7045" opacity=".75">
+            <path d="M36 272l13-34 13 34z"/><path d="M66 278l11-28 11 28z"/><path d="M596 262l13-34 13 34z"/>
+            <path d="M628 270l11-28 11 28z"/><path d="M214 262l11-28 11 28z"/><path d="M452 258l11-28 11 28z"/>
+          </g>
+          <path d="M0 330 Q170 268 360 316 T720 306 V460 H0Z" fill="#7a9e43"/>
+          <!-- 小镇：房子 / 钟楼 / 小店 -->
+          <g>
+            <rect x="72" y="248" width="76" height="58" rx="5" fill="#fffaf0"/>
+            <path d="M62 252l48-34 48 34z" fill="#c65d21"/><rect x="102" y="272" width="17" height="34" rx="7" fill="#17402a"/>
+            <rect x="82" y="262" width="14" height="14" rx="3" fill="#8fd0e8"/><rect x="126" y="262" width="14" height="14" rx="3" fill="#8fd0e8"/>
+            <rect x="164" y="264" width="62" height="44" rx="5" fill="#dcead9"/>
+            <path d="M156 268l39-27 39 27z" fill="#1e5631"/><rect x="186" y="282" width="15" height="26" rx="6" fill="#7a4a2c"/>
+            <rect x="172" y="276" width="12" height="12" rx="3" fill="#8fd0e8"/><rect x="206" y="276" width="12" height="12" rx="3" fill="#8fd0e8"/>
+            <!-- 钟楼：指针随班次时间转动 -->
+            <rect x="284" y="188" width="62" height="120" rx="6" fill="#fdf3df"/>
+            <path d="M276 192l39-42 39 42z" fill="#a84a16"/><circle cx="315" cy="142" r="6" fill="#f2c14e"/>
+            <circle cx="315" cy="222" r="25" fill="#fffaf0" stroke="#c98a4b" stroke-width="4"/>
+            <g stroke="#c98a4b" stroke-width="2.4" stroke-linecap="round">
+              <line x1="315" y1="203" x2="315" y2="208"/><line x1="334" y1="222" x2="329" y2="222"/>
+              <line x1="315" y1="241" x2="315" y2="236"/><line x1="296" y1="222" x2="301" y2="222"/>
+            </g>
+            <line id="clockHour" x1="315" y1="222" x2="315" y2="209" stroke="#17402a" stroke-width="4.4" stroke-linecap="round"/>
+            <line id="clockMin" x1="315" y1="222" x2="315" y2="204" stroke="#a84a16" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="315" cy="222" r="3.6" fill="#17402a"/>
+            <path d="M302 308v-26a13 13 0 0 1 26 0v26z" fill="#17402a"/>
+            <rect x="364" y="246" width="84" height="62" rx="5" fill="#ffe9c9"/>
+            <path d="M354 250l52-36 52 36z" fill="#1e5631"/><rect x="396" y="274" width="18" height="34" rx="7" fill="#a84a16"/>
+            <rect x="376" y="262" width="14" height="14" rx="3" fill="#8fd0e8"/><rect x="422" y="262" width="14" height="14" rx="3" fill="#8fd0e8"/>
+            <rect x="464" y="266" width="62" height="42" rx="5" fill="#fffaf0"/>
+            <path d="M456 270l39-27 39 27z" fill="#c65d21"/><rect x="486" y="284" width="15" height="24" rx="6" fill="#17402a"/>
+            <rect x="472" y="278" width="12" height="12" rx="3" fill="#8fd0e8"/><rect x="506" y="278" width="12" height="12" rx="3" fill="#8fd0e8"/>
+            <!-- 街角小店 -->
+            <rect x="544" y="240" width="92" height="68" rx="6" fill="#fdf3df"/>
+            <path d="M536 244l54-34 54 34z" fill="#17402a"/>
+            <path d="M552 268h76l-7 15h-62z" fill="#e07a35"/>
+            <path d="M566 268h12l-3 15h-12zM592 268h12l-3 15h-12z" fill="#fffaf0" opacity=".85"/>
+            <rect x="560" y="284" width="24" height="24" rx="3" fill="#8fd0e8"/><rect x="598" y="284" width="20" height="24" rx="6" fill="#7a4a2c"/>
+            <circle cx="590" cy="240" r="10" fill="#f2c14e" stroke="#a84a16" stroke-width="2.4"/>
+            <path d="M585 240h10M590 235v10" stroke="#a84a16" stroke-width="2.2" stroke-linecap="round"/>
+          </g>
+          <!-- 黄昏亮起的窗 -->
+          <g id="townWindows" opacity=".3" fill="#ffd166">
+            <rect x="82" y="262" width="14" height="14" rx="3"/><rect x="126" y="262" width="14" height="14" rx="3"/>
+            <rect x="172" y="276" width="12" height="12" rx="3"/><rect x="206" y="276" width="12" height="12" rx="3"/>
+            <rect x="376" y="262" width="14" height="14" rx="3"/><rect x="422" y="262" width="14" height="14" rx="3"/>
+            <rect x="472" y="278" width="12" height="12" rx="3"/><rect x="506" y="278" width="12" height="12" rx="3"/>
+            <rect x="560" y="284" width="24" height="24" rx="3"/>
+          </g>
+          <!-- 树木 -->
+          <g>
+            <rect x="246" y="282" width="8" height="28" rx="3" fill="#7a4a2c"/><circle cx="250" cy="262" r="25" fill="#2c7045"/><circle cx="232" cy="276" r="16" fill="#3d8a56"/>
+            <rect x="662" y="276" width="8" height="32" rx="3" fill="#7a4a2c"/><path d="M666 216l27 64h-54z" fill="#1e5631"/><path d="M666 240l21 46h-42z" fill="#2c7045"/>
+            <rect x="42" y="290" width="7" height="24" rx="3" fill="#7a4a2c"/><circle cx="46" cy="274" r="20" fill="#2c7045"/>
+            <circle cx="150" cy="306" r="13" fill="#3d8a56"/><circle cx="458" cy="308" r="12" fill="#3d8a56"/><circle cx="648" cy="310" r="14" fill="#2c7045"/>
+          </g>
+          <!-- 蜿蜒的路 + 路灯 -->
+          <path d="M0 368 Q180 326 360 330 T720 302 V460 H0Z" fill="#5d8a3c"/>
+          <path d="M-24 414 C130 380 220 348 350 340 C480 332 590 336 744 306" fill="none" stroke="#e8c890" stroke-width="32" stroke-linecap="round"/>
+          <path d="M-24 414 C130 380 220 348 350 340 C480 332 590 336 744 306" fill="none" stroke="#fffaf0" stroke-width="3.4" stroke-dasharray="16 18" stroke-linecap="round" opacity=".85"/>
+          <g stroke="#17402a" stroke-width="4" stroke-linecap="round">
+            <line x1="128" y1="368" x2="128" y2="292"/><line x1="128" y1="292" x2="146" y2="292"/>
+            <line x1="452" y1="352" x2="452" y2="276"/><line x1="452" y1="276" x2="470" y2="276"/>
+            <line x1="676" y1="336" x2="676" y2="264"/><line x1="676" y1="264" x2="658" y2="264"/>
+          </g>
+          <g class="lamp-cone" opacity=".12" fill="#ffd166">
+            <path d="M146 296l-24 52h48z"/><path d="M470 280l-24 52h48z"/><path d="M658 268l-24 50h48z"/>
+          </g>
+          <g class="lamp-glow lamp-flicker" opacity=".35">
+            <circle cx="146" cy="296" r="32" fill="url(#lampGrad)"/><circle cx="470" cy="280" r="32" fill="url(#lampGrad)"/><circle cx="658" cy="268" r="32" fill="url(#lampGrad)"/>
+          </g>
+          <g fill="#fff3cf" stroke="#a84a16" stroke-width="2.2">
+            <circle cx="146" cy="296" r="7.5"/><circle cx="470" cy="280" r="7.5"/><circle cx="658" cy="268" r="7.5"/>
+          </g>
+          <!-- 步行的人 -->
+          <g class="walker-bob" transform="translate(528,306)">
+            <circle cx="0" cy="-26" r="7" fill="#7a4a2c"/>
+            <path d="M-8-30a8 8 0 0 1 16 0z" fill="#f2c14e"/>
+            <path d="M0-19v17M0-14l-11 8M0-14l10 6M0-2l-10 17M0-2l11 15" fill="none" stroke="#17402a" stroke-width="5" stroke-linecap="round"/>
+            <rect x="8" y="-12" width="11" height="14" rx="3" fill="#c65d21"/>
+          </g>
+          <!-- 骑车上班的人：位置随周工时向终点旗前进 -->
+          <g id="sceneCyclist" transform="translate(618,300)">
+            <g class="cyclist-bob">
+              <circle cx="-19" cy="18" r="13" fill="none" stroke="#17402a" stroke-width="3.6"/>
+              <circle cx="20" cy="18" r="13" fill="none" stroke="#17402a" stroke-width="3.6"/>
+              <path d="M-19 18L-2-4h16l6 22M-2-4l-6 22h28M14-4l-4-9" fill="none" stroke="#a84a16" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="2" cy="-34" r="8" fill="#7a4a2c"/>
+              <path d="M-7-38a9 9 0 0 1 18 0l7 2H-7z" fill="#1e5631"/>
+              <path d="M2-26l-6 16M-2-22l12 8M-4-10l8 16M-4-10l-12 12" fill="none" stroke="#17402a" stroke-width="5.4" stroke-linecap="round"/>
+              <rect x="-24" y="-24" width="13" height="16" rx="4" fill="#f2c14e"/>
+            </g>
+          </g>
+          <!-- 终点旗 + 前景花草栅栏 -->
+          <line x1="692" y1="328" x2="692" y2="256" stroke="#7a4a2c" stroke-width="5" stroke-linecap="round"/>
+          <path d="M692 258l34 11-34 12z" fill="#c65d21"/><circle cx="704" cy="269" r="4" fill="#ffd166"/>
+          <g stroke="#7a4a2c" stroke-width="4" stroke-linecap="round" opacity=".8">
+            <line x1="24" y1="424" x2="24" y2="448"/><line x1="62" y1="418" x2="62" y2="442"/><line x1="100" y1="414" x2="100" y2="438"/>
+            <line x1="14" y1="432" x2="112" y2="422"/>
+          </g>
+          <g>
+            <circle cx="170" cy="424" r="4" fill="#ff9e7a"/><circle cx="196" cy="434" r="3.4" fill="#fffaf0"/>
+            <circle cx="330" cy="420" r="4" fill="#ffd166"/><circle cx="560" cy="404" r="4" fill="#ff9e7a"/>
+            <circle cx="612" cy="416" r="3.4" fill="#fffaf0"/><circle cx="88" cy="398" r="3.6" fill="#ffd166"/>
+            <path d="M250 436q3-12 8-14M258 436q-1-11-6-14M470 428q3-12 8-14M478 428q-1-11-6-14" fill="none" stroke="#2c7045" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <rect id="duskOverlay" x="0" y="0" width="720" height="460" fill="url(#duskGrad)" opacity=".14" pointer-events="none"/>
+        </svg>
+        <div class="dial-top">
+          <span class="dial-label">This week · on the dial</span>
+          <span class="ot-badge" id="otBadge">—</span>
+        </div>
+        <p class="scene-caption" id="sceneCaption">The sun follows your first punch of the day.</p>
+        <div class="dial-main">
+          <svg class="dial-svg" viewBox="0 0 200 200" role="img" aria-label="Gauge of paid hours against the 40 hour overtime line">
+            <g id="dialTicks"></g>
+            <circle class="dial-arc-bg" cx="100" cy="100" r="80" transform="rotate(135 100 100)" stroke-dasharray="377 503"/>
+            <circle class="dial-arc-reg" id="dialReg" cx="100" cy="100" r="80" transform="rotate(135 100 100)" stroke-dasharray="0 503"/>
+            <circle class="dial-arc-ot" id="dialOt" cx="100" cy="100" r="80" transform="rotate(135 100 100)" stroke-dasharray="0 503"/>
+            <text class="dial-center-num" id="dialNum" x="100" y="104" text-anchor="middle">—</text>
+            <text class="dial-center-sub" x="100" y="126" text-anchor="middle">worked this week</text>
+          </svg>
+          <div class="dial-stats">
+            <div class="ds-row"><span class="ds-k">Regular · 1.0×</span><span class="ds-v" id="dialRegVal">—</span></div>
+            <div class="ds-row"><span class="ds-k">Overtime · 1.5×</span><span class="ds-v" id="dialOtVal">—</span></div>
+            <div class="ds-row"><span class="ds-k">Gross estimate</span><span class="ds-v pay-sensitive" id="dialGross">—</span></div>
+            <div class="ds-row"><span class="ds-k">Overtime line</span><span class="ds-v">40h / workweek</span></div>
+          </div>
+        </div>
+        <div class="week-ruler">
+          <div class="wr-track" id="weekRuler"></div>
+          <div class="wr-note" id="rulerNote"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bench" id="bench">
+      <div class="bench-head">
+        <div>
+          <h2 class="bench-title">Weekly Time Card</h2>
+          <div class="bench-sub"></div>
+        </div>
+        <span class="sample-badge" hidden>Sample data</span>
+        <span class="status-badge">Draft</span>
+        <div class="spacer"></div>
+        <label class="hidepay" for="hidePay">
+          Hide pay rate
+          <span class="switch">
+            <input type="checkbox" id="hidePay" aria-label="Hide pay rate and amounts" />
+            <span class="track"></span><span class="thumb"></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="bench-grid">
+        <div class="bench-left">
+          <div class="controls">
+            <div class="field pay-sensitive">
+              <label for="rate">Hourly rate</label>
+              <div class="input-wrap"><span aria-hidden="true">$</span><input id="rate" type="number" min="0" step="0.01" value="" inputmode="decimal" /><span data-paint="paint1">/hr</span></div>
+            </div>
+            <div class="field">
+              <label for="roundPreview">Rounding preview</label>
+              <div class="input-wrap">
+                <select id="roundPreview" aria-label="Rounding rule">
+                  <option value="1">Exact minutes</option>
+                  <option value="5">Nearest 5 min</option>
+                  <option value="6">Nearest 6 min (0.1h)</option>
+                  <option value="15">Nearest 15 min (0.25h)</option>
+                </select>
+              </div>
+            </div>
+            <div class="spacer"></div>
+            <div class="tool-btns">
+              <button class="btn small" type="button" id="applyMonday">Apply Monday → Tue–Fri</button>
+              <button class="btn small" type="button" id="copyLast">Copy last week</button>
+              <button class="btn small lime" type="button" id="clockOutToggle" >Clock-out time…</button>
+            </div>
+          </div>
+
+          <div class="samples">
+            <span>Try a sample:</span>
+            <button class="chip" type="button" data-sample="standard">Standard 9–5 · 30m meal</button>
+            <button class="chip" type="button" data-sample="overnight">Overnight 22:00–06:30</button>
+            <button class="chip" type="button" data-sample="retail">Biweekly calculator →</button>
+          </div>
+
+          <div class="samples"><label><input type="checkbox" id="otChoice"> Include weekly overtime estimate</label><button class="chip" id="detailsLink">Dates &amp; advanced settings ↓</button></div><div class="day-rows" id="dayRows"></div>
+        </div>
+
+        <aside class="bench-right" aria-label="Week at a glance and totals">
+          <div class="rail-title"><h3>Week at a glance</h3><span>one sky per day · drag the sunlit shift</span></div>
+          <div class="ruler-head" aria-hidden="true"><span></span><div class="ruler-scale" id="rulerScale"></div></div>
+          <div class="block-rows" id="blockRows"></div>
+          <div class="rail-legend">
+            <span><i data-paint="paint2"></i>Overtime portion (past 40h)</span>
+            <span><i data-paint="paint3"></i>Paid shift block</span>
+            <span><i data-paint="paint4"></i>Unpaid break</span>
+          </div>
+
+          <div class="summary">
+            <div class="journey-flag" aria-hidden="true"></div>
+            <div class="sum-label">Total worked hours</div><span class="sr-only" id="srTotal" aria-live="polite">—</span>
+            <div class="sum-total"><span class="odometer" id="odometer" aria-hidden="true"></span><span class="st-num" id="sumTotal">—</span><span class="st-hm" id="sumTotalHM">—</span></div>
+            <div class="sum-rows">
+              <div class="sum-row"><span class="sr-k">Regular · 1.0×</span><span class="sr-v"><span id="sumReg">—</span></span></div>
+              <div class="sum-row"><span class="sr-k">Overtime · 1.5×</span><span class="sr-v"><span id="sumOt">—</span></span></div>
+              <div class="sum-row gross"><span class="sr-k">Gross pay estimate</span><span class="sr-v pay-sensitive" id="sumGross">—</span></div>
+            </div>
+            <div class="ot-track">
+              <div class="ot-labels"><span id="otLabelLeft">—</span><span>40h line</span><span id="otLabelRight">—</span></div>
+              <div class="ot-bar" aria-hidden="true"><i class="reg" id="barReg"></i><i class="ot" id="barOt"></i></div>
+            </div>
+            <p class="formula" id="formula"></p>
+            <div class="export-row">
+              <button class="btn primary" type="button" data-export="pdf">Print or save PDF</button>
+              <button class="btn" type="button" data-export="csv">Download CSV</button>
+              <button class="btn" type="button" data-export="xlsx">Download XLSX</button>
+              <button class="btn" type="button" id="copySummary">Copy summary</button>
+              <span class="exp-note" id="exportNote" role="status"></span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="convert">
+      <h2>Minutes → decimal hours</h2>
+      <p>The six conversions payroll actually uses. 6 minutes is exactly 0.10h — that's why tenth-hour rounding exists.</p>
+      <div class="convert-grid">
+        <div><b>0.25h</b><span>15 min</span></div>
+        <div><b>0.50h</b><span>30 min</span></div>
+        <div><b>0.75h</b><span>45 min</span></div>
+        <div><b>0.10h</b><span>6 min</span></div>
+        <div><b>0.20h</b><span>12 min</span></div>
+        <div><b>0.05h</b><span>3 min</span></div>
+      </div>
+      <div class="tick-strip" aria-hidden="true"></div>
+    </div>
+  </section>
+
+<div id="dragTip" aria-hidden="true"></div>
