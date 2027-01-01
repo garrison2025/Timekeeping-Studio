@@ -1024,3 +1024,18 @@ html{
  :host .time-block>span:not(.block-tip){overflow:hidden;text-overflow:ellipsis}
  :host .time-block{padding-inline:22px}
 }
+@media(max-width:420px){
+ :host .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ :host .tabs button{padding-inline:1px;font-size:clamp(11px,3.3vw,13px);white-space:normal}
+ :host .brandnav{padding:5px 6px 5px 10px;gap:4px}
+ :host .logo{gap:6px;min-width:0;flex:1}
+ :host .brandnav .spacer{display:none}
+}
+@media(max-width:375px){
+ :host .logo-name{white-space:normal;line-height:1.05;font-size:15px}
+ :host .logo-sub{display:none}
+ :host .brandnav .btn.primary{padding-inline:9px;font-size:11px}
+ :host .logo-mark{width:28px;height:28px}
+}
+:host #twoWeeks{margin-top:18px}
+:host #twoWeeks .wc-hours{font-size:clamp(24px,3vw,38px)}

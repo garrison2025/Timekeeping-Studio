@@ -1372,10 +1372,10 @@ html:not([data-theme=dark]) #main button:not(.secondary,.quick,.plain,[aria-pres
 html:not([data-theme=dark]) #main :is(#print,#csv,#xlsx,button[type=submit]){background:#b94f19;color:white;border-color:#b94f19}
 }
 @media screen{
-#morning:not(:has(template)) + .mast nav>a{display:none!important}
-#morning:not(:has(template)) + .mast nav:not(:has(#formats,#tool-shortcuts)){display:none}
+#morning:not(:has(template)) + .mast>.wrap>nav>a{display:none!important}
+#morning:not(:has(template)) + .mast>.wrap>nav:not(:has(#formats,#tool-shortcuts)){display:none}
 #morning + .mast .wrap{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:5px 0}
-#morning + .mast nav:has(#formats){width:100%;grid-template-columns:1fr}
+#morning + .mast>.wrap>nav:has(#formats){width:100%;grid-template-columns:1fr}
 body #main .hero{margin-top:0;padding-top:12px}
 html:not([data-theme=dark]) #main :is(.panel,.workbench,.mini-tool,.sub,.options){border-color:#e2ca9c;border-radius:18px}
 html:not([data-theme=dark]) #main .panel{background:#fffbf2}

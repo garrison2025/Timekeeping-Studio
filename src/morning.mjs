@@ -1,6 +1,34 @@
 // The illustrated view projects the same card as the detailed editor.
 export function mountMorning(read,edit){
  const root=document.getElementById('morning')?.shadowRoot;
+ if(root?.querySelector('#twoWeeks'))return (card,result)=>{
+   const section=root.querySelector('#twoWeeks');
+   section.hidden=!result.valid||!result.totalMinutes||card.rows.length!==14||card.rows.some((r,i)=>r.kind!=='work'||Date.parse(r.date)!==Date.parse(card.start)+i*86400000);
+   if(section.hidden)return;
+   section.querySelectorAll('.week-card').forEach((pane,k)=>{
+     const days=card.rows.slice(7*k,7*k+7);
+     const label=(d,options)=>new Date(d.date+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...options});
+     const date=d=>label(d,{month:'short',day:'numeric'});
+     pane.querySelector('h3').textContent='Week '+(k+1)+' · '+date(days[0])+' – '+date(days[6]);
+     const bars=pane.querySelector('.mini-bars');
+     bars.replaceChildren();
+     let minutes=0;
+     days.forEach((r,j)=>{
+       const worked=result.lines.find(l=>l.index===7*k+j)?.worked||0;
+       minutes+=worked;
+       const bar=document.createElement('div');
+       bar.className='mini-bar';
+       bar.innerHTML='<span></span><div class="mb-track"><i class="mb-fill"></i></div><span class="mb-val"></span>';
+       bar.firstChild.textContent=label(r,{weekday:'short'});
+       bar.lastChild.textContent=fmtH(worked);
+       const fill=bar.querySelector('i');
+       fill.style.width=Math.min(100,worked/14.4)+'%';
+       fill.style.background=k?'#c65d21':'#2c7045';
+       bars.append(bar);
+     });
+     pane.querySelector('.wc-hours').textContent=fmtH(minutes)+' worked';
+   });
+ };
  if(!root?.querySelector('#bench'))return ()=>{};
  const $=(s,r=root)=>r.querySelector(s), $$=(s,r=root)=>Array.from(r.querySelectorAll(s)), id=s=>document.getElementById(s);
  const DAYS=Array.from({length:7},()=>({name:'',short:'',date:'',inn:'',out:'',brk:''}));
@@ -258,7 +286,10 @@ export function mountMorning(read,edit){
    $('.status-badge').setAttribute('aria-live','polite');
    if(cardId!==card.id||card.hideRate||!visible){draft='';$('#rate').value='';sceneDay=-1;}
    cardId=card.id;
-   if(!visible)return;
+   if(!visible){
+     say('#dialGross','—');say('#sumGross','—');say('#exportNote','');
+     return;
+   }
    const rates=new Set(card.rows.filter(r=>r.in&&r.out).map(r=>r.rate||''));
    const rate=$('#rate');
    rate.disabled=card.hideRate;
