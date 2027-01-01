@@ -1419,3 +1419,102 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body #main .hero h1{line-height:1.1}
  body footer{line-height:1.5}
 }
+
+/* Weekly tools, worked examples and questions share one reading scale. */
+@media screen{
+ body[data-app=card] #main{
+  --ui:"Public Sans",system-ui,sans-serif;
+  --section:600 clamp(28px,2.5vw,34px)/1.13 "Newsreader",Georgia,serif;
+  --row:610 17px/1.45 var(--ui);
+  --surface:#fffbf3;--rule:#dfcba9;--quiet:#495948;--title:#194a30;
+ }
+ html[data-theme=dark] body[data-app=card] #main{
+  --surface:#192d24;--rule:#435849;--quiet:#cad8c9;--title:#faf3df;
+ }
+ body.simple-week #main{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px}
+ body.simple-week #main>:is(.tools-heading,details.mini-tool,.guidebook){flex:0 0 100%;box-sizing:border-box;min-width:0}
+ body.simple-week #main>.hero{display:flex;flex:1 1 220px;justify-content:flex-end;align-items:center;gap:9px;margin:0}
+ body.simple-week #main #editor-switch,body.simple-week #main>.hero button.secondary{
+  font:600 14px/1.4 var(--ui);letter-spacing:0;padding:10px 15px;min-height:44px;border-radius:12px;margin:0;
+  color:var(--title);background:var(--surface);border:1px solid var(--rule);box-shadow:none
+ }
+ body.simple-week #main #editor-switch{background:#205536;color:#fff;border-color:#205536}
+ body.simple-week #main #editor-switch:hover{background:#133f28}
+ body.simple-week #main>.hero button.secondary:hover{border-color:currentColor}
+ body.simple-week #main .resume-card{font:550 14px/1.5 var(--ui);color:var(--title);margin:0;text-underline-offset:4px}
+ body.simple-week #main>.hero:has(#tool-shortcuts:not(.compact-closed)){flex-basis:100%;margin-top:12px;justify-content:flex-start}
+ body[data-app=card] #main :is(.tools-heading,.guidebook h2){
+  font:var(--section);color:var(--title);margin:0 0 18px;letter-spacing:-.025em;text-wrap:pretty
+ }
+ body[data-app=card] #main h2.tools-heading{margin-top:38px}
+ body[data-app=card] #main>details.mini-tool[id]{
+  --pad:clamp(16px,2vw,26px);margin:0;border-radius:0;border:1px solid var(--rule);
+  background:var(--surface);box-shadow:none;font:400 16px/1.58 var(--ui)
+ }
+ body[data-app=card] #main>details.mini-tool[id]+details.mini-tool[id]{border-top:0}
+ body[data-app=card] #main>details#clock-out.mini-tool{border-radius:18px 18px 0 0}
+ body[data-app=card] #main>details#custom-overtime.mini-tool{border-radius:0 0 18px 18px}
+ body[data-app=card] #main>.mini-tool>summary{
+  font:var(--row);letter-spacing:-.01em;padding-block:14px;gap:14px;min-height:62px;
+  color:var(--title);border-radius:inherit
+ }
+ body[data-app=card] #main>.mini-tool>summary svg{width:19px;height:19px;padding:7px;border-radius:10px}
+ body[data-app=card] #main>.mini-tool>summary:after{width:8px;height:8px}
+ body[data-app=card] #main .guidebook{margin:46px 0 20px;font:400 16px/1.58 var(--ui);font-variant-numeric:tabular-nums}
+ body[data-app=card] #main .guidebook p{font:400 16px/1.58 var(--ui);color:var(--quiet);max-width:72ch}
+ body[data-app=card] #main .guidebook .shift-pair{gap:20px}
+ body[data-app=card] #main .shift-pair section{background:var(--surface);border:1px solid var(--rule);border-radius:18px;padding:clamp(18px,2vw,28px)}
+ body[data-app=card] #main .shift-pair h3{font:660 20px/1.3 var(--ui);letter-spacing:-.02em;color:var(--title);margin:0}
+ body[data-app=card] #main .shift-plot{font:550 14px/1.45 var(--ui);font-variant-numeric:tabular-nums}
+ body[data-app=card] #main .shift-track{height:10px;border-radius:6px}
+ body[data-app=card] #main .shift-plot>div:last-child{color:var(--quiet);font-weight:450}
+ body[data-app=card] #main .guidebook p.shift-total{font-size:15px;margin-top:18px;padding-top:16px;border-top:1px solid var(--rule)}
+ body[data-app=card] #main .shift-total strong{font:660 22px/1.3 var(--ui);letter-spacing:-.025em;color:var(--title);font-variant-numeric:tabular-nums}
+ body[data-app=card] #main .guidebook>section{margin-top:38px;padding-top:36px;border-color:var(--rule)}
+ body[data-app=card] #main .guidebook :is(summary,table,td,th){font-family:var(--ui);letter-spacing:normal;font-variant-numeric:tabular-nums}
+ body[data-app=card] #main .guidebook summary{font:var(--row);padding:17px 0;letter-spacing:-.01em}
+ body[data-app=card] #main .guidebook details{border-color:var(--rule)}
+ body[data-app=card] #main .guidebook summary:after{color:var(--title);font:500 21px/1 var(--ui)}
+ body[data-app=card] #main .guidebook .shift-source{font-size:14px;margin-top:16px}
+ body[data-app=card] #main .shift-compare{background:var(--surface);border-color:var(--rule)}
+ body[data-app=card] #main .guidebook :is(td,th){border-color:var(--rule);padding:14px 20px}
+ body[data-app=card] #main .guidebook th{font-size:14px;color:var(--title)}
+ body[data-app=card] #main .guidebook td span{color:var(--quiet);font-size:14px}
+ body[data-app=card] .foot{font:450 14px/1.6 "Public Sans",system-ui,sans-serif;padding-block:24px;gap:14px}
+ body[data-app=card] .foot a{text-underline-offset:4px;font-weight:550}
+}
+@media(min-width:980px){
+ body[data-app=card] #main .guidebook>section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);column-gap:clamp(36px,5vw,76px);align-items:start}
+ body[data-app=card] #main #break-examples .shift-compare{grid-column:2;grid-row:1/4;margin:0}
+ body[data-app=card] #main #break-examples>p:not(.shift-source){grid-column:1}
+ body[data-app=card] #main #break-examples>details{grid-column:2;grid-row:4}
+ body[data-app=card] #main #break-examples>.shift-source{grid-column:1;grid-row:4}
+ body[data-app=card] #main #break-examples h2{margin-bottom:2px}
+ body[data-app=card] #main .shift-review>:not(h2){grid-column:2}
+ body[data-app=card] #main .shift-review>h2{grid-row:1;grid-column:1}
+ body[data-app=card] #main .shift-review>details:first-of-type summary{padding-top:5px}
+}
+@media(max-width:760px){
+ body[data-app=card] #main{--row:600 16px/1.4 var(--ui)}
+ body.simple-week #main{gap:10px}
+ body.simple-week #main>.hero{justify-content:flex-start}
+ body.simple-week #main>.hero button.secondary,body.simple-week #main #editor-switch{flex:auto}
+ body.simple-week #main>.resume-card{flex-basis:100%;text-align:center;padding:5px 0}
+ body[data-app=card] #main h2.tools-heading{margin:20px 0 4px}
+ body.simple-week #main>details.mini-tool[id]+details.mini-tool[id]{margin-top:-10px}
+ body[data-app=card] #main .guidebook{margin-top:26px}
+ body[data-app=card] #main .guidebook>section{margin-top:28px;padding-top:26px}
+ body[data-app=card] #main .guidebook :is(th,td){padding:12px 8px;font-size:14px}
+ body[data-app=card] #main .guidebook td span{font-size:13px}
+ body[data-app=card] #main .guidebook .shift-total strong{font-size:20px}
+ body[data-app=card] #main>.mini-tool>summary{gap:10px}
+}
+@media print{.tools-heading{display:none}}
+@media screen and (min-width:761px) and (max-width:940px){
+ body.simple-week #main:has(.resume-card)>.hero{flex-basis:100%;justify-content:flex-start;margin-top:12px}
+}
+@media screen and (max-width:760px){
+ body.simple-week #main>.hero:empty{display:none}
+ body[data-app=card] #main .guidebook td{word-break:normal;overflow-wrap:normal}
+ body[data-app=card] #main .guidebook td:first-child{white-space:normal;text-wrap:balance}
+}
