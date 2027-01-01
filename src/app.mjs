@@ -3,7 +3,7 @@ import {mountScenario} from './extras-ui.mjs?v=scope4';
 import {mountFormats,dateLabel,hints} from './display.mjs';
 import {mountComparison,ptoTrend} from './insights.mjs';
 import {attachDraft} from './draft.mjs?v=card2';
-import {startWorkbench,startSaved} from './workbench.mjs?v=morning2';
+import {startWorkbench,startSaved} from './workbench.mjs?v=morning3';
 import {addDays,hhmm,money,rateCents,decimalHours,suggestRounding} from './core/time.mjs';
 import {overtimeWorksheet,parsePaydayAdjustments,ptoOpeningBalance,ptoProjection} from './core/forms.mjs?v=card2';
 import {csvFromRows,saveDownload} from './core/export.mjs';
@@ -536,4 +536,19 @@ if(town){
    const home=town.querySelector('[data-export]');
    home.textContent='Open time card';home.onclick=()=>location.href='/';
  }
+}
+
+if(town){
+  const theme=id('appearance'),slot=document.createElement('slot');
+  slot.name='theme';theme.slot='theme';
+  town.querySelector('.brandnav').insertBefore(slot,town.querySelector('.brandnav [data-export]'));
+  town.host.append(theme);
+  const sync=()=>town.host.toggleAttribute('data-night',document.documentElement.dataset.theme==='dark');
+  sync();
+  new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  const tabs=Array.from(town.querySelectorAll('[data-tab]'));
+  tabs.forEach((tab,index)=>tab.onkeydown=e=>{
+    const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:tabs.length-1}[e.key];
+    if(typeof next==='number'){e.preventDefault();tabs[(next+tabs.length)%tabs.length].focus();}
+  });
 }

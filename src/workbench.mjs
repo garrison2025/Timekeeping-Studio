@@ -1,4 +1,4 @@
-import {mountMorning} from './morning.mjs?v=week2';
+import {mountMorning} from './morning.mjs?v=week3';
 import {count as countAction,countReport} from './activity.mjs?v=4';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';

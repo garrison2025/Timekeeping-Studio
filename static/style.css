@@ -1381,3 +1381,26 @@ html:not([data-theme=dark]) #main :is(.panel,.workbench,.mini-tool,.sub,.options
 html:not([data-theme=dark]) #main .panel{background:#fffbf2}
 html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox],[type=radio]){background-color:#fffdf8;border-color:#d7c099;border-radius:10px;color:#2c3a26}
 }
+@media screen{
+ #main #editor-switch{display:block;margin:10px 0 16px;border-radius:24px;min-height:44px}
+ #main #editor-switch[hidden],body.simple-week #main .workbench,body.simple-week #main .hero :is(#shift-live,h1,.eyebrow,.privacy-dot){display:none!important}
+ body.simple-week #main .hero{padding:0;margin:0 0 10px;min-height:0}
+ body.simple-week .resume-card{display:inline-block;margin-bottom:12px}
+ #morning:not(:has(template))+.mast:not(:has(.compact-toggle)){display:none}
+ body:not([data-app=card],[data-app=biweek]) #main>.hero{padding:14px 0 22px;margin:0;min-height:auto}
+ body:not([data-app=card],[data-app=biweek]) #main>.hero h1{font:600 clamp(32px,4vw,52px)/1.05 "Newsreader",Georgia,serif;letter-spacing:-.03em;margin:8px 0 12px}
+ body:not([data-app=card],[data-app=biweek]) #main>.hero p{margin:8px 0;max-width:68ch}
+ body:not([data-app=card],[data-app=biweek]) #main>.hero .eyebrow{display:none}
+ body #main :is(.panel,.sub,dialog){border-radius:18px}
+ html[data-theme=light] body :is(dialog,.panel.mini-tool,.template-grid article){background:#fffaf0;color:#203e2a;border:1px solid #dfc399}
+ body dialog{max-width:min(94vw,680px);border-radius:20px}
+ body dialog::backdrop{background:#0b261b88}
+ body #main :is(select,textarea){border-radius:10px}
+ body #main [aria-invalid=true]{outline:2px solid #c45429;outline-offset:2px}
+ html[data-theme=dark] body #main :is(h1,h2,h3){font-family:"Newsreader",Georgia,serif}
+}
+@media(prefers-reduced-motion:no-preference){
+ @view-transition{navigation:auto}
+ ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+}
+@media print{#editor-switch,.resume-card{display:none!important}}

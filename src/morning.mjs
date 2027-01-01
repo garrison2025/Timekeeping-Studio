@@ -51,7 +51,7 @@ export function mountMorning(read,edit){
 
     var brow = document.createElement("div");
     brow.className = "block-row";
-    brow.innerHTML = '<span class="block-day">' + d.short + '</span><div class="block-track"></div>';
+    brow.innerHTML = '<button type="button" class="block-day">' + d.short + '</button><div class="block-track"></div>';
     blockEl.appendChild(brow);
 
     var rd = document.createElement("div");
@@ -203,7 +203,17 @@ export function mountMorning(read,edit){
     /* 骑车人：0h 在路口，40h 到终点旗，加班再往前探一点 */
     var prog = Math.max(0, Math.min(1.06, total / 2400));
     var pts = [[96,372],[238,350],[372,334],[492,328],[592,310],[634,306]];
-    if (window.innerWidth <= 760) pts = pts.map(function(pt){ return [120 + (pt[0] - 96) * 0.74, pt[1]]; });
+    const frame=$('#townCard').getBoundingClientRect();
+    const span=Math.min(720,378*frame.width/Math.max(1,frame.height));
+    const edge=(720-span)/2+34;
+    const mapX=x=>Math.max(edge,Math.min(720-edge,x));
+    if(frame.width){
+      const lo=mapX(96),hi=mapX(634);
+      const x=lo+(hi-lo)*Math.min(1,prog);
+      prog=(pts.findIndex((pt,i)=>i>0&&pt[0]>=x)-1);
+      prog=Math.max(0,Math.min(pts.length-2,prog));
+      prog=(prog+(x-pts[prog][0])/(pts[prog+1][0]-pts[prog][0]))/(pts.length-1);
+    }
     var seg = Math.min(pts.length - 2, Math.floor(prog * (pts.length - 1)));
     var segT = Math.min(1, prog * (pts.length - 1) - seg);
     var cx = pts[seg][0] + (pts[seg+1][0] - pts[seg][0]) * segT;
@@ -212,7 +222,7 @@ export function mountMorning(read,edit){
     if (cyclist) cyclist.setAttribute("transform", "translate(" + cx.toFixed(0) + "," + cy.toFixed(0) + ")");
     var cap = $("#sceneCaption");
     if (cap){
-      cap.innerHTML = empty
+      cap.innerHTML = sceneDay >= 0 && focus < 0 ? "<b>" + DAYS[sceneDay].name + "</b> · " + (errorField?.[0] === sceneDay ? "Check shift" : "Day off") : empty
         ? "A quiet town — <b>add a shift</b>, sun comes up"
         : (focus >= 0
             ? "<b>" + DAYS[focus].name + "</b> starts " + fmtClock(startMin)
@@ -243,9 +253,9 @@ export function mountMorning(read,edit){
    if($$('input',rows[i]).some(el=>el.validity.badInput))return;
    const row=rows[i],patch={in:$('.in',row).value,out:$('.out',row).value,meal:$('.brk',row).value};
    if(draft&&patch.in&&patch.out&&!read().hideRate&&!read().rows[i].rate)patch.rate=draft;
-   if(!edit(i,patch))jump(id('main'));
+   if(!edit(i,patch))setMode(true);
  }
- rowsEl.addEventListener('input',e=>{
+ blockEl.addEventListener('input',e=>{
    if(!e.target.validity.badInput)commit(rows.indexOf(e.target.closest('.day-row')));
  });
  $('#rate').onchange=e=>{
@@ -277,7 +287,7 @@ export function mountMorning(read,edit){
      id(target).click();
    };
  }
- $('#detailsLink').onclick=()=>{if(acceptSample())jump(id('main'));};
+
  $('#heroClockOut').onclick=$('#clockOutToggle').onclick=()=>jump(id('clock-out'));
  for(const btn of $$('[data-sample]'))btn.onclick=()=>{
    if(btn.dataset.sample==='retail'){location.href='/biweekly-time-card-calculator/';return;}
@@ -294,9 +304,85 @@ export function mountMorning(read,edit){
    target.click();
  };
  new MutationObserver(()=>say('#exportNote',id('export-msg').textContent)).observe(id('export-msg'),{childList:true,subtree:true,characterData:true});
- blockTracks.forEach((track,i)=>track.onclick=e=>{
-   if(!e.target.closest('.time-block'))$('.in',rows[i]).focus();
+ const main=id('main'),editor=main.querySelector('.workbench'),host=root.host;
+ const switcher=document.createElement('button');
+ switcher.id='editor-switch';switcher.type='button';switcher.className='secondary';
+ main.prepend(switcher);
+ const resume=editor.querySelector('.resume-card');
+ if(resume)switcher.after(resume);
+ let advanced=!!location.search||!!location.hash, chosen=-1;
+ function mode(){
+   const detailed=advanced||!visible;
+   editor.hidden=!detailed;
+   host.toggleAttribute('data-detail',detailed);
+   document.body.classList.toggle('simple-week',!detailed);
+   switcher.hidden=!visible;
+   switcher.textContent=detailed?'← Back to week at a glance':showingSample?'Start blank in detailed editor':'Open detailed editor';
+   switcher.setAttribute('aria-expanded',String(detailed));
+   $('#detailsLink').textContent=showingSample?'Use example in detailed editor':'Dates & advanced settings';
+ }
+ function setMode(next){
+   if(next&&showingSample)edit('blank');
+   advanced=next;mode();
+   const target=next?main:$('#bench');
+   jump(target);
+ }
+ switcher.onclick=()=>setMode(!advanced);
+ $('#detailsLink').onclick=()=>{if(acceptSample())setMode(true);};
+ function revealHash(){
+   const target=id(location.hash.slice(1));
+   if(target&&editor.contains(target)){setMode(true);jump(target);}
+ }
+ window.addEventListener('hashchange',revealHash);
+ const notice=document.createElement('div');
+ notice.className='entry-notice';notice.setAttribute('role','status');
+ $('.summary').before(notice);
+ const focusIssue=document.createElement('button');
+ focusIssue.type='button';focusIssue.className='chip';
+ notice.after(focusIssue);
+ let errorField=null;
+ function selectDay(i,focus=false){
+   chosen=i;sceneDay=i;
+   rows.forEach((row,j)=>{
+     row.hidden=j!==i;
+     const parent=blockTracks[j].parentElement;
+     parent.classList.toggle('picked',j===i);
+     $('.block-day',parent).setAttribute('aria-expanded',String(j===i));
+   });
+   updateScene();
+   if(i<0)return;
+   if(focus)$(focus===true?'.in':focus,rows[i]).focus({preventScroll:true});
+   const rect=rows[i].getBoundingClientRect();
+   if(rect.bottom>innerHeight||rect.top<0)rows[i].scrollIntoView({block:'nearest'});
+ }
+ focusIssue.onclick=()=>{if(errorField)selectDay(...errorField);};
+ blockTracks.forEach((track,i)=>{
+   const parent=track.parentElement,btn=$('.block-day',parent);
+   rows[i].id='entry-'+i;rows[i].hidden=true;
+   parent.append(rows[i]);
+   btn.setAttribute('aria-controls',rows[i].id);
+   btn.setAttribute('aria-expanded','false');
+   btn.onclick=()=>selectDay(chosen===i?-1:i);
+   track.onclick=e=>{if(!e.target.closest('.time-block'))selectDay(i);};
+   const info=document.createElement('span');info.className='track-info';parent.append(info);
  });
+ const now=$('#rulerScale').appendChild(document.createElement('b'));
+ now.className='now-marker';now.textContent='NOW';
+ function tick(){
+   const date=new Date(),x=pct(date.getHours()*60+date.getMinutes())+'%';
+   blockEl.style.setProperty('--now',x);
+   now.style.left='clamp(17px,'+x+',calc(100% - 17px))';
+ }
+ tick();setInterval(tick,15000);
+ document.addEventListener('visibilitychange',tick);
+ new ResizeObserver(()=>updateScene()).observe($('#townCard'));
+ const reports=$$('[data-export],#copySummary');
+ root.addEventListener('click',e=>{
+   if(!visible||!e.target.closest('[data-export],#copySummary'))return;
+   if(errorField){
+     e.stopImmediatePropagation();selectDay(...errorField);
+   }
+ },true);
  function render(card,result,sample,demo=false){
    showingSample=demo;
    $('#demoActions').hidden=!demo;
@@ -306,6 +392,9 @@ export function mountMorning(read,edit){
    $('.sample-badge').hidden=!sample;
    visible=card.mode==='weekly'&&card.rows.length===7&&card.rows.every((r,i)=>r.kind==='work'&&!r.breakRanges&&!r.overnight&&Date.parse(r.date)===Date.parse(card.start)+86400000*i);
    $('#panel-timecard').hidden=!visible;
+   mode();
+   if(cardId!==card.id&&chosen!==-1)selectDay(-1);
+   if(cardId!==card.id)draft='';
    $('.status-badge').setAttribute('aria-live','polite');
    if(cardId!==card.id||card.hideRate||!visible){draft='';$('#rate').value='';sceneDay=-1;}
    cardId=card.id;
@@ -324,6 +413,8 @@ export function mountMorning(read,edit){
    const total=result.totalMinutes||0, ot=result.valid&&card.federalOvertime?result.weeks.reduce((sum,w)=>sum+w.overtime,0):0,reg=total-ot;
    const gross=card.hideRate?'Hidden':!total||result.grossCents==null?'—':fmtMoney(result.grossCents/100);
    let running=0;
+   errorField=null;
+   const firstIssue=result.errors?.[0];
    const perDay=card.rows.map((r,i)=>{
      const line=result.lines.find(l=>l.index===i),paid=line?.worked||0;
      const date=new Date(r.date+'T12:00Z'),name=date.toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'}),short=name.slice(0,3);
@@ -338,19 +429,40 @@ export function mountMorning(read,edit){
        if(root.activeElement!==el)el.value=v||'';
      }
      const issue=result.errors?.find(x=>x.index===i);
+     const target=!r.in?'.in':!r.out?'.out':issue?.focusKey==='meal'?'.brk':'.in';
+     if( issue&&!errorField)errorField=[i,target];
+     const parent=blockTracks[i].parentElement;
+     $('.block-day',parent).setAttribute('aria-label',name+' · '+(issue?'Check shift':paid?fmtH(paid):'Add shift'));
+     parent.classList.toggle('needs-check',!!issue);
+     $('.track-info',parent).textContent=issue?'Check shift':paid?r.in+' – '+r.out+(line.isOvernight?' +1d':'')+'  ·  '+fmtH(paid):'';
      row.classList.toggle('error',!!issue);
+     $$('input',row).forEach(el=>{
+       el.setAttribute('aria-invalid',String(!!issue&&el.matches(target)));
+       el.setAttribute('aria-describedby','warning-'+i);
+     });
+     $('.row-warn',row).id='warning-'+i;
      $('.row-warn',row).textContent=issue?.message||'';
      $('.t-hm',row).textContent=fmtHM(paid);$('.t-dec',row).textContent=fmtH(paid);
      running+=paid;
      return {inn:parseTime(r.in),out:parseTime(r.out),brk:Number(r.meal)||0,paid,overnight:line?.isOvernight,otPart:ot&&result.weeks.length===1?Math.max(0,Math.min(paid,running-reg)):0};
    });
    const crossDay=perDay.some(d=>d.overnight);
+   if(!total&&result.valid)errorField=[0,'.in'];
+   if(!result.valid&&!errorField)errorField=[0,'.in'];
+   notice.hidden=result.valid;
+   notice.textContent=result.valid?'':DAYS[errorField[0]].name+' · '+(firstIssue?.message||result.message||'Review time entries')+(running?' · Completed shifts: '+fmtH(running):'');
+   focusIssue.hidden=!errorField;
+   focusIssue.textContent=!result.valid?'Fix '+DAYS[errorField[0]].short+' entry':'Add a shift';
+   reports.forEach(button=>button.setAttribute('aria-disabled',String(!!errorField)));
+   $('.ot-track').hidden=!result.valid||!card.federalOvertime;
+   $('#odometer').hidden=!result.valid;
+   $('.sum-rows').hidden=!result.valid;
    updateOdometer(total);
    say('#srTotal',result.valid?fmtH(total)+' worked':'Check entries');
-   say('#sumTotal',fmtH(total));say('#sumTotalHM',result.valid?fmtHM(total):'Check entries');
+   say('#sumTotal',fmtH(total));say('#sumTotalHM',result.valid?fmtHM(total):'Pending');
    say('#sumReg',fmtH(reg));say('#sumOt',card.federalOvertime?fmtH(ot):'Off');
    say('#sumGross',gross);say('#dialGross',gross);
-   say('#formula',!result.valid?result.errors[0]?.message:card.interval!==1?'Totals use exact punches. See rounding preview in detailed settings.':!card.federalOvertime?'Straight time only. Enable overtime to estimate the weekly premium.':'Weekly overtime estimate based on entered shifts.');
+   say('#formula',!result.valid?'Complete the highlighted shift before exporting.':card.interval!==1?'Totals use exact punches. See rounding preview in detailed settings.':!card.federalOvertime?'Straight time only. Enable overtime to estimate the weekly premium.':'Weekly overtime estimate based on entered shifts.');
    say('#otLabelLeft',fmtH(reg));say('#otLabelRight',fmtH(ot)+' OT');
    $('#barReg').style.width=Math.min(reg/2880*100,100)+'%';
    $('#barOt').style.width=Math.min(ot/2880*100,100-reg/2880*100)+'%';
@@ -365,7 +477,10 @@ export function mountMorning(read,edit){
     $("#dialNum").textContent = fmtH(total);
     $("#dialRegVal").textContent = fmtH(reg);
     $("#dialOtVal").textContent = card.federalOvertime?fmtH(ot):"Off";
-    if(!result.valid)$("#dialNum").textContent="Check";
+    if(!result.valid){
+      $('#dialNum').textContent='Check';
+      $('#dialRegVal').textContent=$('#dialOtVal').textContent='—';
+    }
     var badge = $("#otBadge");
     var hadOt = badge.classList.contains("show");
     badge.classList.toggle("show", ot > 0);
@@ -419,14 +534,15 @@ export function mountMorning(read,edit){
             '<span class="block-tip" aria-hidden="true">' + tipText + "</span>";
           if($(".ot-part",block))$(".ot-part",block).style.width=d.otPart/d.paid*100+"%";
           if(gap){const g=$(".break-gap",block);g.style.width=d.brk/spanMin*100+"%";g.style.left=(spanMin-d.brk)/2/spanMin*100+"%";}
+          block.classList.toggle('brief',width<24);
           track.appendChild(block);
         });
       }
 
-      var nowD = new Date();
+      
       var nowLine = document.createElement("div");
       nowLine.className = "now-line";
-      nowLine.style.left = pct(nowD.getHours() * 60 + nowD.getMinutes()) + "%";
+
       track.appendChild(nowLine);
     });
 
@@ -452,6 +568,7 @@ export function mountMorning(read,edit){
     var inn0 = parseTime($(".in", rows[i]).value), out0 = parseTime($(".out", rows[i]).value);
     if (inn0 === null || out0 === null) return;
     var dur = out0 - inn0; if (dur < 0) dur += 1440;
+    sceneDay=i;updateScene();
     var x0 = e.clientX, moved = false, lastDm = null;
     var dragTip = $("#dragTip");
     block.classList.add("dragging");
@@ -459,7 +576,8 @@ export function mountMorning(read,edit){
     var mode = e.clientX - br.left < 14 ? "in" : (br.right - e.clientX < 14 ? "out" : "move");
     function onMove(ev){
       var dm = Math.round(((ev.clientX - x0) / rect.width * 1440) / 15) * 15;
-      if (dm !== 0) moved = true;
+      if (dm===lastDm||(!moved&&dm===0))return;
+      moved=true;
       if (dm !== lastDm){
         lastDm = dm;
         track.classList.add("snap");
@@ -492,10 +610,7 @@ export function mountMorning(read,edit){
       if (dragTip) dragTip.classList.remove("show");
       var nb2 = track.querySelector(".time-block");
       if (nb2) nb2.classList.remove("dragging");
-      if (!moved){
-        rows[i].scrollIntoView({behavior:"smooth", block:"center"});
-        var inp = $(".in", rows[i]); if (inp) inp.focus({preventScroll:true});
-      }
+      selectDay(i);
     }
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
@@ -512,8 +627,7 @@ export function mountMorning(read,edit){
     var dur = out0 - inn0; if (dur < 0) dur += 1440;
     if (e.key === "Enter" || e.key === " "){
       e.preventDefault();
-      rows[i].scrollIntoView({behavior:"smooth", block:"center"});
-      $(".in", rows[i]).focus({preventScroll:true});
+      selectDay(i,true);
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight"){
       e.preventDefault();
       var dm = (e.key === "ArrowRight" ? 15 : -15);

@@ -126,6 +126,12 @@ def run(engine, base, mode):
             response = page.goto(base + path, wait_until="load")
             assert response and response.ok, path
             if ready == "#examples > summary":
+                if path == "/":
+                    expect(page.locator("#morning .time-block")).to_have_count(6)
+                    page.locator("#morning .block-day").nth(5).click()
+                    expect(page.locator("#morning #entry-5")).to_be_visible()
+                    expect(page.locator("#morning #entry-0")).to_be_hidden()
+                    page.locator("#editor-switch").click()
                 expect(page.locator(".chosen input").first).to_be_visible()
                 page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
             expect(page.locator(ready).first).to_be_visible()

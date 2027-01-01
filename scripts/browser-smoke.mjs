@@ -59,6 +59,7 @@ async function tab(browserContextId){
  async function go(path,required){
   const url=base+path; await cmd('Page.navigate',{url});
   await until('location.href==='+JSON.stringify(url)+' && document.readyState==="complete" && Boolean(document.querySelector('+JSON.stringify(required)+'))',path);
+  if(path==='/')await js("document.querySelector('body.simple-week #editor-switch')?.click()");
  }
  async function fill(selector,value){
   await js('(()=>{const el=document.querySelector('+JSON.stringify(selector)+'); if(!el)throw new Error("Missing field");el.focus();el.value='+JSON.stringify(value)+';el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));})()');
