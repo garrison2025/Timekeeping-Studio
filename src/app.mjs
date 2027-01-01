@@ -520,10 +520,19 @@ if(page==='card'){
   let interacted=false;
   const onInteraction=()=>{interacted=true;};
   for(const event of ['pointerdown','keydown'])window.addEventListener(event,onInteraction,true);
-  Promise.all([ready,loaded]).then(()=>requestAnimationFrame(()=>{
-    for(const event of ['pointerdown','keydown'])window.removeEventListener(event,onInteraction,true);
-    if(!interacted && location.hash===initialHash)revealTool();
-  }));
+  Promise.all([ready,loaded]).then(()=>{
+    const position=()=>{
+      if(!interacted && initialHash && location.hash===initialHash)revealTool();
+    };
+    position();
+    // WebKit may reset focus to the document after its native fragment scroll.
+    // Don't depend on animation frames in a background tab.
+    setTimeout(()=>{
+      const active=document.activeElement;
+      if(active===document.body || active?.id===initialHash.slice(1))position();
+      for(const event of ['pointerdown','keydown'])window.removeEventListener(event,onInteraction,true);
+    },250);
+  });
   window.addEventListener('hashchange',revealTool);
   shortcuts.addEventListener('click',event=>{
     const link=event.target.closest('a');
