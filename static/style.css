@@ -1400,7 +1400,7 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  html[data-theme=dark] body #main :is(h1,h2,h3){font-family:"Newsreader",Georgia,serif}
 }
 @media(prefers-reduced-motion:no-preference){
- @view-transition{navigation:auto}
- ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+ @keyframes page-arrival{from{opacity:.88}to{opacity:1}}
+ body #main{animation:page-arrival .16s ease-out}
 }
 @media print{#editor-switch,.resume-card{display:none!important}}
