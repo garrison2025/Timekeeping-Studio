@@ -377,7 +377,18 @@ export function mountMorning(read,edit){
  }
  tick();setInterval(tick,15000);
  document.addEventListener('visibilitychange',tick);
- new ResizeObserver(([entry])=>{entry.target.toggleAttribute('data-compact',entry.contentRect.width<540);updateScene();}).observe($('#townCard'));
+ const townFrame=$('#townCard');
+ townFrame.toggleAttribute('data-compact',townFrame.clientWidth<540);
+ // Defer changes to card height until after resize notifications are delivered.
+ let resizeFrame=0;
+ new ResizeObserver(()=>{
+   if(resizeFrame)return;
+   resizeFrame=requestAnimationFrame(()=>{
+     resizeFrame=0;
+     townFrame.toggleAttribute('data-compact',townFrame.clientWidth<540);
+     updateScene();
+   });
+ }).observe(townFrame);
  const reports=$$('[data-export],#copySummary');
  root.addEventListener('click',e=>{
    if(!visible||!e.target.closest('[data-export],#copySummary'))return;
