@@ -1473,7 +1473,7 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body[data-app=card] #main .guidebook>section{margin-top:38px;padding-top:36px;border-color:var(--rule)}
  body[data-app=card] #main .guidebook :is(summary,table,td,th){font-family:var(--ui);letter-spacing:normal;font-variant-numeric:tabular-nums}
  body[data-app=card] #main .guidebook summary{font:var(--row);padding:17px 0;letter-spacing:-.01em}
- body[data-app=card] #main .guidebook details{border-color:var(--rule)}
+ body[data-app=card] #main .guidebook details{border-color:var(--rule);background:transparent}
  body[data-app=card] #main .guidebook summary:after{color:var(--title);font:500 21px/1 var(--ui)}
  body[data-app=card] #main .guidebook .shift-source{font-size:14px;margin-top:16px}
  body[data-app=card] #main .shift-compare{background:var(--surface);border-color:var(--rule)}
