@@ -1,4 +1,4 @@
-import {mountMorning} from './morning.mjs';
+import {mountMorning} from './morning.mjs?v=week2';
 import {count as countAction,countReport} from './activity.mjs?v=4';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
@@ -1015,7 +1015,39 @@ export async function startWorkbench(bi){
   periodButton.onclick=()=>periodButton.setAttribute('aria-expanded',String(periodButton.getAttribute('aria-expanded')!=='true'));
   narrow.addEventListener('change',nameTools);
   nameTools();
-  const renderMorning=mountMorning(()=>state, (index,patch)=>{
+  // Keep the supplied initial illustration fully interactive, outside the saved card.
+  let townPreview=null;
+  if(!bi&&!location.search&&!location.hash&&state.mode==='weekly'&&!state.rev){
+    townPreview=blankCard('weekly',state.start);
+    townPreview.federalOvertime=true;
+    townPreview.rows.slice(0,6).forEach((row,i)=>Object.assign(row,{
+      in:'09:00',out:i===5?'13:00':'17:30',meal:i===5?'0':'30',rate:'20'
+    }));
+  }
+  const drawPreview=()=>renderMorning(townPreview,calculateStoredTimecard(townPreview),true,true);
+  const renderMorning=mountMorning(()=>townPreview||state, (index,patch)=>{
+    if(townPreview){
+      if(index==='blank'){
+        townPreview=null;
+        renderMorning(state,result,exampleCard(state));
+        return true;
+      }
+      if(index==='use'){
+        if(dirty||busy||ruleSaving||unfinishedInputs().length||state.rev)return false;
+        state=townPreview;townPreview=null;
+        update(true);
+        return true;
+      }
+      if(index==='rate'){
+        for(const row of townPreview.rows)if(row.in&&row.out)row.rate=patch;
+      }else if(index==='applyMonday'){
+        for(let i=1;i<5;i++)townPreview.rows[i]={...townPreview.rows[0],date:townPreview.rows[i].date};
+      }else if(['hideRate','federalOvertime','interval'].includes(index)){
+        townPreview[index]=patch;
+      }else Object.assign(townPreview.rows[index],patch);
+      drawPreview();
+      return true;
+    }
     if(blockUnfinishedRepaint()||ruleSaving)return false;
     if(index==='rate'){
       if(state.hideRate)return false;
@@ -1215,7 +1247,9 @@ export async function startWorkbench(bi){
     refreshEstimate(state,result);
     syncGrid(result);
     syncExportAvailability();
-    renderMorning(state,result,exampleCard(state));
+    if(townPreview&&(dirty||state!==loaded.card||state.rev||unfinishedInputs().length))townPreview=null;
+    if(townPreview)drawPreview();
+    else renderMorning(state,result,exampleCard(state));
   }
   function syncExportAvailability(){
     const ok=!ruleSaving&&result?.valid&&result.lines.length>0&&

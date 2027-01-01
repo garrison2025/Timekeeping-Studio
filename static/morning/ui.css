@@ -1039,3 +1039,9 @@ html{
 }
 :host #twoWeeks{margin-top:18px}
 :host #twoWeeks .wc-hours{font-size:clamp(24px,3vw,38px)}
+:host #demoActions{display:flex;gap:8px;flex-wrap:wrap}
+:host #demoActions .btn{min-height:34px;padding:6px 12px;font-size:13px}
+@media(max-width:760px){
+ :host .bench-head .sample-badge:not([hidden]){display:inline-flex}
+ :host #demoActions{width:100%}
+}

@@ -227,8 +227,10 @@ export function mountMorning(read,edit){
    for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
    el.scrollIntoView({block:'start'});
  };
+ let showingSample=false;
  const status=id('save-state');
  const updateStatus=()=>{
+   if(showingSample)return;
    const msg=status.textContent;
    $('.status-badge').textContent=/^Saved/.test(msg)?'Saved':/Unsaved|saving/i.test(msg)?'Saving…':/failed|unable|conflict/i.test(msg)?'Check storage':'Draft';
    $('.status-badge').title=msg;
@@ -253,14 +255,29 @@ export function mountMorning(read,edit){
    draft=field.value;
    if(read().rows.some(r=>r.in&&r.out))edit('rate',draft);
  };
+ $('#startBlank').onclick=()=>edit('blank');
+ $('#useShifts').onclick=()=>edit('use');
+ function acceptSample(){
+   return !showingSample||(confirm('Use these example shifts as a new time card and save them in this browser?')&&edit('use'));
+ }
  $('#roundPreview').onchange=e=>{
+   if(showingSample)return edit('interval',Number(e.target.value));
    const control=id('rounding');control.value=e.target.value;
    control.dispatchEvent(new Event('change',{bubbles:true}));
  };
  for(const [key,target] of Object.entries({hidePay:'hide-rate',otChoice:'federal',applyMonday:'apply-monday',copyLast:'copy-prior',copySummary:'copy-summary'})){
-   $('#'+key).onclick=()=>id(target).click();
+   $('#'+key).onclick=e=>{
+     if(showingSample){
+       if(key==='hidePay')return edit('hideRate',e.target.checked);
+       if(key==='otChoice')return edit('federalOvertime',e.target.checked);
+       if(key==='applyMonday')return edit(key);
+       if(key==='copyLast')edit('blank');
+       if(key==='copySummary'&&!acceptSample())return;
+     }
+     id(target).click();
+   };
  }
- $('#detailsLink').onclick=()=>jump(id('main'));
+ $('#detailsLink').onclick=()=>{if(acceptSample())jump(id('main'));};
  $('#heroClockOut').onclick=$('#clockOutToggle').onclick=()=>jump(id('clock-out'));
  for(const btn of $$('[data-sample]'))btn.onclick=()=>{
    if(btn.dataset.sample==='retail'){location.href='/biweekly-time-card-calculator/';return;}
@@ -269,6 +286,7 @@ export function mountMorning(read,edit){
  for(const btn of $$('[data-export]'))btn.onclick=()=>{
    const invalid=visible&&$$('input').find(el=>!el.checkValidity());
    if(invalid){invalid.reportValidity();return;}
+   if(!acceptSample())return;
    const target=id(btn.dataset.export==='pdf'?'print':btn.dataset.export);
    if(!target||target.disabled||!read().rows.some(r=>r.in&&r.out)){
      jump(visible?rowsEl:id('main'));if(visible)($('.error input')||$('.in')).focus({preventScroll:true});return;
@@ -279,7 +297,12 @@ export function mountMorning(read,edit){
  blockTracks.forEach((track,i)=>track.onclick=e=>{
    if(!e.target.closest('.time-block'))$('.in',rows[i]).focus();
  });
- function render(card,result,sample){
+ function render(card,result,sample,demo=false){
+   showingSample=demo;
+   $('#demoActions').hidden=!demo;
+   $('.status-badge').hidden=demo;
+   $('.dial-label').textContent=demo?'Sample week · on the dial':'This week · on the dial';
+   if(!demo)updateStatus();
    $('.sample-badge').hidden=!sample;
    visible=card.mode==='weekly'&&card.rows.length===7&&card.rows.every((r,i)=>r.kind==='work'&&!r.breakRanges&&!r.overnight&&Date.parse(r.date)===Date.parse(card.start)+86400000*i);
    $('#panel-timecard').hidden=!visible;
