@@ -1404,3 +1404,18 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body #main{animation:page-arrival .16s ease-out}
 }
 @media print{#editor-switch,.resume-card{display:none!important}}
+
+/* Use display type for section titles, text type for instructions and controls. */
+@media screen{
+ body #main :is(h1,h2,h3){text-wrap:balance}
+ body #main .guidebook :is(h2,h3),body #main .panel>h2{font:600 clamp(24px,2.25vw,32px)/1.16 "Newsreader",Georgia,serif;letter-spacing:-.025em}
+ body #main :is(.guidebook,.panel,.hero,.template-grid) p{line-height:1.6;text-wrap:pretty}
+ body #main .guidebook p:not(.shift-total),body #main>.hero p:not(.eyebrow){font-size:clamp(16px,1.28vw,18px);max-width:64ch}
+ body #main .guidebook summary{font-size:16px;font-weight:630;line-height:1.45}
+ body #main :is(.panel,.sub) :is(label,summary){line-height:1.4;letter-spacing:normal}
+ body #main :is(.hint,.muted,small){line-height:1.5}
+ body #main :is(input,output,td,.shift-total){font-variant-numeric:tabular-nums}
+ body #main input:is([type=number],[type=date],[type=time]){font-family:"Public Sans",system-ui,sans-serif}
+ body #main .hero h1{line-height:1.1}
+ body footer{line-height:1.5}
+}

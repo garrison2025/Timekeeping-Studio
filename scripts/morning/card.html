@@ -2,16 +2,16 @@
     <div class="hero">
       <div class="hero-copy">
         <span class="eyebrow">Weekly time card calculator</span>
-        <div class="town-title" role="heading" aria-level="2">Your week, tallied <em>on the</em> <span class="accent">clock.</span></div>
-        <p class="lede">From the first punch to Friday's last light: copy last week, fix the odd shift, and watch the town turn to dusk when overtime kicks in — then send a clean timesheet, with or without your pay rate on it.</p>
+        <div class="town-title" role="heading" aria-level="1">Your week, <em>on the <span class="accent">clock.</span></em></div>
+        <p class="lede">Enter your shifts to see hours, overtime and estimated pay. Export your time card with or without pay details.</p>
         <div class="hero-cta">
           <button class="btn primary big" type="button" data-export="pdf">Export timesheet</button>
-          <button class="btn plum big" type="button" id="heroClockOut">What time can I clock out?</button>
+          <button class="btn plum big" type="button" id="heroClockOut">Find my clock-out time</button>
         </div>
         <div class="trust-row">
           <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>No account needed</span>
           <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Runs in your browser</span>
-          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Hide pay before you share</span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Optional pay details</span>
         </div>
         
       </div>
@@ -209,7 +209,7 @@
     <div class="bench" id="bench">
       <div class="bench-head">
         <div>
-          <h2 class="bench-title">Weekly Time Card</h2>
+          <h2 class="bench-title">Weekly time card</h2>
           <div class="bench-sub"></div>
         </div>
         <span class="sample-badge" hidden>Sample data</span>
@@ -265,12 +265,12 @@
         </div>
 
         <aside class="bench-right" aria-label="Week at a glance and totals">
-          <div class="rail-title"><h3>Week at a glance</h3><span>one sky per day · drag the sunlit shift</span></div>
+          <div class="rail-title"><h3>Week at a glance</h3><span>Select a day to edit or drag a shift to move it.</span></div>
           <div class="ruler-head" aria-hidden="true"><span></span><div class="ruler-scale" id="rulerScale"></div></div>
           <div class="block-rows" id="blockRows"></div>
           <div class="rail-legend">
-            <span><i data-paint="paint2"></i>Overtime portion (past 40h)</span>
-            <span><i data-paint="paint3"></i>Paid shift block</span>
+            <span><i data-paint="paint2"></i>Overtime after 40 hours</span>
+            <span><i data-paint="paint3"></i>Paid time</span>
             <span><i data-paint="paint4"></i>Unpaid break</span>
           </div>
 
