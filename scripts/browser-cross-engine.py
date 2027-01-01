@@ -19,7 +19,11 @@ def check_card_controls(page, base, mobile):
     page.goto(base + "/biweekly-time-card-calculator/?template=biweekly")
     expect(page.locator("#shift-13")).to_be_attached()
     if mobile:
-        page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
+        page.locator(".edit-period").click()
+        expect(page.locator("#period-start")).to_be_visible()
+        page.locator(".day-picker").first.locator("button").nth(6).click()
+        expect(page.locator("#shift-6 .fold-day")).to_have_attribute("aria-expanded", "true")
+    page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
     # Set a stable Monday and exercise the same input/change listeners as the picker.
     def edit(selector, value):
         page.locator(selector).evaluate("""(el, value) => {
@@ -121,7 +125,7 @@ def run(engine, base, mode):
         def go(path, ready):
             response = page.goto(base + path, wait_until="load")
             assert response and response.ok, path
-            if mobile and ready == "#examples > summary":
+            if ready == "#examples > summary":
                 expect(page.locator(".chosen input").first).to_be_visible()
                 page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
             expect(page.locator(ready).first).to_be_visible()
@@ -145,7 +149,8 @@ def run(engine, base, mode):
         expect(page.locator("#clock-out > summary")).to_be_focused()
         page.locator("#clockform [name=completed]").fill("2:15")
         if mobile:
-            page.locator('.compact-toggle[aria-controls="tool-shortcuts"]').click()
+            page.locator(".mast > .wrap > .compact-toggle").click()
+        page.locator('.compact-toggle[aria-controls="tool-shortcuts"]').click()
         page.locator('#tool-shortcuts a[href="#duration-converter"]').click()
         expect(page.locator("#duration-value")).to_be_visible()
         page.locator("#duration-converter > summary").click()
