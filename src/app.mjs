@@ -512,8 +512,15 @@ if(page==='card'){
   // WebKit can move focus to the fragment after the module finishes.
   const loaded=document.readyState==='complete'?Promise.resolve():
     new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+  // Native fragment focus can land on the summary while the details are
+  // still closed. Only real user interaction should cancel initial navigation.
+  const initialHash=location.hash;
+  let interacted=false;
+  const onInteraction=()=>{interacted=true;};
+  for(const event of ['pointerdown','keydown'])window.addEventListener(event,onInteraction,true);
   Promise.all([ready,loaded]).then(()=>requestAnimationFrame(()=>{
-    if(document.activeElement===document.body||document.activeElement.id===location.hash.slice(1))revealTool();
+    for(const event of ['pointerdown','keydown'])window.removeEventListener(event,onInteraction,true);
+    if(!interacted && location.hash===initialHash)revealTool();
   }));
   window.addEventListener('hashchange',revealTool);
   shortcuts.addEventListener('click',event=>{
