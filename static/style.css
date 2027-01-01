@@ -1518,3 +1518,96 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body[data-app=card] #main .guidebook td{word-break:normal;overflow-wrap:normal}
  body[data-app=card] #main .guidebook td:first-child{white-space:normal;text-wrap:balance}
 }
+
+/* Shared reading and control styles for the calculators and reference pages. */
+@media screen{
+ body[data-app]{
+  --studio-text:"Public Sans",system-ui,sans-serif;
+  --studio-display:"Newsreader",Georgia,serif;
+  --studio-title:#194a30;--studio-text-soft:#495948;
+  --studio-card:#fffbf3;--studio-rule:#dfcba9;
+  font-family:var(--studio-text)
+ }
+ html[data-theme=dark] body[data-app]{
+  --studio-title:#faf3df;--studio-text-soft:#cad8c9;
+  --studio-card:#192d24;--studio-rule:#435849
+ }
+ body[data-app]:not(.simple-week) #main>.hero h1{
+  font:590 clamp(36px,3.7vw,50px)/1.1 var(--studio-display);
+  letter-spacing:-.035em;color:var(--studio-title);margin-block:8px;overflow-wrap:break-word
+ }
+ body[data-app] #main>.hero p{font:420 clamp(16px,1.25vw,18px)/1.55 var(--studio-text);color:var(--studio-text-soft);max-width:66ch}
+ body[data-app] #main>.hero .task-links{gap:8px 20px;margin:4px 0 0}
+ body[data-app] #main>.hero .task-links a{font:600 15px/1.45 var(--studio-text)}
+ body[data-app] #main>.hero #formats,body[data-app] #main>.hero button.compact-toggle{
+  font:600 14px/1.4 var(--studio-text);border:1px solid var(--studio-rule);background:var(--studio-card);
+  color:var(--studio-title);border-radius:12px;min-height:44px;padding:10px 15px;box-shadow:none
+ }
+ body[data-app] #main>.hero button.secondary:hover{border-color:currentColor}
+ body[data-app] #main>.panel:not(.workbench,.mini-tool),body[data-app] #main>.template-grid article.panel,
+ body[data-app] #main>section:has(>.reading-row){
+  background:var(--studio-card);border:1px solid var(--studio-rule);border-radius:18px;
+  box-shadow:none;color:var(--ink);font-family:var(--studio-text)
+ }
+ body[data-app] #main :is(.panel,.template-grid,.draft-tools) :is(input,button,select,textarea,label,summary,table){
+  font-family:var(--studio-text);font-variant-numeric:tabular-nums
+ }
+ body[data-app] #main>.panel:not(.workbench)>h2,body[data-app] #main .template-grid article.panel h2,
+ body[data-app] #main .group-head #archive-title{
+  font:600 clamp(25px,2.2vw,31px)/1.15 var(--studio-display);
+  color:var(--studio-title);letter-spacing:-.025em
+ }
+ body[data-app] #main>section:has(>.reading-row){
+  display:block;width:100%;max-width:none;padding:0 clamp(20px,2.4vw,32px);
+  margin:20px 0;box-sizing:border-box;overflow-wrap:anywhere
+ }
+ body[data-app] #main .reading-row{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.05fr);
+  gap:clamp(24px,4vw,56px);padding:clamp(23px,2.3vw,32px) 0;align-items:start
+ }
+ body[data-app] #main .reading-row+.reading-row{border-top:1px solid var(--studio-rule)}
+ body[data-app] #main .reading-row>h2{
+  font:600 clamp(24px,2vw,28px)/1.18 var(--studio-display);letter-spacing:-.022em;
+  margin:0;padding:0;color:var(--studio-title);text-wrap:balance;scroll-margin-top:20px
+ }
+ body[data-app] #main .reading-copy{
+  font:400 16px/1.64 var(--studio-text);color:var(--studio-text-soft);min-width:0;max-width:77ch;font-variant-numeric:tabular-nums
+ }
+ body[data-app] #main .reading-copy :is(p,ol,ul){font:inherit;line-height:1.64;color:inherit;margin:0;max-width:none;text-wrap:pretty}
+ body[data-app] #main .reading-copy :is(ol,ul){padding-left:1.4em}
+ body[data-app] #main .reading-copy :is(p,ol,ul,div,label)+:is(p,ol,ul,div,label){margin-top:12px}
+ body[data-app] #main .reading-copy h3{font:650 18px/1.35 var(--studio-text);color:var(--studio-title);letter-spacing:-.01em;margin:24px 0 6px}
+ body[data-app] #main .reading-copy :is(strong,b){font-weight:650;color:var(--ink)}
+ body[data-app] #main .reading-copy a{text-decoration-thickness:1px;text-underline-offset:3px}
+ body[data-app]:not([data-app=card]) #main>details.mini-tool[id]{
+  --pad:clamp(16px,2vw,26px);border-radius:18px;border:1px solid var(--studio-rule);
+  background:var(--studio-card);box-shadow:none;font:400 16px/1.58 var(--studio-text);margin-block:20px
+ }
+ body[data-app]:not([data-app=card]) #main>.mini-tool>summary{
+  font:610 17px/1.45 var(--studio-text);letter-spacing:-.01em;padding-block:14px;gap:14px;
+  min-height:62px;color:var(--studio-title);border-radius:inherit
+ }
+ body[data-app]:not([data-app=card]) #main>.mini-tool>summary svg{width:19px;height:19px;padding:7px;border-radius:10px}
+ body[data-app] footer.foot{font:450 14px/1.6 var(--studio-text);padding-block:24px;gap:14px;border-color:var(--studio-rule)}
+ body[data-app] footer.foot a{text-underline-offset:4px;font-weight:550}
+ body[data-app=missing] #main{margin:clamp(40px,8vw,100px) auto}
+ body[data-app=missing] #main>.panel{padding:clamp(22px,4vw,54px)}
+ body[data-app=missing] #main h1{font:600 clamp(34px,4vw,50px)/1.12 var(--studio-display);color:var(--studio-title)}
+}
+@media screen and (max-width:860px){
+ body[data-app] #main .reading-row{grid-template-columns:minmax(0,1fr);gap:12px;padding-block:22px}
+ body[data-app] #main .reading-row>h2{text-wrap:pretty}
+ body[data-app] #main>section:has(>.reading-row){padding-inline:clamp(16px,4vw,24px)}
+ body[data-app] #main .reading-copy{max-width:none}
+ body[data-app]:not(.simple-week) #main>.hero h1{font-size:clamp(30px,5vw,38px)}
+ body[data-app]:not(.simple-week) #main>.hero:has(#shift-live) h1{font-size:clamp(21px,4.6vw,32px)}
+ body[data-app]:not([data-app=card]) #main>.mini-tool>summary{font-size:16px;gap:10px}
+}
+@media screen{
+ body[data-app=missing] .mast .wrap{justify-content:space-between;flex-wrap:wrap;gap:10px;padding-block:14px}
+ body[data-app=missing] .mast .brand{font:600 21px/1.2 var(--studio-display);color:var(--studio-title)}
+ body[data-app=missing] #appearance{display:inline-flex}
+}
+@media screen and (min-width:861px){
+ body[data-app=biweek] #main>.hero #formats{margin-left:auto}
+}
