@@ -515,6 +515,8 @@ if(page==='card'){
   // Native fragment focus can land on the summary while the details are
   // still closed. Only real user interaction should cancel initial navigation.
   const initialHash=location.hash;
+  // Expose the requested tool even before storage and the first frame are ready.
+  if(initialHash)revealTool();
   let interacted=false;
   const onInteraction=()=>{interacted=true;};
   for(const event of ['pointerdown','keydown'])window.addEventListener(event,onInteraction,true);
