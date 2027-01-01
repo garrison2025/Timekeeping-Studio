@@ -84,7 +84,7 @@ function templatePreview(index){
  return '<div class="template-art"><a href="/downloads/'+downloads[index]+'" target="_blank" rel="noopener" aria-label="View '+label+' PDF in a new tab"><img width="418" height="540" src="/'+preview+'" alt="'+label+' PDF preview"></a></div>'+sheet;
 }
 const bodyFor={
- card:()=>workbench(false)+
+ card:()=>workbench(false)+'<h2 class="tools-heading">Time tools</h2>'+
  '<details class="panel mini-tool" id="clock-out">'+toolHeading('clock','Clock out calculator')+'<p id="clock-reference-help">Start with your clock-in time, or use the current time and enter how much you’ve already worked. Count only breaks still ahead.</p><form id="clockform" class="fields">'+field('Reference time','start','time','value="22:00" required aria-describedby="clock-reference-help"')+'<button type="button" id="clock-now">Use current time</button>'+field('Target paid hours','hours','number','min="0" max="24" value="8" required')+field('Extra target minutes','minutes','number','min="0" max="59" value="0" required')+'<label>Paid time worked<input name="completed" type="text" value="0" required aria-describedby="clock-reference-help clock-paid-hint clock-units"><span class="hint" id="clock-paid-hint" aria-live="polite"></span></label>'+field('Break ahead (min)','meal','number','min="0" max="1440" value="30" required')+'<button type="submit">Find clock-out time</button><output id="clock-result" class="wide" aria-live="polite"></output></form><p class="hint" id="clock-units">For 4 hours 15 minutes, enter 4:15, 4.25h or 255 minutes. Use 8.33h or select Decimal hours and enter 8.33. Both round to 8:20. Use up to four decimal places and at least half a minute for positive values. Estimates use wall time without daylight saving adjustments.</p></details>'+
  '<details class="panel mini-tool" id="duration-converter">'+toolHeading('convert','Convert hours and minutes to decimal hours')+'<p>Enter a shift or a whole week. For example, 8:15 is 8.25 hours. A number without a colon means total minutes.</p><div class="conversion-grid"><div><div id="duration-inputs" hidden><label for="duration-value">Duration (H:MM or total minutes)</label><input type="text" id="duration-value" value="8:15" autocomplete="off" aria-describedby="duration-help"><p class="hint" id="duration-help">Try 37:32 or 2252. Maximum 9999:59.</p><output id="duration-answer" for="duration-value" aria-live="polite" aria-atomic="true"></output></div><p>Decimal hours display two places. Each row rounds the entire duration to the nearest interval, with ties rounded up. Your card compares individual punches. Neither changes your exports.</p></div><div><h3>1–60 minute decimal and rounding chart</h3><div id="minute-chart" class="chart" tabindex="0" role="region" aria-label="Minutes to decimal hours">'+minuteChart+'</div><p><a href="/downloads/'+downloads[3]+'" download>Download the exact conversion chart PDF</a></p></div></div></details>'+
  `<details class="panel helper mini-tool" id="week-plan">${toolHeading('week','Weekly hours, overtime &amp; earnings planner')}
@@ -146,7 +146,7 @@ function verifyText(x){return x.replaceAll('&','&amp;').replaceAll('<','&lt;').r
 const guides={
  templates:`<section class="panel task-guide"><h2>Which timesheet should I use?</h2><p>For a handwritten record, print the PDF. To calculate totals as you enter shifts, use the weekly or biweekly Excel workbook. If a shift crosses the boundary between weeks, check the split in the <a href="/biweekly-time-card-calculator/">biweekly time card calculator</a> before signing.</p><h2>Which totals belong on the signed copy?</h2><p>On the biweekly PDF, enter 38:45 on the Week 1 total line and 41:30 on Week 2. Carry the extra 60 minutes into the hours column when you add them. Write <strong>80:15</strong> for the two weeks, or <strong>80.25</strong> if your supervisor wants decimal hours.</p><p>The optional unpaid meal total records time you already took out of the daily hours. Subtracting it again would understate the signed total. You can <a href="/#break-examples">check a day with several breaks</a> before signing.</p></section>`
 };
-const scenario=`<details class="panel helper mini-tool" id="custom-overtime">${toolHeading('extra','Time card calculator with custom overtime')}
+const scenario=`<details class="panel helper mini-tool" id="custom-overtime">${toolHeading('extra','Custom overtime calculator')}
 <p>Try one day or one fixed workweek at a single rate. Use decimal hours or H:MM. Decimal entries round to the nearest minute. Daily and weekly hours and thresholds stay separate while this page is open. Both use the same rate and multiplier. This simulation leaves the federal estimate, worksheet and exports unchanged.</p>
 <form id="scenario" class="fields" autocomplete="off">
 <label>Calculate for<select name="scope"><option value="week">One week</option><option value="day">One day</option></select></label>
@@ -157,15 +157,16 @@ const scenario=`<details class="panel helper mini-tool" id="custom-overtime">${t
 <output class="wide" aria-live="polite"></output></form></details>`;
 const extras={
  card:scenario+`<div class="guidebook" role="region" aria-label="Time card examples">
+<h2 class="examples-heading">Time card examples</h2>
 <div class="shift-pair">
-<section><h2>Split shifts</h2>
+<section><h3>Split shifts</h3>
 <p>Use <b>Add a shift</b> for the second block. Leave the meal field blank if the gap is your only unpaid break.</p>
 <div class="shift-plot"><div><span>9 AM – noon</span><span>2 – 6:30 PM</span></div>
 <div class="shift-track" aria-hidden="true"><i></i><i></i><i></i></div>
 <div><span>3 hr</span><span>2 hr off</span><span>4 hr 30 min</span></div></div>
 <p class="shift-total"><strong>7 hr 30 min</strong> worked</p>
 </section>
-<section><h2>Hours by project</h2>
+<section><h3>Hours by project</h3>
 <p>Enable the project field in <b>Pay &amp; projects</b>. In <b>Shifts &amp; rates</b>, use the same client name to group shifts.</p>
 <div class="shift-plot"><div><span>Design</span><span>Installation</span></div>
 <div class="shift-track projects" aria-hidden="true"><i></i><i></i></div>
