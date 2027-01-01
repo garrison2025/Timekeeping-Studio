@@ -444,6 +444,7 @@ function foldWeek(area,card,openDays){
       Array.from(deck.children).forEach((item,k)=>{
         const on=k===j;
         item.classList.toggle('chosen',on);
+        picker.children[k].setAttribute('aria-pressed',String(on));
         item.querySelector('.fold-day').setAttribute('aria-expanded',String(on));
         item.querySelector('.fold-inputs').toggleAttribute('inert',!on);
         item.querySelectorAll('input').forEach(input=>input.tabIndex=on?0:-1);
@@ -456,11 +457,6 @@ function foldWeek(area,card,openDays){
       fields.className='fold-inputs';fields.id='entry-'+(start+j);
       button.setAttribute('aria-controls',fields.id);
       button.innerHTML='<span>'+weekday.format(date)+'<small>'+date.getUTCDate()+'</small></span><em aria-hidden="true"></em><b></b>';
-      const sun=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      sun.setAttribute('viewBox','0 0 80 54');
-      sun.setAttribute('aria-hidden','true');
-      sun.innerHTML='<path d="M2 38Q21 32 54 51M27 41Q53 24 78 35M43 44Q62 34 78 42M24 33a15 15 0 0 1 30-3M39 10V2M28 13l-4-7M18 20l-7-5M15 30l-9-1M50 12l4-7M59 19l7-5M63 27l9-2"/>';
-      button.prepend(sun);
       row.firstElementChild.replaceWith(button);
       fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
       row.append(fields);deck.append(row);
@@ -479,9 +475,22 @@ function foldWeek(area,card,openDays){
         revealSelected(deck.children[next]);
       };
     });
+    const picker=document.createElement('div');
+    picker.className='day-picker';
+    picker.setAttribute('role','group');
+    picker.setAttribute('aria-label',deck.getAttribute('aria-label'));
+    week.forEach((r,j)=>{
+      const button=document.createElement('button');
+      const source=deck.children[j].querySelector('.fold-day');
+      button.type='button';
+      button.append(source.querySelector('span').cloneNode(true));
+      button.setAttribute('aria-controls',source.getAttribute('aria-controls'));
+      button.onclick=()=>source.click();
+      picker.append(button);
+    });
+    deck.before(picker);
     const current=week.findIndex(r=>r.date===today());
-    const startAtTop=matchMedia('(max-width: 650px)').matches&&week.every(untouchedWorkShift);
-    select(openDays[slot]??(startAtTop||current<0?0:current));
+    select(openDays[slot]??(current<0?0:current));
   }
 }
 
@@ -582,27 +591,42 @@ function compactCardControls(){
   const mobile=matchMedia('(max-width: 650px)');
   const mast=document.querySelector('.mast nav'),intake=document.querySelector('.intake');
   const shortcuts=id('tool-shortcuts');
-  function toggle(label,panels){
+  function toggle(label,panels,always=false){
     const button=document.createElement('button');
     button.type='button';button.className='compact-toggle secondary';
     button.textContent=label;
     button.setAttribute('aria-controls',panels.map((panel,i)=>panel.id||=label.toLowerCase().replaceAll(' ','-')+'-'+i).join(' '));
     panels[0].before(button);
     function show(open){
-      button.hidden=!mobile.matches;
+      button.hidden=!always&&!mobile.matches;
       button.setAttribute('aria-expanded',String(open));
-      for(const panel of panels)panel.classList.toggle('compact-closed',mobile.matches&&!open);
+      for(const panel of panels)panel.classList.toggle('compact-closed',(always||mobile.matches)&&!open);
     }
     button.onclick=()=>show(button.getAttribute('aria-expanded')!=='true');
     for(const panel of panels)panel.addEventListener('keydown',e=>{
-      if(e.key==='Escape'&&mobile.matches){show(false);button.focus();}
+      if(e.key==='Escape'&&(always||mobile.matches)){show(false);button.focus();}
     });
-    mobile.addEventListener('change',()=>show(panels.some(panel=>panel.contains(document.activeElement))));
+    if(!always)mobile.addEventListener('change',()=>show(panels.some(panel=>panel.contains(document.activeElement))));
     show(false);
   }
   toggle('Menu',[mast]);
-  if(shortcuts)toggle('Quick tools',[shortcuts]);
-  toggle('Shift tools & presets',[intake,id('shift-presets')]);
+  if(shortcuts)toggle('Quick tools',[shortcuts],true);
+  toggle('Shift tools & presets',[intake,id('shift-presets')],true);
+  const hero=document.querySelector('.hero'),bench=document.querySelector('.workbench');
+  const explanation=hero.querySelector('p');
+  if(shortcuts&&explanation){
+    explanation.className='calculator-help';
+    shortcuts.prepend(explanation);
+  }
+  const formats=id('formats'),quickTools=hero.querySelector('.compact-toggle');
+  function placeUtilities(){
+    const target=mobile.matches?mast:hero;
+    if(formats)target.append(formats);
+    if(shortcuts)target.append(quickTools,shortcuts);
+  }
+  placeUtilities();
+  mobile.addEventListener('change',placeUtilities);
+  bench.querySelector('.review-strip').after(bench.querySelector('.group-head'));
   document.body.classList.add('compact-ready');
 }
 
@@ -959,6 +983,37 @@ export async function startWorkbench(bi){
   const syncGrid=mountGrid(()=>state,rows=>{
     state.rows=rows;update(true);
   },()=>blockUnfinishedRepaint()||ruleSaving);
+  const totalsStrip=id('totals').closest('.review-strip');
+  id('issues').after(totalsStrip);
+  const bar=document.querySelector('.shift-bar');
+  bar.prepend(document.querySelector('.period-nav'));
+  bar.insertBefore(document.querySelector('.setup-primary'),id('compact-grid'));
+  bar.insertBefore(document.querySelector('.workbench>.compact-toggle'),id('compact-grid'));
+  document.querySelector('.hero h1').after(id('shift-live'));
+  bar.after(document.querySelector('.intake'),id('fill-note'),id('shift-presets'));
+  const shiftTools=bar.querySelector('.compact-toggle');
+  const narrow=matchMedia('(max-width:650px)');
+  const periodButton=document.createElement('button');
+  const settings=bar.querySelector('.setup-primary');
+  periodButton.type='button';
+  periodButton.className='edit-period';
+  settings.id='card-period-settings';
+  periodButton.setAttribute('aria-controls',settings.id);
+  periodButton.setAttribute('aria-label','Start date and card view');
+  const label=id('period-label');
+  function nameTools(){
+    shiftTools.textContent=narrow.matches?'Tools':'Shift tools & presets';
+    if(narrow.matches){
+      if(!periodButton.isConnected)label.before(periodButton);
+      periodButton.append(label);
+      periodButton.setAttribute('aria-expanded',String(settings.contains(document.activeElement)));
+    }else{
+      if(periodButton.isConnected)periodButton.replaceWith(label);
+    }
+  }
+  periodButton.onclick=()=>periodButton.setAttribute('aria-expanded',String(periodButton.getAttribute('aria-expanded')!=='true'));
+  narrow.addEventListener('change',nameTools);
+  nameTools();
   const resetPlanning=mountPlanning(()=>({card:state,result,isExample:()=>exampleCard(state),incomplete:!!unfinishedInputs().length||ruleSaving}),rowBlank,
     ()=>!busy&&!ruleSaving&&!unfinishedInputs().length&&state.rows.every(untouchedWorkShift),
     rows=>{state.rows=rows;update(true);});
