@@ -236,6 +236,24 @@ function searchHead(path,title,desc,type){
  return '<meta name="twitter:card" content="summary_large_image">'+Object.entries(properties).map(([k,v])=>'<meta property="og:'+k+'" content="'+verifyText(v)+'">').join('')+
    '<script type="application/ld+json">'+data+'</script>';
 }
+// A guide row owns all content up to the next heading, including multiple
+// paragraphs, links and worked examples. Only process the flat editorial templates.
+function groupReadingSections(markup, primary){
+ const grouped=markup.replace(/<section class="(guide|panel task-guide|panel editorial|panel)"([^>]*)>([\s\S]*?)<\/section>/g,(section,kind,attrs,content)=>{
+   if(primary && kind==='panel')return section;
+   if(!content.trimStart().startsWith('<h2') || content.includes('<section'))return section;
+   const rows=content.trim().split(/(?=<h2[ >])/).map(part=>{
+     const end=part.indexOf('</h2>')+5;
+     if(end<5 || !part.slice(end).trim())throw Error('Incomplete guide section: '+part.slice(0,80));
+     return '<div class="reading-row">'+part.slice(0,end)+'<div class="reading-copy">'+part.slice(end)+'</div></div>';
+   });
+   return '<section class="'+kind+'"'+attrs+'>'+rows.join('')+'</section>';
+ });
+ const headings=(grouped.match(/class="reading-row"/g)||[]).length;
+ const target=primary?Array.from(markup.matchAll(/<section class="(?:guide|panel task-guide|panel editorial)"[^>]*>([\s\S]*?)<\/section>/g),m=>m[1]).join(''):markup;
+ if(headings!==(target.match(/<h2[ >]/g)||[]).length)throw Error('Unpaired heading in reading section');
+ return grouped;
+}
 const dawnPart=name=>readFile(join(root,'scripts','morning',name+'.html'),'utf8');
 const dawnHeader=await dawnPart('header');
 const dawnStyle=createHash('sha256').update(await readFile(join(dist,'morning/ui.css'))).digest('hex').slice(0,12);
@@ -253,9 +271,9 @@ for(const [path,short,title,headline,desc,type] of [...routes,...support]){
  const header=dawnHeader.replace(/aria-selected="(?:true|false)" data-tab="(\w+)"/g,(_,tab)=>'aria-selected="'+(tab===chosen)+'" data-tab="'+tab+'"');
  const art=primary?await dawnPart(type):'';
  const morning='<div id="morning"><template shadowrootmode="open"><link rel="stylesheet" href="/morning/ui.css?v='+dawnStyle+'">'+header+art+'</div></template></div>';
- const typefaces=primary?['public-sans-latin-wght-normal','newsreader-latin-standard-normal',...(type==='card'?['newsreader-latin-standard-italic']:[])]:[];
+ const typefaces=['public-sans-latin-wght-normal','newsreader-latin-standard-normal',...(type==='card'?['newsreader-latin-standard-italic']:[])];
  const preloadFonts=typefaces.map(name=>'<link rel="preload" as="font" href="/morning/'+name+'.woff2" type="font/woff2" crossorigin>').join('');
- const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="'+(indexable?'index':'noindex')+', follow">'+icons+canonical+(indexable?searchHead(path,title,desc,type):'')+(origin===live?'<script src="/migration.js" defer></script>':'')+'<meta name="description" content="'+verifyText(desc)+'"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><script src="/appearance.js?v=studio1"></script><title>'+verifyText(title)+' | Timesheet Studio</title>'+preloadFonts+'<link rel="stylesheet" href="/style.css?v='+styleVersion+'"><script type="module" src="/assets/app.mjs?v=morning4"></script></head><body data-app="'+type+'"><a href="#main" class="skip">Skip to main content</a>'+morning+'<header class="mast"><div class="wrap"><a class="brand" href="/"><img class="studio-mark" src="/icon-180.png" width="32" height="32" alt=""> Timesheet Studio</a><button class="theme-toggle" id="appearance" type="button" aria-label="Change color theme">Theme</button><nav aria-label="Timesheet tools">'+routes.map(([p,n])=>href(p,n)).join('')+'</nav></div></header><main class="wrap" id="main"><section class="hero"><span class="eyebrow">Timesheet Studio &nbsp; / &nbsp; '+verifyText(short)+'</span><h1>'+verifyText(headline)+'</h1><p>'+verifyText(desc)+'</p><span class="privacy-dot">Browser-local · no account required</span>'+shortcuts+'</section>'+transfer+bodyFor[type]()+(extras[type]||'')+(guides[type]||'')+'</main><footer class="wrap foot"><p>Timesheet Studio · Estimates, not formal payroll</p><nav aria-label="Support">'+support.map(([p,n])=>href(p,n)).join('')+'</nav></footer></body></html>';
+ const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="'+(indexable?'index':'noindex')+', follow">'+icons+canonical+(indexable?searchHead(path,title,desc,type):'')+(origin===live?'<script src="/migration.js" defer></script>':'')+'<meta name="description" content="'+verifyText(desc)+'"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><script src="/appearance.js?v=studio1"></script><title>'+verifyText(title)+' | Timesheet Studio</title>'+preloadFonts+'<link rel="stylesheet" href="/style.css?v='+styleVersion+'"><script type="module" src="/assets/app.mjs?v=morning4"></script></head><body data-app="'+type+'"><a href="#main" class="skip">Skip to main content</a>'+morning+'<header class="mast"><div class="wrap"><a class="brand" href="/"><img class="studio-mark" src="/icon-180.png" width="32" height="32" alt=""> Timesheet Studio</a><button class="theme-toggle" id="appearance" type="button" aria-label="Change color theme">Theme</button><nav aria-label="Timesheet tools">'+routes.map(([p,n])=>href(p,n)).join('')+'</nav></div></header><main class="wrap" id="main"><section class="hero"><span class="eyebrow">Timesheet Studio &nbsp; / &nbsp; '+verifyText(short)+'</span><h1>'+verifyText(headline)+'</h1><p>'+verifyText(desc)+'</p><span class="privacy-dot">Browser-local · no account required</span>'+shortcuts+'</section>'+transfer+groupReadingSections(bodyFor[type]()+(extras[type]||'')+(guides[type]||''),primary)+'</main><footer class="wrap foot"><p>Timesheet Studio · Estimates, not formal payroll</p><nav aria-label="Support">'+support.map(([p,n])=>href(p,n)).join('')+'</nav></footer></body></html>';
  const dir=join(dist,path);
  await mkdir(dir,{recursive:true});
  await writeFile(join(dir,'index.html'),html);

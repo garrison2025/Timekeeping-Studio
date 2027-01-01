@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
 export async function checkExtras(t,newTab){
+  const checkGuide=async()=>{
+    assert.equal(await t.js(`(()=>{
+      const rows=[...document.querySelectorAll('main>.guide>.reading-row')];
+      return rows.length>0&&rows.every(row=>{
+        const title=row.querySelector('h2').getBoundingClientRect();
+        const copy=row.querySelector('.reading-copy').getBoundingClientRect();
+        return innerWidth>860?Math.abs(title.top-copy.top)<2&&title.right<=copy.left:title.bottom<=copy.top;
+      });
+    })()`),true,'guide headings stay paired with their answers');
+  };
   await t.go('/','#formats');
   await t.until('!!document.querySelector("#goal-form select")','planner controls');
   assert.equal(await t.js('document.querySelector("#break-tools a").getAttribute("href")'),'#break-examples');
@@ -102,6 +112,7 @@ export async function checkExtras(t,newTab){
     }
     for(const width of [320,390,768,1024,1440]){
       await t.cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+      await checkGuide();
       if(width>=1024&&path.includes('templates'))assert.equal(await t.js("[...document.querySelectorAll('.sheet-preview>div')].every(x=>x.scrollWidth<=x.clientWidth+1)"),true);
       assert.equal(await t.js("document.documentElement.scrollWidth<=innerWidth+1&&Math.abs(document.querySelector('main>.guide').offsetWidth-document.querySelector('main>.hero').offsetWidth)<=1"),true,path+' full width at '+width);
     }
@@ -190,6 +201,8 @@ export async function checkExtras(t,newTab){
   await other.js(burst);
   assert.equal(await other.js(storage),null);
   await t.go('/biweekly-time-card-calculator/','.fold-heading span');
+  await checkGuide();
+  assert.deepEqual(await t.js("[...document.querySelectorAll('main>.guide>.reading-row')].map(row=>row.querySelectorAll('.reading-copy p').length)"),[1,2,2]);
   const secondRange=await t.js("document.querySelectorAll('.fold-heading span')[1].textContent");
   await t.click('#advanced-shifts > summary');
   await t.fill('#advanced-shifts [data-row="1"][data-key=date]',await t.js("document.querySelector('#period-start').value"));
