@@ -203,12 +203,14 @@ export function mountMorning(read,edit){
     /* 骑车人：0h 在路口，40h 到终点旗，加班再往前探一点 */
     var prog = Math.max(0, Math.min(1.06, total / 2400));
     var pts = [[96,372],[238,350],[372,334],[492,328],[592,310],[634,306]];
-    const frame=$('#townCard').getBoundingClientRect();
+    const frame=$('.town-scene').getBoundingClientRect();
     const span=Math.min(720,378*frame.width/Math.max(1,frame.height));
-    const edge=(720-span)/2+34;
+    const edge=(720-span)/2+52;
     const mapX=x=>Math.max(edge,Math.min(720-edge,x));
     if(frame.width){
-      const lo=mapX(96),hi=mapX(634);
+      const stats=$(".dial-main").getBoundingClientRect();
+      const start=stats.top>=frame.bottom-3?96:(720-span)/2+(stats.right-frame.left)*span/frame.width+48;
+      const hi=mapX(634),lo=Math.min(hi,mapX(Math.max(96,start)));
       const x=lo+(hi-lo)*Math.min(1,prog);
       prog=(pts.findIndex((pt,i)=>i>0&&pt[0]>=x)-1);
       prog=Math.max(0,Math.min(pts.length-2,prog));
@@ -375,7 +377,7 @@ export function mountMorning(read,edit){
  }
  tick();setInterval(tick,15000);
  document.addEventListener('visibilitychange',tick);
- new ResizeObserver(()=>updateScene()).observe($('#townCard'));
+ new ResizeObserver(([entry])=>{entry.target.toggleAttribute('data-compact',entry.contentRect.width<540);updateScene();}).observe($('#townCard'));
  const reports=$$('[data-export],#copySummary');
  root.addEventListener('click',e=>{
    if(!visible||!e.target.closest('[data-export],#copySummary'))return;

@@ -1139,3 +1139,10 @@ html{
  :host .brandnav .logo{min-width:70px}
  :host .brandnav ::slotted(button){padding-inline:4px}
 }
+@media screen{
+ :host #townCard[data-compact]{min-height:342px;display:flex;flex-direction:column;justify-content:flex-end;gap:0}
+ :host #townCard[data-compact] .town-scene{height:calc(100% - 100px)}
+ :host #townCard[data-compact] .dial-main{position:relative;left:auto;bottom:auto;width:100%;min-height:100px;margin:0;border:0;border-radius:0;box-shadow:none;justify-content:center;padding:6px 16px}
+ :host #townCard[data-compact] .dial-stats{max-width:300px}
+ :host #townCard[data-compact] .dial-stats .ds-row{padding-block:3px}
+}
