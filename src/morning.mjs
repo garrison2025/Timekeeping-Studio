@@ -268,10 +268,10 @@ export function mountMorning(read,edit){
    for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
    el.scrollIntoView({block:'start'});
  };
- let showingSample=false;
+ let showingSample=false, pending=null;
  const status=id('save-state');
  const updateStatus=()=>{
-   if(showingSample)return;
+   if(showingSample||pending)return;
    const msg=status.textContent;
    $('.status-badge').textContent=/^Saved/.test(msg)?'Saved':/Unsaved|saving/i.test(msg)?'Saving…':/failed|unable|conflict/i.test(msg)?'Check storage':'Draft';
    $('.status-badge').title=msg;
@@ -281,7 +281,7 @@ export function mountMorning(read,edit){
  const say=(key,value)=>$(key).textContent=value;
  let draft='',cardId,visible=false;
  function commit(i){
-   if($$('input',rows[i]).some(el=>el.validity.badInput))return;
+   if(checkDraft(rows[i]))return;
    const row=rows[i],patch={in:$('.in',row).value,out:$('.out',row).value,meal:$('.brk',row).value};
    const card=read(),current=card.rows[i];
    if(!patch.in&&!patch.out&&!Number(patch.meal)){
@@ -294,8 +294,12 @@ export function mountMorning(read,edit){
    if(!edit(i,patch))setMode(true);
  }
  blockEl.addEventListener('input',e=>{
-   if(!e.target.validity.badInput)commit(rows.indexOf(e.target.closest('.day-row')));
+   commit(rows.indexOf(e.target.closest('.day-row')));
  });
+ $('#rate').oninput=e=>{
+   checkDraft(e.target.parentElement);
+   $('#previewWeek').hidden=true;
+ };
  $('#rate').onchange=e=>{
    const field=e.target;
    if(!field.checkValidity()){field.reportValidity();return;}
@@ -348,7 +352,8 @@ export function mountMorning(read,edit){
  main.prepend(switcher);
  const resume=editor.querySelector('.resume-card');
  if(resume)switcher.after(resume);
- let advanced=!!location.search||!!location.hash, chosen=-1;
+ const params=new URLSearchParams(location.search);
+ let advanced=params.has('id')||params.has('template')||editor.contains(id(location.hash.slice(1))), chosen=-1;
  function mode(){
    const detailed=advanced||!visible;
    editor.hidden=!detailed;
@@ -360,16 +365,22 @@ export function mountMorning(read,edit){
    $('#detailsLink').textContent=showingSample?'Use example in detailed editor':'Dates & advanced settings';
  }
  function setMode(next){
+   if(!next){
+     const incomplete=editor.querySelector('input[data-row]:invalid');
+     if(incomplete){jump(incomplete);incomplete.focus();incomplete.reportValidity();return;}
+   }
+   if(next&&pending){focusDraft();return;}
    if(next&&showingSample)edit('blank');
    advanced=next;mode();
    const target=next?main:$('#bench');
    jump(target);
  }
  switcher.onclick=()=>setMode(!advanced);
+ $('#previewWeek').onclick=()=>edit('preview');
  $('#detailsLink').onclick=()=>{if(acceptSample())setMode(true);};
  function revealHash(){
    const target=id(location.hash.slice(1));
-   if(target&&editor.contains(target)){setMode(true);jump(target);}
+   if(target&&editor.contains(target)){setMode(true);if(!pending)jump(target);}
  }
  window.addEventListener('hashchange',revealHash);
  const notice=document.createElement('div');
@@ -379,7 +390,65 @@ export function mountMorning(read,edit){
  focusIssue.type='button';focusIssue.className='chip';
  notice.after(focusIssue);
  let errorField=null;
+ // Native badInput can have an empty .value. Keep the entire row in the
+ // DOM until it can be committed together, including edits to sibling fields.
+ let restoreDraftUI=null;
+ function checkDraft(container){
+   const invalid=$$('input',container).find(el=>!el.validity.valid);
+   if(!invalid&&!pending)return false;
+   if(!pending){
+     const labels=$$('.sum-label,.dial-center-sub').map(el=>[el,el.textContent]);
+     for(const [el] of labels)el.textContent='Last calculated';
+     const previous=[notice.textContent,notice.hidden,focusIssue.textContent,focusIssue.hidden];
+     const locked=$$('#panel-timecard input:not(:disabled),#roundPreview:not(:disabled)').filter(el=>!container.contains(el));
+     locked.forEach(el=>el.disabled=true);
+     restoreDraftUI=()=>{
+       for(const [el,text] of labels)el.textContent=text;
+       locked.forEach(el=>el.disabled=false);
+       [notice.textContent,notice.hidden,focusIssue.textContent,focusIssue.hidden]=previous;
+       reports.forEach(button=>button.setAttribute('aria-disabled',String(!!errorField)));
+     };
+   }
+   if(pending)pending.removeAttribute('aria-invalid');
+   pending=invalid||null;
+   edit('draft',pending);
+   const badge=$('.status-badge');
+   badge.toggleAttribute('data-pending',!!pending);
+   if(!pending){
+     restoreDraftUI();restoreDraftUI=null;
+     updateStatus();
+     return false;
+   }
+   pending.setAttribute('aria-invalid','true');
+   badge.textContent='Not saved';
+   badge.title=notice.textContent='Check '+(pending.id==='rate'?'hourly rate':pending.getAttribute('aria-label'))+'. '+pending.validationMessage;
+   notice.hidden=false;
+   focusIssue.hidden=false;focusIssue.textContent='Fix entry';
+   reports.forEach(button=>button.setAttribute('aria-disabled','true'));
+   const row=pending.closest('.day-row');
+   if(row){
+     row.classList.add('error');
+     $('.row-warn',row).textContent=pending.validationMessage;
+   }
+   return true;
+ }
+ function focusDraft(){
+   pending.scrollIntoView({block:'center'});
+   pending.focus({preventScroll:true});
+   pending.reportValidity();
+ }
+ function guardDraft(e){
+   if(!pending||!e.target.closest('#panel-timecard'))return;
+   if(e.target.closest('.day-row,.input-wrap')===pending.closest('.day-row,.input-wrap')&&e.target.matches('input'))return;
+   if(e.target.closest('button,select,input,.time-block,.block-track,.switch')){
+     e.preventDefault();e.stopImmediatePropagation();focusDraft();
+   }
+ }
+ root.addEventListener('click',guardDraft,true);
+ root.addEventListener('pointerdown',e=>{if(e.target.closest('.time-block'))guardDraft(e);},true);
+ root.addEventListener('keydown',e=>{if(e.target.closest('.time-block'))guardDraft(e);},true);
  function selectDay(i,focus=false){
+   if(pending){focusDraft();return;}
    chosen=i;sceneDay=i;
    rows.forEach((row,j)=>{
      row.hidden=j!==i;
@@ -393,7 +462,7 @@ export function mountMorning(read,edit){
    const rect=rows[i].getBoundingClientRect();
    if(rect.bottom>innerHeight||rect.top<0)rows[i].scrollIntoView({block:'nearest'});
  }
- focusIssue.onclick=()=>{if(errorField)selectDay(...errorField);};
+ focusIssue.onclick=()=>{if(pending)return focusDraft();if(errorField)selectDay(...errorField);};
  blockTracks.forEach((track,i)=>{
    const parent=track.parentElement,btn=$('.block-day',parent);
    rows[i].id='entry-'+i;rows[i].hidden=true;
@@ -433,7 +502,9 @@ export function mountMorning(read,edit){
    }
  },true);
  function render(card,result,sample,demo=false){
+   if(pending)return;
    showingSample=demo;
+   $('#previewWeek').hidden=demo||!!card.rev||card.rows.some(r=>r.in||r.out||r.meal||r.rate)||!!draft;
    $('#demoActions').hidden=!demo;
    $('.status-badge').hidden=demo;
    $('.dial-label').textContent=demo?'Sample week · on the dial':'This week · on the dial';

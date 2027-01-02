@@ -121,6 +121,9 @@ def check_weekly_timeline(browser, base):
             row.locator(".out").fill(end)
             return row
 
+        expect(view.locator("#sumTotal")).to_have_text("0.00h")
+        view.locator("#previewWeek").click()
+        expect(view.locator(".time-block")).to_have_count(6)
         shift(5, "22:00", "06:00")
         expect(view.locator(".ot-part")).to_have_count(2)
         shift(6, "22:00", "06:00")
@@ -144,6 +147,21 @@ def check_weekly_timeline(browser, base):
         row.locator(".out").fill("")
         expect(view.locator("#sumGross")).to_contain_text("160.00")
         expect(view.locator("[data-export]").first).to_have_attribute("aria-disabled", "false")
+        # A fractional break cannot be saved or bypassed through another editor.
+        row = shift(0, "09:00", "17:00")
+        row.locator(".brk").fill("1.5")
+        row.locator(".out").fill("18:00")
+        expect(view.locator(".status-badge")).to_have_text("Not saved")
+        view.locator("[data-export=csv]").press("Enter")
+        expect(row.locator(".brk")).to_be_focused()
+        page.locator("#editor-switch").click()
+        expect(row).to_be_visible()
+        expect(page.locator("#csv")).to_be_disabled()
+        row.locator(".brk").fill("30")
+        expect(view.locator("#sumTotal")).to_have_text("8.50h")
+        expect(page.locator("#csv")).to_be_enabled()
+        row.locator(".brk").fill("")
+        view.locator(".block-day").first.click()
         row = shift(0, "09:00", "08:50")
         view.locator(".time-block").first.press("Shift+ArrowRight")
         expect(row.locator(".out")).to_have_value("08:50")
@@ -179,7 +197,8 @@ def run(engine, base, mode):
             assert response and response.ok, path
             if ready == "#examples > summary":
                 if path == "/":
-                    expect(page.locator("#morning .time-block")).to_have_count(6)
+                    expect(page.locator("#morning .block-day").first).to_be_visible()
+                    expect(page.locator("#morning .time-block")).to_have_count(0)
                     page.locator("#morning .block-day").nth(5).click()
                     expect(page.locator("#morning #entry-5")).to_be_visible()
                     expect(page.locator("#morning #entry-0")).to_be_hidden()

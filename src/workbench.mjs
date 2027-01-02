@@ -1,4 +1,4 @@
-import {mountMorning} from './morning.mjs?v=shift8';
+import {mountMorning} from './morning.mjs?v=shift9';
 import {count as countAction,countReport} from './activity.mjs?v=4';
 import {punch,dateLabel,hints,clockMode} from './display.mjs';
 import {mountReview} from './insights.mjs';
@@ -643,7 +643,7 @@ export async function startWorkbench(bi){
   const store=localTimeStore();
   try{await store.refresh();}catch{/* Keep calculation/export available; reads and saves fail closed. */}
   const loaded=loadedState(store,bi?'biweekly':'weekly');
-  if(!location.search&&!location.hash){
+  if(!new URLSearchParams(location.search).has('id')){
     try{
       const last=store.read().slice().sort((a,b)=>b.updated.localeCompare(a.updated))[0];
       if(last){
@@ -717,7 +717,8 @@ export async function startWorkbench(bi){
       }
     });
   }
-  const unfinishedInputs=()=>Array.from(editor.querySelectorAll('input:is([type=number],[type=time])[data-row]')).filter(field=>field.validity.badInput);
+  let weeklyDraft=null;
+  const unfinishedInputs=()=>weeklyDraft?[weeklyDraft]:Array.from(editor.querySelectorAll('input:is([type=number],[type=time])[data-row]')).filter(field=>field.validity.badInput);
   const unfinishedInputLabel=()=>unfinishedInputs().some(field=>field.type==='time')?'number or time':'number';
   const finishInputMessage=()=> 'Finish entering the highlighted '+unfinishedInputLabel()+' before saving or exporting.';
   // Rebuilding the row DOM destroys native unfinished number or time text. Reject structural
@@ -1016,9 +1017,9 @@ export async function startWorkbench(bi){
   periodButton.onclick=()=>periodButton.setAttribute('aria-expanded',String(periodButton.getAttribute('aria-expanded')!=='true'));
   narrow.addEventListener('change',nameTools);
   nameTools();
-  // Keep the supplied initial illustration fully interactive, outside the saved card.
+  // Only an explicit preview uses sample data. Keep it separate from the saved card.
   let townPreview=null;
-  if(!bi&&!location.search&&!location.hash&&state.mode==='weekly'&&!state.rev){
+  function previewWeek(){
     townPreview=blankCard('weekly',state.start);
     townPreview.federalOvertime=true;
     townPreview.rows.slice(0,6).forEach((row,i)=>Object.assign(row,{
@@ -1027,6 +1028,16 @@ export async function startWorkbench(bi){
   }
   const drawPreview=()=>renderMorning(townPreview,calculateStoredTimecard(townPreview),true,true);
   const renderMorning=mountMorning(()=>townPreview||state, (index,patch)=>{
+    if(index==='draft'){
+      weeklyDraft=patch;
+      syncSaveProtection();
+      syncExportAvailability();
+      return true;
+    }
+    if(index==='preview'){
+      if(bi||state.rev||dirty||busy||weeklyDraft||ruleSaving||!state.rows.every(untouchedWorkShift))return false;
+      previewWeek();drawPreview();return true;
+    }
     if(townPreview){
       if(index==='blank'){
         townPreview=null;
@@ -1254,12 +1265,13 @@ export async function startWorkbench(bi){
     refreshEstimate(state,result);
     syncGrid(result);
     syncExportAvailability();
+    if(weeklyDraft)return;
     if(townPreview&&(dirty||state!==loaded.card||state.rev||unfinishedInputs().length))townPreview=null;
     if(townPreview)drawPreview();
     else renderMorning(state,result,exampleCard(state));
   }
   function syncExportAvailability(){
-    const ok=!ruleSaving&&result?.valid&&result.lines.length>0&&
+    const ok=!weeklyDraft&&!ruleSaving&&result?.valid&&result.lines.length>0&&
       (!result.leaveReviews?.length||id('leave-reviewed')?.checked);
     menu.classList.toggle('ready',!!ok);
     refreshReview(state,result,ok);

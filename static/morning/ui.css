@@ -592,7 +592,10 @@ html{
 :host .logo-mark path{stroke:#fff4e6}
 :host .brandnav{border:1px solid var(--line2);box-shadow:var(--shadow-s)}
 :host .logo-name{letter-spacing:-.015em}
-:host .logo-sub{color:var(--muted)}
+:host .logo-sub,:host #rate + span{color:#645d48}
+:host([data-night]) .logo-sub,:host([data-night]) #rate + span{color:#ddd5bc}
+:host .status-badge[data-pending]{color:#772913;background:#ffead8}
+:host #previewWeek[hidden]{display:none}
 :host .saved-pill{color:var(--ink2)}
 :host .tabs{box-shadow:var(--shadow-s);background:rgba(255,250,240,.88)}
 :host .tabs button{transition:background .22s var(--ease),color .22s var(--ease),transform .14s var(--ease)}
