@@ -1,8 +1,8 @@
   <section class="panel active" id="panel-timecard" role="tabpanel">
     <div class="hero">
       <div class="hero-copy">
-        <span class="eyebrow">Weekly time card calculator</span>
-        <div class="town-title" role="heading" aria-level="1">Your week, <em>on the <span class="accent">clock.</span></em></div>
+        <span class="eyebrow">Weekly hours · Breaks &amp; overtime</span>
+        <div class="town-title" role="heading" aria-level="1">Time card <em><span class="accent">calculator.</span></em></div>
         <p class="lede">Enter shifts and unpaid breaks to check hours, overtime and estimated pay. Export a time card with or without pay details.</p>
         <div class="hero-cta">
           <button class="btn primary big" type="button" data-export="pdf">Export timesheet</button>
@@ -256,6 +256,7 @@
 
           <div class="samples">
             <span>Try a sample:</span>
+            <button type="button" class="chip" id="previewWeek" hidden>44-hour week</button>
             <button class="chip" type="button" data-sample="standard">Standard 9–5 · 30m meal</button>
             <button class="chip" type="button" data-sample="overnight">Overnight 22:00–06:30</button>
             <button class="chip" type="button" data-sample="retail">Biweekly calculator →</button>
