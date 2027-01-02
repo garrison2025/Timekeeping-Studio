@@ -161,8 +161,7 @@ def run(engine, base, mode):
         go("/#clock-out", "#clockform")
         expect(page.locator("#clock-out > summary")).to_be_focused()
         page.locator("#clockform [name=completed]").fill("2:15")
-        if mobile:
-            page.locator(".mast > .wrap > .compact-toggle").click()
+        expect(page.locator('.compact-toggle[aria-controls="tool-shortcuts"]')).to_be_visible()
         page.locator('.compact-toggle[aria-controls="tool-shortcuts"]').click()
         page.locator('#tool-shortcuts a[href="#duration-converter"]').click()
         expect(page.locator("#duration-value")).to_be_visible()

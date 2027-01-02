@@ -1227,3 +1227,18 @@ html{
  :host .hero-copy .eyebrow{display:block;font-size:11px;line-height:1.5}
  :host .hero-copy .town-title{margin-top:10px}
 }
+
+@media screen{
+ :host([data-night]) #townCard .dial-main{background:#192f26;border-color:#51695b;box-shadow:none}
+ :host([data-night]) #townCard .dial-stats .ds-row{border-color:#4d685a}
+ :host([data-night]) #townCard .ds-k{color:#cdded0}
+ :host([data-night]) #townCard .ds-v{color:#fff7df}
+ :host([data-night]) #townCard .dial-center-num{fill:#fff7df}
+ :host([data-night]) #townCard .dial-center-sub{fill:#cdded0}
+ :host([data-night]) #townCard .dial-arc-bg{stroke:#546b5b}
+ :host .block-track .block-empty{inset:50% auto auto 9px;transform:translateY(-50%);background:#172e4dcc;
+  color:white;line-height:1.35;padding:4px 10px 4px 6px;border-radius:30px;text-shadow:none;max-width:calc(100% - 18px)}
+}
+@media(prefers-reduced-motion:reduce){
+ :host *, :host *::before,:host *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}

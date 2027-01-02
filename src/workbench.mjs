@@ -414,7 +414,15 @@ function foldWeek(area,card,openDays){
       dates.dataset.first=week[0].date;
       dates.dataset.last=week[6].date;
       dates.textContent=dateLabel(week[0].date)+' – '+dateLabel(week[6].date);
-      title.append(dates);
+      const reviewDay=document.createElement('button');
+      reviewDay.type='button';
+      reviewDay.className='review-day';
+      reviewDay.hidden=true;
+      reviewDay.onclick=()=>{
+        const target=deck.querySelector('.invalid .fold-day');
+        if(target){target.click();target.focus();}
+      };
+      title.append(dates,reviewDay);
       deck.before(title);
     }
     // On narrow screens a different card collapsing can move the newly
@@ -431,7 +439,7 @@ function foldWeek(area,card,openDays){
            document.activeElement?.matches('input,select,textarea'))return;
         const viewport=window.visualViewport;
         const height=viewport?.height??innerHeight;
-        const area=card.mode==='biweekly'?deck:row;
+        const area=deck;
         const target=area.getBoundingClientRect().height+24<=height?area:row.querySelector('.fold-day');
         target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
       },matchMedia('(prefers-reduced-motion: reduce)').matches?0:480);
@@ -446,7 +454,6 @@ function foldWeek(area,card,openDays){
       Array.from(deck.children).forEach((item,k)=>{
         const on=k===j;
         item.classList.toggle('chosen',on);
-        picker?.children[k].setAttribute('aria-pressed',String(on));
         item.querySelector('.fold-day').setAttribute('aria-expanded',String(on));
         item.querySelector('.fold-inputs').toggleAttribute('inert',!on);
         item.querySelectorAll('input').forEach(input=>input.tabIndex=on?0:-1);
@@ -461,7 +468,7 @@ function foldWeek(area,card,openDays){
       button.innerHTML='<span>'+weekday.format(date)+'<small>'+date.getUTCDate()+'</small></span><em aria-hidden="true"></em><b></b>';
       row.firstElementChild.replaceWith(button);
       fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
-      if(card.mode==='biweekly'){
+      {
         const dateLabel=document.createElement('strong');
         dateLabel.className='editing-day';
         dateLabel.textContent=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}).format(date);
@@ -483,24 +490,6 @@ function foldWeek(area,card,openDays){
         revealSelected(deck.children[next]);
       };
     });
-    // Biweekly uses the same seven day controls at all viewport widths.
-    let picker;
-    if(card.mode!=='biweekly'){
-      picker=document.createElement('div');
-      picker.className='day-picker';
-      picker.setAttribute('role','group');
-      picker.setAttribute('aria-label',deck.getAttribute('aria-label'));
-      week.forEach((r,j)=>{
-        const button=document.createElement('button');
-        const source=deck.children[j].querySelector('.fold-day');
-        button.type='button';
-        button.append(source.querySelector('span').cloneNode(true));
-        button.setAttribute('aria-controls',source.getAttribute('aria-controls'));
-        button.onclick=()=>source.click();
-        picker.append(button);
-      });
-      deck.before(picker);
-    }
     const current=week.findIndex(r=>r.date===today());
     select(openDays[slot]??(current<0?0:current));
   }
@@ -621,7 +610,8 @@ function compactCardControls(){
     if(!always)mobile.addEventListener('change',()=>show(panels.some(panel=>panel.contains(document.activeElement))));
     show(false);
   }
-  toggle('Menu',[mast]);
+  const sharedNav=!!id('morning')?.shadowRoot;
+  if(!sharedNav)toggle('Menu',[mast]);
   if(shortcuts)toggle('Quick tools',[shortcuts],true);
   toggle('Shift tools & presets',[intake,id('shift-presets')],true);
   const hero=document.querySelector('.hero'),bench=document.querySelector('.workbench');
@@ -632,7 +622,7 @@ function compactCardControls(){
   }
   const formats=id('formats'),quickTools=hero.querySelector('.compact-toggle');
   function placeUtilities(){
-    const target=mobile.matches?mast:hero;
+    const target=mobile.matches&&!sharedNav?mast:hero;
     if(formats)target.append(formats);
     if(shortcuts)target.append(quickTools,shortcuts);
   }
@@ -1154,6 +1144,12 @@ export async function startWorkbench(bi){
       }
       id('worked-'+i).textContent=err?'Check shift':entry?totalsFor(entry.leave?entry.leaveMinutes:entry.worked):'—';
     });
+    for(const header of formArea.querySelectorAll('.fold-heading')){
+      const reviewDay=header.querySelector('.review-day');
+      const day=header.nextElementSibling.querySelector('.invalid .editing-day');
+      reviewDay.hidden=!day;
+      reviewDay.textContent=day?'Review '+day.textContent:'';
+    }
     renderSplitDays(formArea,state,result);
     for(const day of longSplitDays(state,result)){
       shiftReviews.push('<li>'+esc(day.date+' · '+hhmm(day.minutes)+' combined before unpaid meals, shifts '+day.shifts.join(', ')+'.')+'</li>');
