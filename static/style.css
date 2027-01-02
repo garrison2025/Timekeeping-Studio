@@ -1683,6 +1683,7 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
   padding:0;margin:0;border:0;color:var(--studio-text-soft);font:590 13px/1.35 var(--studio-text)
  }
  #main #shifts .fold-heading+.fold-week .fold-inputs input:not([type=checkbox]){
+  color-scheme:inherit;
   width:100%;min-width:0;padding:8px 10px;min-height:44px;color:var(--ink);background:var(--day-bg);box-shadow:none;
   font:550 16px/1.3 var(--studio-text);font-variant-numeric:tabular-nums;border-radius:9px;border:1px solid var(--studio-rule)
  }
