@@ -1,3 +1,32 @@
+// Allocate the engine's overtime minutes backwards through paid work in
+// each fixed week, then clip those intervals to the two halves of a night.
+export function timelineParts(result){
+ const remaining=result.weeks.map(w=>({...w,left:w.overtime}));
+ const parts=new Map();
+ for(const line of [...result.lines].sort((a,b)=>b.start-a.start)){
+   if(line.leave||!line.worked)continue;
+   const {start,end,meal}=line;
+   const spans=[],part={spans,otPart:0,duration:end-start};
+   parts.set(line.index,part);
+   // An unplaced break is visual only. The engine requires placement
+   // whenever it would affect allocation across the workweek boundary.
+   const from=line.mealStart??(start+Math.floor(line.worked/2)),to=from+meal;
+   if(meal)spans.push({kind:'break-gap',a:from-start,b:to-start,estimated:line.mealStart==null});
+   for(const [lo,hi] of meal?[[to,end],[start,from]]:[[start,end]]){
+     for(const w of remaining){
+       const right=Math.min(hi,w.starts+7*1440);
+       const n=Math.min(w.left,right-Math.max(lo,w.starts));
+       if(n>0){
+         spans.push({kind:'ot-part',a:right-n-start,b:right-start});
+         w.left-=n;
+         part.otPart+=n;
+       }
+     }
+   }
+ }
+ return parts;
+}
+
 // The illustrated view projects the same card as the detailed editor.
 export function mountMorning(read,edit){
  const root=document.getElementById('morning')?.shadowRoot;
@@ -254,7 +283,14 @@ export function mountMorning(read,edit){
  function commit(i){
    if($$('input',rows[i]).some(el=>el.validity.badInput))return;
    const row=rows[i],patch={in:$('.in',row).value,out:$('.out',row).value,meal:$('.brk',row).value};
-   if(draft&&patch.in&&patch.out&&!read().hideRate&&!read().rows[i].rate)patch.rate=draft;
+   const card=read(),current=card.rows[i];
+   if(!patch.in&&!patch.out&&!Number(patch.meal)){
+     patch.rate='';
+   }else if(patch.in&&patch.out&&!card.hideRate&&!current.rate&&!(current.in&&current.out)){
+     const rates=new Set(card.rows.filter((r,k)=>k!==i&&r.in&&r.out).map(r=>r.rate||''));
+     const common=rates.size===1?[...rates][0]:rates.size?'':draft;
+     if(common)patch.rate=common;
+   }
    if(!edit(i,patch))setMode(true);
  }
  blockEl.addEventListener('input',e=>{
@@ -428,6 +464,7 @@ export function mountMorning(read,edit){
    let running=0;
    errorField=null;
    const firstIssue=result.errors?.[0];
+   const parts=timelineParts(result);
    const perDay=card.rows.map((r,i)=>{
      const line=result.lines.find(l=>l.index===i),paid=line?.worked||0;
      const date=new Date(r.date+'T12:00Z'),name=date.toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'}),short=name.slice(0,3);
@@ -457,7 +494,7 @@ export function mountMorning(read,edit){
      $('.row-warn',row).textContent=issue?.message||'';
      $('.t-hm',row).textContent=fmtHM(paid);$('.t-dec',row).textContent=fmtH(paid);
      running+=paid;
-     return {inn:parseTime(r.in),out:parseTime(r.out),brk:Number(r.meal)||0,paid,overnight:line?.isOvernight,otPart:ot&&result.weeks.length===1?Math.max(0,Math.min(paid,running-reg)):0};
+     return {inn:parseTime(r.in),out:parseTime(r.out),brk:Number(r.meal)||0,paid,overnight:line?.isOvernight,otPart:0,...parts.get(i)};
    });
    const crossDay=perDay.some(d=>d.overnight);
    if(!total&&result.valid)errorField=[0,'.in'];
@@ -529,8 +566,6 @@ export function mountMorning(read,edit){
           block.style.background = DAY_COLORS[i];
           var label = si === 0 ? fmtHM(d.inn % 720 === 0 ? 720 : d.inn % 720) + "–" + fmtHM(d.out % 720 === 0 ? 720 : d.out % 720) + (d.overnight ? " +1d" : "") + " · " + (Number((d.paid / 60).toFixed(2))) + "h" : "";
           var spanMin = (d.overnight ? d.out + 1440 : d.out) - d.inn;
-          var gap = (si === 0 && d.brk > 0 && spanMin > 0)
-            ? '<div class="break-gap" title="Unpaid break ' + d.brk + 'm"></div>' : "";
           block.setAttribute("data-day", i);
           block.setAttribute("tabindex", "0");
           block.setAttribute("role", "button");
@@ -541,12 +576,22 @@ export function mountMorning(read,edit){
           var inSun = d.inn >= 360 && d.inn < 1080, outSun = d.out >= 360 && d.out < 1080;
           var epStart = si === 0 ? '<i class="endpoint start ' + (inSun ? "sun" : "moon") + '" aria-hidden="true">' + (inSun ? "☀" : "☾") + "</i>" : "";
           var epEnd = si === segs.length - 1 ? '<i class="endpoint end ' + (outSun ? "sun" : "moon") + '" aria-hidden="true">' + (outSun ? "☀" : "☾") + "</i>" : "";
-          block.innerHTML = (d.otPart > 0 && si === segs.length - 1
-            ? '<div class="ot-part"></div>' : "") + gap +
+          block.innerHTML =
             epStart + "<span>" + label.replace(/ (· [^ ]+h)$/, ' <span class="blk-h">$1</span>') + "</span>" + epEnd +
             '<span class="block-tip" aria-hidden="true">' + tipText + "</span>";
-          if($(".ot-part",block))$(".ot-part",block).style.width=d.otPart/d.paid*100+"%";
-          if(gap){const g=$(".break-gap",block);g.style.width=d.brk/spanMin*100+"%";g.style.left=(spanMin-d.brk)/2/spanMin*100+"%";}
+          const offset=seg[0]+si*1440-d.inn,length=seg[1]-seg[0];
+          // Elapsed-mode DST days can have more/fewer real minutes than the dial.
+          for(const span of d.spans||[]){
+            const a=Math.max(0,span.a*spanMin/d.duration-offset);
+            const b=Math.min(length,span.b*spanMin/d.duration-offset);
+            if(b<=a)continue;
+            const mark=document.createElement('div');
+            mark.className=span.kind;
+            mark.style.left=a/length*100+'%';
+            mark.style.width=(b-a)/length*100+'%';
+            if(span.kind==='break-gap')mark.title='Unpaid break '+d.brk+'m'+(span.estimated?' (illustrative position)':'');
+            block.prepend(mark);
+          }
           block.classList.toggle('brief',width<24);
           track.appendChild(block);
         });
@@ -573,6 +618,13 @@ export function mountMorning(read,edit){
   /* 拖时间块编辑起止(块身移动 / 两端缩放,15 分钟吸附);单击跳行 */
   function minToTime(m){ m = ((Math.round(m) % 1440) + 1440) % 1440;
     return (m / 60 < 10 ? "0" : "") + Math.floor(m / 60) + ":" + (m % 60 < 10 ? "0" : "") + (m % 60); }
+  function resizeAllowed(i,minutes){
+    if(minutes>0&&minutes<1440)return true;
+    selectDay(i);
+    rows[i].classList.add('error');
+    $('.row-warn',rows[i]).textContent='Shift unchanged. Use the detailed editor for 24 hours or split a longer shift.';
+    return false;
+  }
   blockEl.addEventListener("pointerdown", function(e){
     var block = e.target.closest ? e.target.closest(".time-block") : null;
     if (!block) return;
@@ -586,7 +638,8 @@ export function mountMorning(read,edit){
     var dragTip = $("#dragTip");
     block.classList.add("dragging");
     var br = block.getBoundingClientRect();
-    var mode = e.clientX - br.left < 14 ? "in" : (br.right - e.clientX < 14 ? "out" : "move");
+    var mode = e.clientX-br.left<14&&block.querySelector('.endpoint.start')?'in':
+      br.right-e.clientX<14&&block.querySelector('.endpoint.end')?'out':'move';
     function onMove(ev){
       var dm = Math.round(((ev.clientX - x0) / rect.width * 1440) / 15) * 15;
       if (dm===lastDm||(!moved&&dm===0))return;
@@ -596,13 +649,14 @@ export function mountMorning(read,edit){
         track.classList.add("snap");
         setTimeout(function(){ track.classList.remove("snap"); }, 160);
       }
+      if(mode!=='move'&&!resizeAllowed(i,dur+(mode==='in'?-dm:dm)))return;
       if (mode === "move"){
         $(".in", rows[i]).value = minToTime(inn0 + dm);
         $(".out", rows[i]).value = minToTime(inn0 + dm + dur);
       } else if (mode === "in"){
-        $(".in", rows[i]).value = minToTime(Math.min(inn0 + dm, inn0 + dur - 15));
+        $(".in", rows[i]).value = minToTime(inn0 + dm);
       } else {
-        $(".out", rows[i]).value = minToTime(Math.max(inn0 + dur + dm, inn0 + 15));
+        $(".out", rows[i]).value = minToTime(inn0 + dur + dm);
       }
       commit(i);
       var nb = track.querySelector(".time-block");
@@ -644,7 +698,8 @@ export function mountMorning(read,edit){
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight"){
       e.preventDefault();
       var dm = (e.key === "ArrowRight" ? 15 : -15);
-      if (e.shiftKey){ $(".out", rows[i]).value = minToTime(Math.max(inn0 + dur + dm, inn0 + 15)); }
+      if(e.shiftKey&&!resizeAllowed(i,dur+dm))return;
+      if (e.shiftKey){ $(".out", rows[i]).value = minToTime(inn0 + dur + dm); }
       else { $(".in", rows[i]).value = minToTime(inn0 + dm); $(".out", rows[i]).value = minToTime(inn0 + dm + dur); }
       commit(i);
       var nb = blockTracks[i].querySelector(".time-block");
