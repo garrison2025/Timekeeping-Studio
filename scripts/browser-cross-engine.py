@@ -107,6 +107,49 @@ def check_card_controls(page, base, mobile):
     print("Repeated-hour breaks and project premium checks passed", flush=True)
 
 
+def check_weekly_timeline(browser, base):
+    # Keep the sample and locally saved rate independent of the archive fixtures.
+    with browser.new_context(locale="en-US", reduced_motion="reduce") as isolated:
+        isolated.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+        page = isolated.new_page()
+        page.goto(base + "/")
+        view = page.locator("#morning")
+        def shift(i, start, end):
+            view.locator(".block-day").nth(i).click()
+            row = view.locator(".day-row").nth(i)
+            row.locator(".in").fill(start)
+            row.locator(".out").fill(end)
+            return row
+
+        shift(5, "22:00", "06:00")
+        expect(view.locator(".ot-part")).to_have_count(2)
+        shift(6, "22:00", "06:00")
+        expect(view.locator("#sumOt")).to_have_text("10.00h")
+        expect(view.locator(".ot-part")).to_have_count(3)
+        expect(view.locator("#rate")).to_have_value("20")
+        view.locator("#startBlank").click()
+        view.locator("#rate").fill("20")
+        view.locator("#rate").press("Tab")
+        shift(0, "09:00", "17:00")
+        expect(view.locator("#sumGross")).to_contain_text("160.00")
+        page.wait_for_url('**/?id=*')
+        expect(view.locator('.status-badge')).to_contain_text('Saved')
+        page.reload()
+        expect(page.locator('#editor-switch')).to_be_visible()
+        if not view.locator('.block-day').first.is_visible():
+            page.locator("#editor-switch").click()
+        row = shift(1, "09:00", "17:00")
+        expect(view.locator("#sumGross")).to_contain_text("320.00")
+        row.locator(".in").fill("")
+        row.locator(".out").fill("")
+        expect(view.locator("#sumGross")).to_contain_text("160.00")
+        expect(view.locator("[data-export]").first).to_have_attribute("aria-disabled", "false")
+        row = shift(0, "09:00", "08:50")
+        view.locator(".time-block").first.press("Shift+ArrowRight")
+        expect(row.locator(".out")).to_have_value("08:50")
+        expect(row.locator(".row-warn")).to_be_visible()
+
+
 def run(engine, base, mode):
     mobile = mode == "narrow"
     settings = {"viewport": {"width": 390 if mobile else 1280, "height": 844},
@@ -116,6 +159,8 @@ def run(engine, base, mode):
         settings.update(is_mobile=True, has_touch=True, device_scale_factor=2)
 
     with engine.launch() as browser, browser.new_context(**settings) as context, TemporaryDirectory() as temp:
+        if not mobile:
+            check_weekly_timeline(browser, base)
         errors, external, failed = [], [], []
         page = context.new_page()
         page.on("pageerror", lambda exc: errors.append(str(exc)))
