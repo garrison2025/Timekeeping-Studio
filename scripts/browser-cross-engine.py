@@ -132,7 +132,7 @@ def check_weekly_timeline(browser, base):
         view.locator("#rate").press("Tab")
         shift(0, "09:00", "17:00")
         expect(view.locator("#sumGross")).to_contain_text("160.00")
-        page.wait_for_function("location.search.includes('id=')")
+        page.wait_for_url('**/?id=*')
         expect(view.locator('.status-badge')).to_contain_text('Saved')
         page.reload()
         expect(page.locator('#editor-switch')).to_be_visible()
