@@ -18,10 +18,17 @@ EMPLOYEE = "=4+4 中文"
 def check_card_controls(page, base, mobile):
     page.goto(base + "/biweekly-time-card-calculator/?template=biweekly")
     expect(page.locator("#shift-13")).to_be_attached()
+    for deck in page.locator(".fold-heading + .fold-week").all():
+        assert deck.evaluate("""week => {
+            const days = [...week.querySelectorAll('.fold-day')].map(el => el.getBoundingClientRect());
+            return days.length === 7 && days[0].width > 0 &&
+                days.every(r => Math.abs(r.top-days[0].top)<1 && Math.abs(r.width-days[0].width)<2) &&
+                week.querySelector('.chosen .fold-inputs').getBoundingClientRect().top >= days[0].bottom;
+        }""")
     if mobile:
         page.locator(".edit-period").click()
         expect(page.locator("#period-start")).to_be_visible()
-        page.locator(".day-picker").first.locator("button").nth(6).click()
+        page.locator("#shift-6 .fold-day").click()
         expect(page.locator("#shift-6 .fold-day")).to_have_attribute("aria-expanded", "true")
     page.locator('.compact-toggle[aria-controls~="shift-presets"]').click()
     # Set a stable Monday and exercise the same input/change listeners as the picker.
