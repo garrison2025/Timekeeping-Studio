@@ -352,7 +352,8 @@ export function mountMorning(read,edit){
  main.prepend(switcher);
  const resume=editor.querySelector('.resume-card');
  if(resume)switcher.after(resume);
- let advanced=new URLSearchParams(location.search).has('id')||editor.contains(id(location.hash.slice(1))), chosen=-1;
+ const params=new URLSearchParams(location.search);
+ let advanced=params.has('id')||params.has('template')||editor.contains(id(location.hash.slice(1))), chosen=-1;
  function mode(){
    const detailed=advanced||!visible;
    editor.hidden=!detailed;
