@@ -1198,7 +1198,6 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
 }
 
 /* Studio work surface */
-.day-picker{display:none}
 @media screen{
  :root{--display:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
  html:not([data-theme=dark]){--ink:#152321;--dim:#596b68;--accent:#006853;--paper:#fff;--pale:#e4f4ee;--line:#dce4e2;background:#f5f8f7}
@@ -1260,10 +1259,6 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  #shifts .fold-week>.chosen{order:-1}
  #shifts .fold-week .quick .fold-day{padding:0 4%}
  #shifts .fold-week .quick .fold-inputs{padding:0 4%}
- .day-picker{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:8px}
- .day-picker button{background:transparent;color:var(--dim);border:0;font-size:.72rem;letter-spacing:.02em;padding:6px 0;min-width:0}
- .day-picker small{display:block;color:inherit;font-size:1rem;margin-top:3px}
- .day-picker button[aria-pressed=true]{background:var(--accent);color:white}
  .shift-bar .period-nav{width:100%;justify-content:center}
 }
 @media screen and (max-width:650px){
@@ -1304,7 +1299,6 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  #shifts .fold-week .quick .fold-day b:before{margin-right:3px}
  #shifts .fold-week .quick.invalid{outline:2px solid #d14745}
  html[data-theme=dark] #shifts .fold-week .quick:not(.chosen){background:#182a24!important}
- html[data-theme=dark] .day-picker button[aria-pressed=true]{background:#9cdebf;color:#102a22}
  html[data-theme=dark] .hero #shift-live{background:transparent;color:#b7f3d6}
 }
 @media screen and (max-width:650px){
@@ -1316,12 +1310,9 @@ dialog[aria-label="Multiple unpaid breaks"] .actions{margin-block:.8rem;align-it
  .shift-bar .period-nav button:not(.edit-period){min-width:42px}
 }
 @media screen{
- html[data-theme=dark] body #shifts .day-picker button{background:transparent;color:var(--dim)}
- html[data-theme=dark] body #shifts .day-picker button[aria-pressed=true]{background:#9cdebf;color:#102a22}
  html[data-theme=dark] body .workbench :is(.shift-bar,.period-nav,.edit-period){background:transparent}
  html[data-theme=dark] body .workbench.panel{background:transparent}
  .workbench .shift-bar .period-nav .edit-period:hover{background:var(--pale);color:var(--ink)}
- .workbench .day-picker button:hover:not([aria-pressed=true]){background:var(--pale);color:var(--ink)}
  #shifts .fold-week .quick .fold-day b{gap:0}
 }
 @media screen and (min-width:1001px) and (max-width:1250px){
@@ -1600,7 +1591,7 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body[data-app] #main>section:has(>.reading-row){padding-inline:clamp(16px,4vw,24px)}
  body[data-app] #main .reading-copy{max-width:none}
  body[data-app]:not(.simple-week) #main>.hero h1{font-size:clamp(30px,5vw,38px)}
- body[data-app]:not(.simple-week) #main>.hero:has(#shift-live) h1{font-size:clamp(21px,4.6vw,32px)}
+
  body[data-app]:not([data-app=card]) #main>.mini-tool>summary{font-size:16px;gap:10px}
 }
 @media screen{
@@ -1618,18 +1609,18 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body[data-app=missing] #main nav a{font-weight:600;line-height:1.55}
 }
 
-/* Biweekly calendar: each week has seven equal buttons and a shared input row. */
+/* Shift calendar: each week has seven equal buttons and a shared input row. */
 @media screen {
- body[data-app=biweek] #main .workbench{
+ body:is([data-app=biweek],[data-app=card]) #main .workbench{
   background:transparent;border:0;box-shadow:none;padding:0;
   --selected:#205536;--tint:#f6efdf;--day-bg:#fffdf7;--notice:#a13c17;
  }
- html[data-theme=dark] body[data-app=biweek] #main .workbench{
+ html[data-theme=dark] body:is([data-app=biweek],[data-app=card]) #main .workbench{
   --selected:#ffcf80;--tint:#203d30;--day-bg:#152b21;--notice:#ffad81
  }
  body[data-app=biweek] #main .shift-bar{margin:0 0 8px;gap:9px;align-items:center}
  body[data-app=biweek] #main #first-workweek-date-note{font:450 13px/1.5 var(--studio-text);color:var(--studio-text-soft);margin:0 0 8px}
- body[data-app=biweek] #main #shifts{display:block;margin:18px 0;padding:0;border:none;background:transparent}
+ body:is([data-app=biweek],[data-app=card]) #main #shifts:has(.fold-week){display:block;margin:18px 0;padding:0;border:none;background:transparent}
  #main #shifts:has(.fold-heading) .fold-heading{
   display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;
   font:610 26px/1.15 var(--studio-display);letter-spacing:-.025em;
@@ -1637,88 +1628,156 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
   border-bottom:0;border-radius:20px 20px 0 0;margin:18px 0 0;padding:20px 22px 12px
  }
  #main #shifts .fold-heading span{font:550 14px/1.5 var(--studio-text);letter-spacing:0;color:var(--studio-text-soft);font-variant-numeric:tabular-nums}
- #main #shifts .fold-heading+.fold-week{
+ #main #shifts .fold-week[role=group]{
   display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px 9px;align-items:stretch;
   background:var(--studio-card);border:1px solid var(--studio-rule);border-top:0;border-radius:0 0 20px 20px;
   margin:0 0 18px;padding:0 22px 20px;width:100%;overflow:visible;transform:none;isolation:isolate
  }
- #main #shifts .fold-heading+.fold-week>.quick{display:contents;color:var(--ink);transition:none}
- #main #shifts .fold-heading+.fold-week>.quick:before,#main #shifts .fold-heading+.fold-week>.quick:after{content:none}
- #main #shifts .fold-heading+.fold-week .fold-day{
+ #main #shifts .fold-week[role=group]>.quick{display:contents;color:var(--ink);transition:none}
+ #main #shifts .fold-week[role=group]>.quick:before,#main #shifts .fold-week[role=group]>.quick:after{content:none}
+ #main #shifts .fold-week[role=group] .fold-day{
   grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
   position:relative;inset:auto;width:100%;min-width:0;height:86px;min-height:0;box-sizing:border-box;
   padding:6px;margin:0;background:var(--day-bg);color:var(--studio-title);border:1px solid var(--studio-rule);
   border-radius:13px;text-align:center;box-shadow:none;transform:none;overflow:visible;
   font:600 14px/1.25 var(--studio-text);transition:background-color .16s,border-color .16s
  }
- #main #shifts .fold-heading+.fold-week .fold-day>span{
+ #main #shifts .fold-week[role=group] .fold-day>span{
   display:flex;align-items:baseline;justify-content:center;gap:7px;
   font:620 13px/1.25 var(--studio-text);letter-spacing:.02em;color:inherit;transform:none
  }
- #main #shifts .fold-heading+.fold-week .fold-day>span>small{
+ #main #shifts .fold-week[role=group] .fold-day>span>small{
   display:block;margin:0;font:650 23px/1.1 var(--studio-text);color:inherit;letter-spacing:-.03em;font-variant-numeric:tabular-nums
  }
- #main #shifts .fold-heading+.fold-week .fold-day b{
+ #main #shifts .fold-week[role=group] .fold-day b{
   display:block;color:var(--studio-text-soft);font:500 13px/1.35 var(--studio-text);
   font-variant-numeric:tabular-nums;letter-spacing:0;white-space:nowrap;margin:0
  }
- #main #shifts .fold-heading+.fold-week .fold-day em{display:none}
- #main #shifts .fold-heading+.fold-week .recorded .fold-day{background:var(--tint)}
- #main #shifts .fold-heading+.fold-week .recorded .fold-day b{color:inherit;font-weight:700}
- #main #shifts .fold-heading+.fold-week .fold-day:hover{border-color:var(--selected)}
- #main #shifts .fold-heading+.fold-week .chosen .fold-day{background:var(--selected);color:var(--day-bg);border-color:var(--selected)}
- #main #shifts .fold-heading+.fold-week .chosen .fold-day b{color:inherit}
- #main #shifts .fold-heading+.fold-week .invalid .fold-day{box-shadow:inset 0 0 0 2px var(--notice)}
- #main #shifts .fold-heading+.fold-week .fold-day:focus-visible{outline:3px solid #cc7629;outline-offset:2px}
- #main #shifts .fold-heading+.fold-week .fold-inputs{display:none}
- #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{
+ #main #shifts .fold-week[role=group] .fold-day em{display:none}
+ #main #shifts .fold-week[role=group] .recorded .fold-day{background:var(--tint)}
+ #main #shifts .fold-week[role=group] .recorded .fold-day b{color:inherit;font-weight:700}
+ #main #shifts .fold-week[role=group] .fold-day:hover{border-color:var(--selected)}
+ #main #shifts .fold-week[role=group] .chosen .fold-day{background:var(--selected);color:var(--day-bg);border-color:var(--selected)}
+ #main #shifts .fold-week[role=group] .chosen .fold-day b{color:inherit}
+ #main #shifts .fold-week[role=group] .invalid .fold-day{box-shadow:inset 0 0 0 2px var(--notice)}
+ #main #shifts .fold-week[role=group] .fold-day:focus-visible{outline:3px solid #cc7629;outline-offset:2px}
+ #main #shifts .fold-week[role=group] .fold-inputs{display:none}
+ #main #shifts .fold-week[role=group] .chosen .fold-inputs{
   grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:1.15fr repeat(3,minmax(0,1fr)) minmax(0,.87fr);
   gap:10px 18px;align-items:center;position:static;opacity:1;transform:none;pointer-events:auto;
   color:var(--ink);background:var(--tint);border-radius:14px;padding:16px 20px;width:100%;height:auto;min-height:0;
   overflow:visible;transition:none;box-sizing:border-box;text-align:left
  }
  #main #shifts .fold-week .editing-day{font:650 16px/1.4 var(--studio-text);color:var(--studio-title);text-wrap:balance}
- #main #shifts .fold-heading+.fold-week .fold-inputs :is(label,.output-wrap){
+ #main #shifts .fold-week[role=group] .fold-inputs :is(label,.output-wrap){
   display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:5px;min-width:0;
   padding:0;margin:0;border:0;color:var(--studio-text-soft);font:590 13px/1.35 var(--studio-text)
  }
- #main #shifts .fold-heading+.fold-week .fold-inputs input:not([type=checkbox]){
+ #main #shifts .fold-week[role=group] .fold-inputs input:not([type=checkbox]){
   color-scheme:inherit;
-  width:100%;min-width:0;padding:8px 10px;min-height:44px;color:var(--ink);background:var(--day-bg);box-shadow:none;
+  width:100%;min-width:0;padding:8px 10px;min-height:48px;color:var(--ink);background:var(--day-bg);box-shadow:none;
   font:550 16px/1.3 var(--studio-text);font-variant-numeric:tabular-nums;border-radius:9px;border:1px solid var(--studio-rule)
  }
- #main #shifts .fold-heading+.fold-week .output-wrap small{font:inherit;color:inherit}
- #main #shifts .fold-heading+.fold-week .output-wrap output{
-  color:var(--studio-title);display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:650 18px/1.25 var(--studio-text);min-height:44px
+ #main #shifts .fold-week[role=group] .output-wrap small{font:inherit;color:inherit}
+ #main #shifts .fold-week[role=group] .output-wrap output{
+  color:var(--studio-title);display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:650 18px/1.25 var(--studio-text);min-height:48px
  }
- #main #shifts .fold-heading+.fold-week .shift-error{grid-column:1/-1;margin:0}
+ #main #shifts .fold-week[role=group] .shift-error{grid-column:1/-1;margin:0}
  body[data-app=biweek] #main .review-strip{background:var(--studio-card);border-color:var(--studio-rule);border-radius:18px}
  body[data-app=biweek] #main #totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:auto;flex:1 1 550px}
  body[data-app=biweek] #main #totals>div{min-width:0;overflow-wrap:anywhere}
 }
 @media screen and (max-width:1000px){
- #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.8fr);gap:10px}
+ #main #shifts .fold-week[role=group] .chosen .fold-inputs{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.8fr);gap:10px}
  #main #shifts .fold-week .editing-day{grid-column:1/-1}
- #main #shifts .fold-heading+.fold-week .fold-day>span{flex-direction:column;align-items:center;gap:3px}
- #main #shifts .fold-heading+.fold-week .fold-day{height:94px}
+ #main #shifts .fold-week[role=group] .fold-day>span{flex-direction:column;align-items:center;gap:3px}
+ #main #shifts .fold-week[role=group] .fold-day{height:94px}
 }
 @media screen and (max-width:730px){
  #main #shifts:has(.fold-heading) .fold-heading{padding:16px 12px 10px;font-size:22px}
  #main #shifts .fold-heading span{font-size:12px}
- #main #shifts .fold-heading+.fold-week{padding:0 10px 10px;gap:10px 3px}
- #main #shifts .fold-heading+.fold-week .fold-day{height:78px;gap:4px;padding:4px 0;border-radius:9px}
- #main #shifts .fold-heading+.fold-week .fold-day>span{font-size:11px}
- #main #shifts .fold-heading+.fold-week .fold-day>span>small{font-size:18px}
- #main #shifts .fold-heading+.fold-week .fold-day b{font-size:11px}
- #main #shifts .fold-heading+.fold-week .quick:not(.recorded,.invalid) .fold-day b{font-size:0}
- #main #shifts .fold-heading+.fold-week .quick:not(.recorded,.invalid) .fold-day b:before{content:"+";font-size:15px;line-height:1}
- #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:12px 10px}
- #main #shifts .fold-heading+.fold-week .fold-inputs input:not([type=checkbox]){padding-inline:6px}
- #main #shifts .fold-heading+.fold-week .recorded .fold-day b{white-space:normal;line-height:1.1}
+ #main #shifts .fold-week[role=group]{padding:0 10px 10px;gap:10px 3px}
+ #main #shifts .fold-week[role=group] .fold-day{height:78px;gap:4px;padding:4px 0;border-radius:9px}
+ #main #shifts .fold-week[role=group] .fold-day>span{font-size:11px}
+ #main #shifts .fold-week[role=group] .fold-day>span>small{font-size:18px}
+ #main #shifts .fold-week[role=group] .fold-day b{font-size:11px}
+ #main #shifts .fold-week[role=group] .quick:not(.recorded,.invalid) .fold-day b{font-size:0}
+ #main #shifts .fold-week[role=group] .quick:not(.recorded,.invalid) .fold-day b:before{content:"+";font-size:15px;line-height:1}
+ #main #shifts .fold-week[role=group] .chosen .fold-inputs{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:12px 10px}
+ #main #shifts .fold-week[role=group] .fold-inputs input:not([type=checkbox]){padding-inline:6px}
+ #main #shifts .fold-week[role=group] .recorded .fold-day b{white-space:normal;line-height:1.1}
  body[data-app=biweek] #main #totals{grid-template-columns:repeat(2,minmax(0,1fr))}
  body[data-app=biweek] #main #totals>div:first-child{grid-column:1/-1}
 }
 @media screen and (prefers-reduced-motion:no-preference){
  @keyframes week-entry{from{opacity:.55;transform:translateY(-3px)}}
- #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{animation:week-entry .2s ease-out}
+ #main #shifts .fold-week[role=group] .chosen .fold-inputs{animation:week-entry .2s ease-out}
+}
+
+.column-choice{display:none}
+@media screen{
+ body[data-app=card] #main #shifts .fold-week[role=group]{
+  border:1px solid var(--studio-rule);border-radius:18px;padding-top:16px
+ }
+ #main #shifts .fold-week[role=group] .invalid .fold-day b{font-weight:750;text-decoration:underline;text-underline-offset:3px}
+ #main #shifts .fold-inputs input::placeholder{color:var(--studio-text-soft);opacity:1}
+ html body[data-app] #main #deliver button:disabled{
+  color:var(--studio-text-soft);background:color-mix(in srgb,var(--studio-text-soft) 9%,var(--studio-card));
+  border:1px solid var(--studio-rule);opacity:1;box-shadow:none;cursor:not-allowed;transform:none
+ }
+ #main #deliver:not(.ready) summary{background:var(--studio-card);border:1px solid var(--studio-rule);color:var(--studio-text-soft);box-shadow:none}
+ body[data-app] #main .workbench details>summary,body[data-app] #main .sheet-preview>summary{
+  min-height:44px;box-sizing:border-box;align-content:center;line-height:1.45;font-family:var(--studio-text)
+ }
+ body[data-app] #main :is(.mini-tool,.panel:not(.workbench),.sub) :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file]),select,textarea){
+  font:500 16px/1.35 var(--studio-text);min-height:46px;border-radius:10px;box-shadow:none;max-width:100%;font-variant-numeric:tabular-nums
+ }
+ body[data-app] #main :is(.mini-tool,.panel:not(.workbench)) label{font:600 14px/1.45 var(--studio-text);color:var(--studio-title)}
+ body[data-app] #main :is(.mini-tool,.panel:not(.workbench)) fieldset{border-color:var(--studio-rule);border-radius:14px;padding:clamp(12px,1.5vw,22px);min-width:0}
+ body[data-app] #main :is(.mini-tool,.panel:not(.workbench)) legend{color:var(--studio-title);font:620 18px/1.3 var(--studio-text);padding-inline:6px}
+ body[data-app] #main :is(input,select,textarea,summary,button,a):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+ body[data-app] footer.wrap a{display:inline-flex;min-height:42px;align-items:center}
+ #main .sheet-preview table{font-variant-numeric:tabular-nums}
+}
+@media screen and (max-width:900px){
+ body[data-app] #main .sheet-preview label.column-choice{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;margin:4px 0}
+ #main .column-choice input{width:18px;height:18px;accent-color:var(--accent)}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) table{width:100%;min-width:0;font-size:clamp(12px,3.4vw,15px)}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) :is(th,td){padding:10px 3px;text-align:center;white-space:normal}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) :is(tbody,thead) tr>:is(:nth-child(n+4):nth-child(-n+7),:nth-child(9)),
+ #main .sheet-preview:not(:has(.column-choice input:checked)) tfoot td:not(:nth-child(3)){display:none}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) tfoot tr{display:grid;grid-template-columns:3fr 1fr}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) tfoot{display:table-caption;caption-side:bottom}
+ #main .sheet-preview:has(input:checked)>div{overflow-x:auto}
+}
+@media screen and (max-width:760px){
+ body.compact-ready #main>.hero:has(#shift-live){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0 16px;padding:0}
+ body.compact-ready:not(.simple-week) #main>.hero:has(#shift-live) h1{flex:1 0 100%;margin:0;line-height:1.12;text-wrap:balance}
+ body.compact-ready #main>.hero #shift-live{margin-right:auto;min-height:44px;padding:0 2px;max-width:100%}
+ body.compact-ready #main>.hero #formats,body.compact-ready #main>.hero button.compact-toggle{padding-inline:10px}
+ #main .hero #tool-shortcuts{flex-basis:100%}
+ #main .workbench .shift-bar button{min-height:44px}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+ @keyframes studio-reveal{from{opacity:.5;transform:translateY(-3px)}}
+ #main details[open]:not(#deliver,#examples)>:not(summary,dialog,[hidden]){animation:studio-reveal .18s ease-out}
+ #main :is(button,summary,.action-link){transition:background-color .18s ease-out,border-color .18s ease-out,color .18s ease-out}
+}
+@media (prefers-reduced-motion:reduce){
+ #main *,#main *::after,#main *::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media screen {
+ #main #shifts .fold-heading .review-day:not([hidden]){
+  font:650 14px/1.35 var(--studio-text);color:var(--notice);border:1px solid currentColor;
+  margin-left:auto;min-height:44px;background:transparent;padding:6px 12px;box-shadow:none;border-radius:12px
+ }
+ #main #shifts .fold-week .quick.invalid .fold-day b{color:var(--notice)}
+ #main #shifts .fold-week .quick.invalid.chosen .fold-day b{color:inherit}
+ #main #shifts .fold-week .invalid input[aria-invalid=true]{outline:2px solid var(--notice);outline-offset:-2px}
+ body[data-app] #main .workbench>details>summary,body[data-app] #main>details>summary{min-height:44px;align-content:center}
+}
+@media screen and (max-width:360px){
+ #main .sheet-preview:not(:has(.column-choice input:checked)) th{overflow-wrap:anywhere;max-width:66px}
+ #main .sheet-preview:not(:has(.column-choice input:checked)) :is(th,td){padding-inline:1px}
+ #main #shifts .fold-week[role=group] .invalid .fold-day b{font-size:10px}
 }

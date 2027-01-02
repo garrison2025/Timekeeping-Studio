@@ -382,7 +382,7 @@ try{
   await main.cmd('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
   await main.cmd('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  };
- const visibleEditor=row=>main.js('(()=>{const r=document.querySelector("#shift-'+row+'");const b=r.getBoundingClientRect();return r.classList.contains("chosen")&&b.top>=-1&&b.bottom<=innerHeight+1&&[...r.querySelectorAll("input")].every(e=>e.getBoundingClientRect().height>=48);})()');
+ const visibleEditor=row=>main.js('(()=>{const r=document.querySelector("#shift-'+row+'");const b=r.querySelector(".fold-inputs").getBoundingClientRect();return r.classList.contains("chosen")&&b.top>=-1&&b.bottom<=innerHeight+1&&[...r.querySelectorAll("input")].every(e=>e.getBoundingClientRect().height>=48);})()');
  await tapDay(6);
  await hold(650);
  assert.equal(await visibleEditor(6),true,'touch switch reveals the entire Sunday editor');
