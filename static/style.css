@@ -1617,3 +1617,107 @@ html:not([data-theme=dark]) #main :is(input,textarea,select):not([type=checkbox]
  body[data-app=missing] #main nav{display:flex;flex-wrap:wrap;gap:10px 20px}
  body[data-app=missing] #main nav a{font-weight:600;line-height:1.55}
 }
+
+/* Biweekly calendar: each week has seven equal buttons and a shared input row. */
+@media screen {
+ body[data-app=biweek] #main .workbench{
+  background:transparent;border:0;box-shadow:none;padding:0;
+  --selected:#205536;--tint:#f6efdf;--day-bg:#fffdf7;--notice:#a13c17;
+ }
+ html[data-theme=dark] body[data-app=biweek] #main .workbench{
+  --selected:#ffcf80;--tint:#203d30;--day-bg:#152b21;--notice:#ffad81
+ }
+ body[data-app=biweek] #main .shift-bar{margin:0 0 8px;gap:9px;align-items:center}
+ body[data-app=biweek] #main #first-workweek-date-note{font:450 13px/1.5 var(--studio-text);color:var(--studio-text-soft);margin:0 0 8px}
+ body[data-app=biweek] #main #shifts{display:block;margin:18px 0;padding:0;border:none;background:transparent}
+ #main #shifts:has(.fold-heading) .fold-heading{
+  display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;
+  font:610 26px/1.15 var(--studio-display);letter-spacing:-.025em;
+  color:var(--studio-title);background:var(--studio-card);border:1px solid var(--studio-rule);
+  border-bottom:0;border-radius:20px 20px 0 0;margin:18px 0 0;padding:20px 22px 12px
+ }
+ #main #shifts .fold-heading span{font:550 14px/1.5 var(--studio-text);letter-spacing:0;color:var(--studio-text-soft);font-variant-numeric:tabular-nums}
+ #main #shifts .fold-heading+.fold-week{
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px 9px;align-items:stretch;
+  background:var(--studio-card);border:1px solid var(--studio-rule);border-top:0;border-radius:0 0 20px 20px;
+  margin:0 0 18px;padding:0 22px 20px;width:100%;overflow:visible;transform:none;isolation:isolate
+ }
+ #main #shifts .fold-heading+.fold-week>.quick{display:contents;color:var(--ink);transition:none}
+ #main #shifts .fold-heading+.fold-week>.quick:before,#main #shifts .fold-heading+.fold-week>.quick:after{content:none}
+ #main #shifts .fold-heading+.fold-week .fold-day{
+  grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  position:relative;inset:auto;width:100%;min-width:0;height:86px;min-height:0;box-sizing:border-box;
+  padding:6px;margin:0;background:var(--day-bg);color:var(--studio-title);border:1px solid var(--studio-rule);
+  border-radius:13px;text-align:center;box-shadow:none;transform:none;overflow:visible;
+  font:600 14px/1.25 var(--studio-text);transition:background-color .16s,border-color .16s
+ }
+ #main #shifts .fold-heading+.fold-week .fold-day>span{
+  display:flex;align-items:baseline;justify-content:center;gap:7px;
+  font:620 13px/1.25 var(--studio-text);letter-spacing:.02em;color:inherit;transform:none
+ }
+ #main #shifts .fold-heading+.fold-week .fold-day>span>small{
+  display:block;margin:0;font:650 23px/1.1 var(--studio-text);color:inherit;letter-spacing:-.03em;font-variant-numeric:tabular-nums
+ }
+ #main #shifts .fold-heading+.fold-week .fold-day b{
+  display:block;color:var(--studio-text-soft);font:500 13px/1.35 var(--studio-text);
+  font-variant-numeric:tabular-nums;letter-spacing:0;white-space:nowrap;margin:0
+ }
+ #main #shifts .fold-heading+.fold-week .fold-day em{display:none}
+ #main #shifts .fold-heading+.fold-week .recorded .fold-day{background:var(--tint)}
+ #main #shifts .fold-heading+.fold-week .recorded .fold-day b{color:inherit;font-weight:700}
+ #main #shifts .fold-heading+.fold-week .fold-day:hover{border-color:var(--selected)}
+ #main #shifts .fold-heading+.fold-week .chosen .fold-day{background:var(--selected);color:var(--day-bg);border-color:var(--selected)}
+ #main #shifts .fold-heading+.fold-week .chosen .fold-day b{color:inherit}
+ #main #shifts .fold-heading+.fold-week .invalid .fold-day{box-shadow:inset 0 0 0 2px var(--notice)}
+ #main #shifts .fold-heading+.fold-week .fold-day:focus-visible{outline:3px solid #cc7629;outline-offset:2px}
+ #main #shifts .fold-heading+.fold-week .fold-inputs{display:none}
+ #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{
+  grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:1.15fr repeat(3,minmax(0,1fr)) minmax(0,.87fr);
+  gap:10px 18px;align-items:center;position:static;opacity:1;transform:none;pointer-events:auto;
+  color:var(--ink);background:var(--tint);border-radius:14px;padding:16px 20px;width:100%;height:auto;min-height:0;
+  overflow:visible;transition:none;box-sizing:border-box;text-align:left
+ }
+ #main #shifts .fold-week .editing-day{font:650 16px/1.4 var(--studio-text);color:var(--studio-title);text-wrap:balance}
+ #main #shifts .fold-heading+.fold-week .fold-inputs :is(label,.output-wrap){
+  display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:5px;min-width:0;
+  padding:0;margin:0;border:0;color:var(--studio-text-soft);font:590 13px/1.35 var(--studio-text)
+ }
+ #main #shifts .fold-heading+.fold-week .fold-inputs input:not([type=checkbox]){
+  width:100%;min-width:0;padding:8px 10px;min-height:44px;color:var(--ink);background:var(--day-bg);box-shadow:none;
+  font:550 16px/1.3 var(--studio-text);font-variant-numeric:tabular-nums;border-radius:9px;border:1px solid var(--studio-rule)
+ }
+ #main #shifts .fold-heading+.fold-week .output-wrap small{font:inherit;color:inherit}
+ #main #shifts .fold-heading+.fold-week .output-wrap output{
+  color:var(--studio-title);display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:650 18px/1.25 var(--studio-text);min-height:44px
+ }
+ #main #shifts .fold-heading+.fold-week .shift-error{grid-column:1/-1;margin:0}
+ body[data-app=biweek] #main .review-strip{background:var(--studio-card);border-color:var(--studio-rule);border-radius:18px}
+ body[data-app=biweek] #main #totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:auto;flex:1 1 550px}
+ body[data-app=biweek] #main #totals>div{min-width:0;overflow-wrap:anywhere}
+}
+@media screen and (max-width:1000px){
+ #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.8fr);gap:10px}
+ #main #shifts .fold-week .editing-day{grid-column:1/-1}
+ #main #shifts .fold-heading+.fold-week .fold-day>span{flex-direction:column;align-items:center;gap:3px}
+ #main #shifts .fold-heading+.fold-week .fold-day{height:94px}
+}
+@media screen and (max-width:730px){
+ #main #shifts:has(.fold-heading) .fold-heading{padding:16px 12px 10px;font-size:22px}
+ #main #shifts .fold-heading span{font-size:12px}
+ #main #shifts .fold-heading+.fold-week{padding:0 10px 10px;gap:10px 3px}
+ #main #shifts .fold-heading+.fold-week .fold-day{height:78px;gap:4px;padding:4px 0;border-radius:9px}
+ #main #shifts .fold-heading+.fold-week .fold-day>span{font-size:11px}
+ #main #shifts .fold-heading+.fold-week .fold-day>span>small{font-size:18px}
+ #main #shifts .fold-heading+.fold-week .fold-day b{font-size:11px}
+ #main #shifts .fold-heading+.fold-week .quick:not(.recorded,.invalid) .fold-day b{font-size:0}
+ #main #shifts .fold-heading+.fold-week .quick:not(.recorded,.invalid) .fold-day b:before{content:"+";font-size:15px;line-height:1}
+ #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:12px 10px}
+ #main #shifts .fold-heading+.fold-week .fold-inputs input:not([type=checkbox]){padding-inline:6px}
+ #main #shifts .fold-heading+.fold-week .recorded .fold-day b{white-space:normal;line-height:1.1}
+ body[data-app=biweek] #main #totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body[data-app=biweek] #main #totals>div:first-child{grid-column:1/-1}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+ @keyframes week-entry{from{opacity:.55;transform:translateY(-3px)}}
+ #main #shifts .fold-heading+.fold-week .chosen .fold-inputs{animation:week-entry .2s ease-out}
+}

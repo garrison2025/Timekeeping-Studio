@@ -431,7 +431,8 @@ function foldWeek(area,card,openDays){
            document.activeElement?.matches('input,select,textarea'))return;
         const viewport=window.visualViewport;
         const height=viewport?.height??innerHeight;
-        const target=row.getBoundingClientRect().height+24<=height?row:row.querySelector('.fold-day');
+        const area=card.mode==='biweekly'?deck:row;
+        const target=area.getBoundingClientRect().height+24<=height?area:row.querySelector('.fold-day');
         target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
       },matchMedia('(prefers-reduced-motion: reduce)').matches?0:480);
       for(const type of ['pointerdown','touchmove','wheel','keydown','focusin'])
@@ -445,7 +446,7 @@ function foldWeek(area,card,openDays){
       Array.from(deck.children).forEach((item,k)=>{
         const on=k===j;
         item.classList.toggle('chosen',on);
-        picker.children[k].setAttribute('aria-pressed',String(on));
+        picker?.children[k].setAttribute('aria-pressed',String(on));
         item.querySelector('.fold-day').setAttribute('aria-expanded',String(on));
         item.querySelector('.fold-inputs').toggleAttribute('inert',!on);
         item.querySelectorAll('input').forEach(input=>input.tabIndex=on?0:-1);
@@ -460,6 +461,12 @@ function foldWeek(area,card,openDays){
       button.innerHTML='<span>'+weekday.format(date)+'<small>'+date.getUTCDate()+'</small></span><em aria-hidden="true"></em><b></b>';
       row.firstElementChild.replaceWith(button);
       fields.append(...row.querySelectorAll('label'),row.querySelector('.output-wrap'),row.querySelector('.shift-error'));
+      if(card.mode==='biweekly'){
+        const dateLabel=document.createElement('strong');
+        dateLabel.className='editing-day';
+        dateLabel.textContent=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}).format(date);
+        fields.prepend(dateLabel);
+      }
       row.append(fields);deck.append(row);
       row.style.setProperty('--angle',(3-j)*1.25+'deg');
       row.style.setProperty('--rise',Math.abs(j-3)*4+'px');
@@ -476,20 +483,24 @@ function foldWeek(area,card,openDays){
         revealSelected(deck.children[next]);
       };
     });
-    const picker=document.createElement('div');
-    picker.className='day-picker';
-    picker.setAttribute('role','group');
-    picker.setAttribute('aria-label',deck.getAttribute('aria-label'));
-    week.forEach((r,j)=>{
-      const button=document.createElement('button');
-      const source=deck.children[j].querySelector('.fold-day');
-      button.type='button';
-      button.append(source.querySelector('span').cloneNode(true));
-      button.setAttribute('aria-controls',source.getAttribute('aria-controls'));
-      button.onclick=()=>source.click();
-      picker.append(button);
-    });
-    deck.before(picker);
+    // Biweekly uses the same seven day controls at all viewport widths.
+    let picker;
+    if(card.mode!=='biweekly'){
+      picker=document.createElement('div');
+      picker.className='day-picker';
+      picker.setAttribute('role','group');
+      picker.setAttribute('aria-label',deck.getAttribute('aria-label'));
+      week.forEach((r,j)=>{
+        const button=document.createElement('button');
+        const source=deck.children[j].querySelector('.fold-day');
+        button.type='button';
+        button.append(source.querySelector('span').cloneNode(true));
+        button.setAttribute('aria-controls',source.getAttribute('aria-controls'));
+        button.onclick=()=>source.click();
+        picker.append(button);
+      });
+      deck.before(picker);
+    }
     const current=week.findIndex(r=>r.date===today());
     select(openDays[slot]??(current<0?0:current));
   }
